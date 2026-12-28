@@ -1,0 +1,21 @@
+# Runs the bar on real Windows and keeps pictures of the screen.
+name: Zkouška
+on:
+  push:
+    branches: [zkouska]
+permissions:
+  contents: read
+jobs:
+  zkouska:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo build --release --locked
+      - run: ./zkouska/zkouska.ps1
+        shell: pwsh
+        timeout-minutes: 5
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: obrazky
+          path: obrazky
