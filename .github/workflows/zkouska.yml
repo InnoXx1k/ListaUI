@@ -10,6 +10,7 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
+      - run: cargo test --release --locked
       - run: cargo build --release --locked
       - run: ./zkouska/zkouska.ps1
         shell: pwsh
