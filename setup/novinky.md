@@ -1,4 +1,8 @@
-- Živé ikony programů na pozadí jdou připnout na lištu: šipka, špendlík a klik na ikonu.
-- Okno programu pod šipkou se otevře u jeho ikony.
-- Okno pod šipkou zůstane otevřené, dokud neklikneš jinam.
-- První ostrůvek umí rychlost stahování i odesílání.
+- Jedno tlačítko rychlého nastavení místo Wi-Fi: sítě, Bluetooth, hotspot, hlasitost, jas a další. Špendlíkem si vybereš, co z něj bude i na liště.
+- Stálá lišta už okna nepřekrývá, končí nad ní.
+- Vypnutí ve Startu je malá nabídka.
+- Náhledy oken po najetí na ikonu a vlastní Alt+Tab.
+- Vlastní ukazatel hlasitosti a jasu, přepínání výstupu zvuku.
+- Barvy lišty podle tapety, sedm nových tapet.
+- Widgety mění velikost plynule a jdou zarovnat na devět míst obrazovky.
+- Profily (pravý klik na lištu) a herní režim, který šetří výkon.
