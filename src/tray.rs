@@ -96,8 +96,8 @@ struct Message {
 #[derive(Clone, Copy)]
 struct Question {
     signature: u32,
-    /// 1 asks for the left upper corner, 2 for the right lower one.
-    corner: u32,
+    /// 1 asks for the left upper corner, 2 for the width and height.
+    part: u32,
     size: u32,
     padding: u32,
     window: u32,
@@ -249,9 +249,9 @@ fn answer(question: Question) -> Option<LRESULT> {
         let icon = icons.iter().find(|icon| same(&icon.key, &key));
         icon.and_then(|icon| icon.place)
     })?;
-    let (x, y) = match question.corner {
+    let (x, y) = match question.part {
         1 => (place.left, place.top),
-        2 => (place.right, place.bottom),
+        2 => (place.right - place.left, place.bottom - place.top),
         _ => return None,
     };
     Some(LRESULT(pack(x as u32, y as u32) as i32 as isize))
