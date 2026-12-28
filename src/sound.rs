@@ -9,7 +9,7 @@ use windows::Win32::Foundation::{PROPERTYKEY, S_OK};
 use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
 use windows::Win32::Media::Audio::*;
 use windows::Win32::System::Com::*;
-use windows::core::{Interface, Result};
+use windows::core::{GUID, HRESULT, HSTRING, IUnknown, Interface, PCWSTR, Result, interface};
 
 #[derive(Clone, Copy, PartialEq)]
 pub struct Volume {
@@ -23,6 +23,75 @@ pub struct AppVolume {
     /// Program file, empty for system sounds.
     pub path: String,
     pub level: f32,
+}
+
+/// Speakers, headphones and similar.
+#[derive(Clone, PartialEq)]
+pub struct Output {
+    pub id: String,
+    pub name: String,
+    pub used: bool,
+}
+
+/// Not documented, but Windows has no other way to change the output.
+/// Only the methods up to the one we need are declared.
+#[interface("f8679f50-850a-41cf-9c72-430f290290c8")]
+unsafe trait IPolicyConfig: IUnknown {
+    fn mix_format(&self) -> HRESULT;
+    fn device_format(&self) -> HRESULT;
+    fn reset_device_format(&self) -> HRESULT;
+    fn set_device_format(&self) -> HRESULT;
+    fn processing_period(&self) -> HRESULT;
+    fn set_processing_period(&self) -> HRESULT;
+    fn share_mode(&self) -> HRESULT;
+    fn set_share_mode(&self) -> HRESULT;
+    fn property(&self) -> HRESULT;
+    fn set_property(&self) -> HRESULT;
+    fn set_default_endpoint(&self, device: PCWSTR, role: ERole) -> HRESULT;
+}
+
+const POLICY_CONFIG: GUID = GUID::from_u128(0x870AF99C_171D_4F9E_AF0D_E63DF40C2BC9);
+
+pub fn use_output(id: &str) -> Result<()> {
+    let id = HSTRING::from(id);
+    unsafe {
+        let config: IPolicyConfig = CoCreateInstance(&POLICY_CONFIG, None, CLSCTX_ALL)?;
+        for role in [eConsole, eMultimedia, eCommunications] {
+            config
+                .set_default_endpoint(PCWSTR(id.as_ptr()), role)
+                .ok()?;
+        }
+    }
+    Ok(())
+}
+
+/// All connected outputs.
+pub fn outputs() -> Result<Vec<Output>> {
+    let mut outputs = Vec::new();
+    unsafe {
+        let devices: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
+        let used = id(&devices.GetDefaultAudioEndpoint(eRender, eConsole)?)?;
+        let list = devices.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE)?;
+        for index in 0..list.GetCount()? {
+            let device = list.Item(index)?;
+            let id = id(&device)?;
+            outputs.push(Output {
+                name: name(&device)?,
+                used: id == used,
+                id,
+            });
+        }
+    }
+    Ok(outputs)
+}
+
+fn id(device: &IMMDevice) -> Result<String> {
+    unsafe {
+        let id = device.GetId()?;
+        let text = id.to_string();
+        CoTaskMemFree(Some(id.0 as *const _));
+        Ok(text?)
+    }
 }
 
 fn device() -> Result<IMMDevice> {
@@ -62,14 +131,14 @@ pub fn toggle_mute() -> Result<()> {
     }
 }
 
-pub fn device_name() -> Result<String> {
+fn name(device: &IMMDevice) -> Result<String> {
     // The same key under the type that property stores expect.
     let key = PROPERTYKEY {
         fmtid: DEVPKEY_Device_FriendlyName.fmtid,
         pid: DEVPKEY_Device_FriendlyName.pid,
     };
     unsafe {
-        Ok(device()?
+        Ok(device
             .OpenPropertyStore(STGM_READ)?
             .GetValue(&key)?
             .to_string())

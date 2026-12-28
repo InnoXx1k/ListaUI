@@ -16,6 +16,8 @@ pub struct Battery {
     pub percent: u8,
     pub charging: bool,
     pub plugged_in: bool,
+    /// The battery saver of Windows is on.
+    pub saving: bool,
     /// Until it runs out, as Windows expects. None when plugged in.
     pub minutes_left: Option<u32>,
 }
@@ -200,6 +202,7 @@ pub fn battery() -> Result<Option<Battery>> {
         percent: power.BatteryLifePercent,
         charging: power.BatteryFlag & CHARGING != 0,
         plugged_in: power.ACLineStatus == 1,
+        saving: power.SystemStatusFlag == 1,
         minutes_left: Some(power.BatteryLifeTime)
             .filter(|seconds| *seconds != u32::MAX)
             .map(|seconds| seconds / 60),

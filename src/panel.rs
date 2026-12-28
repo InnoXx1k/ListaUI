@@ -2,11 +2,12 @@
 
 use crate::bar::{Animated, STRIP_HEIGHT, Widget};
 use crate::battery;
+use crate::brightness::Brightness;
 use crate::canvas::{Canvas, NUMBER};
 use crate::graphics::Graphics;
 use crate::model::Model;
 use crate::screens::Screen;
-use crate::views::{self, Action, Details, Look, State};
+use crate::views::{self, Action, Details, Look, State, quick};
 use crate::{clipboard, network, sound, system, window, windows_list};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -47,21 +48,15 @@ impl Panel {
         graphics: Rc<Graphics>,
         screen: Screen,
         widget: Widget,
-        middle: i32,
+        (middle, bottom): (i32, i32),
         details: Details,
         model: &Model,
     ) -> Result<Self> {
         let hwnd = window::create(match widget {
             Widget::Settings => WINDOW_EX_STYLE(0),
-            Widget::Notice => WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+            _ if !takes_focus(widget) => WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
             _ => WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
         })?;
-        let over_bar = screen.rect.bottom - screen.pixels(STRIP_HEIGHT + DISTANCE_FROM_BAR);
-        // A menu starts at the pointer, which can be inside Start.
-        let bottom = match system::cursor() {
-            Some(cursor) if widget == Widget::Menu => cursor.y.min(over_bar),
-            _ => over_bar,
-        };
         let mut opening = Animated::new(0.0);
         opening.target = 1.0;
         let mut panel = Self {
@@ -78,17 +73,14 @@ impl Panel {
             opening,
             clicked: None,
         };
-        if widget == Widget::Network {
-            network::scan();
-        }
         panel.reload(model)?;
         panel.animate()?;
         unsafe {
-            if widget == Widget::Notice {
-                let _ = ShowWindow(hwnd, SW_SHOWNA);
-            } else {
+            if takes_focus(widget) {
                 let _ = ShowWindow(hwnd, SW_SHOW);
                 system::bring_to_front(hwnd);
+            } else {
+                let _ = ShowWindow(hwnd, SW_SHOWNA);
             }
         }
         Ok(panel)
@@ -106,6 +98,23 @@ impl Panel {
     /// Settings stay open like a normal window, other panels are only passing.
     pub fn is_window(&self) -> bool {
         self.widget == Widget::Settings
+    }
+
+    /// Other panels belong to a place on the bar.
+    fn is_centered(&self) -> bool {
+        self.is_window() || self.widget == Widget::Switcher
+    }
+
+    /// The pointer is over the panel.
+    pub fn is_pointed_at(&self) -> bool {
+        let mut place = RECT::default();
+        // Fails only while Windows shows the lock screen.
+        let known = unsafe { GetWindowRect(self.hwnd, &mut place) }.is_ok();
+        known
+            && system::cursor().is_some_and(|cursor| {
+                (place.left..place.right).contains(&cursor.x)
+                    && (place.top..place.bottom).contains(&cursor.y)
+            })
     }
 
     /// The user went on to work elsewhere.
@@ -151,7 +160,7 @@ impl Panel {
             Widget::Sound => {
                 self.state.details = Details::Sound {
                     // Empty without a sound device; the panel then says so.
-                    device: sound::device_name().unwrap_or_default(),
+                    outputs: sound::outputs().unwrap_or_default(),
                     apps: sound::apps().unwrap_or_default(),
                 }
             }
@@ -159,7 +168,13 @@ impl Panel {
                 let details = battery::read().map_err(|error| error.message());
                 self.state.details = Details::Battery(details);
             }
-            Widget::Network => self.state.details = Details::Network(network::networks()),
+            Widget::Quick => {
+                if let Details::Quick { page, networks, .. } = &mut self.state.details
+                    && *page == quick::Page::Wifi
+                {
+                    *networks = network::networks();
+                }
+            }
             _ => {}
         }
         self.rebuild(model)
@@ -191,7 +206,7 @@ impl Panel {
         let width = self.screen.pixels(self.canvas.view.width);
         let height = self.screen.pixels(self.canvas.view.height);
         let slide = self.screen.pixels(SLIDE * hidden);
-        if self.is_window() {
+        if self.is_centered() {
             return POINT {
                 x: (rect.left + rect.right - width) / 2,
                 y: (rect.top + rect.bottom - height) / 2 + slide,
@@ -216,9 +231,9 @@ impl Panel {
         }
     }
 
-    pub fn mouse_move(&mut self, point: (i32, i32)) {
+    pub fn mouse_move(&mut self, point: (i32, i32), brightness: &Brightness) {
         if let Some(action) = self.dragged.clone() {
-            self.slide(&action, point);
+            self.slide(&action, point, brightness);
             return;
         }
         if let Some(moved) = &self.moved {
@@ -232,11 +247,11 @@ impl Panel {
         self.canvas.hover(None);
     }
 
-    pub fn mouse_down(&mut self, point: (i32, i32)) {
+    pub fn mouse_down(&mut self, point: (i32, i32), brightness: &Brightness) {
         match self.canvas.action_at(point) {
-            Some(action @ (Action::Volume | Action::AppVolume(_))) => {
+            Some(action @ (Action::Volume | Action::AppVolume(_) | Action::Brightness)) => {
                 unsafe { SetCapture(self.hwnd) };
-                self.slide(&action, point);
+                self.slide(&action, point, brightness);
                 self.dragged = Some(action);
             }
             None if self.is_window() => {
@@ -334,7 +349,7 @@ impl Panel {
     }
 
     /// Moves a slider to the pointer and applies its value.
-    fn slide(&mut self, action: &Action, (x, _): (i32, i32)) {
+    fn slide(&mut self, action: &Action, (x, _): (i32, i32), brightness: &Brightness) {
         let x = x as f32 / self.screen.scale;
         for item in &mut self.canvas.view.items {
             if item.action.as_ref() == Some(action)
@@ -345,12 +360,31 @@ impl Panel {
                 // Fails only if the device was unplugged just now.
                 let _ = match action {
                     Action::AppVolume(name) => sound::set_app_volume(name, *value),
+                    Action::Brightness => {
+                        // Zero would turn some displays off.
+                        *value = value.max(0.01);
+                        brightness.set((*value * 100.0).round() as u8);
+                        Ok(())
+                    }
                     _ => sound::set_volume(*value),
                 };
                 self.canvas.dirty = true;
             }
         }
     }
+}
+
+/// Panels that appear by themselves leave the current window active.
+fn takes_focus(widget: Widget) -> bool {
+    !matches!(
+        widget,
+        Widget::Notice | Widget::Indicator | Widget::Preview | Widget::Switcher
+    )
+}
+
+/// Lowest screen pixel for a panel above the bar.
+pub fn above_bar(screen: &Screen) -> i32 {
+    screen.rect.bottom - screen.pixels(STRIP_HEIGHT + DISTANCE_FROM_BAR)
 }
 
 impl Clicked {

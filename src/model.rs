@@ -7,14 +7,17 @@ use crate::planner::{Planner, Timer};
 use crate::processes::Usage;
 use crate::settings::Settings;
 use crate::status::Status;
-use crate::tray;
 use crate::update::Update;
 use crate::weather::Weather;
+use crate::{quick, tray};
 
 #[derive(Clone, PartialEq)]
 pub struct Model {
     pub settings: Settings,
     pub status: Status,
+    pub quick: quick::State,
+    /// Percent, None without a built-in display.
+    pub brightness: Option<u8>,
     pub tray: Vec<tray::Icon>,
     pub clipboard: Vec<Entry>,
     pub weather: Weather,

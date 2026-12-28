@@ -7,7 +7,7 @@ use crate::graphics::{Align, Area, Font, area};
 use crate::media::Command;
 use crate::model::Model;
 use crate::planner::Planner;
-use crate::settings::DesktopWidget;
+use crate::settings::{DesktopWidget, Side};
 use crate::weather::Report;
 
 const SIDE: f32 = 200.0;
@@ -56,14 +56,20 @@ pub fn first_place(widget: DesktopWidget) -> (f32, f32) {
 }
 
 /// The menu after a right click.
-pub fn menu(widget: DesktopWidget) -> Vec<Row> {
+pub fn menu(widget: DesktopWidget, side: Option<Side>) -> Vec<Row> {
     let city = (widget == DesktopWidget::Weather).then_some(Choice::City);
     let rest = [
         Choice::FirstSize(widget),
         Choice::WidgetSettings,
         Choice::HideWidget(widget),
     ];
-    city.into_iter().chain(rest).map(Row::Choice).collect()
+    let mut rows = vec![
+        Row::Heading("Zarovnat na obrazovce".into()),
+        Row::Sides(widget, side),
+        Row::Line,
+    ];
+    rows.extend(city.into_iter().chain(rest).map(Row::Choice));
+    rows
 }
 
 pub fn build(widget: DesktopWidget, (width, height): Size, model: &Model) -> View {

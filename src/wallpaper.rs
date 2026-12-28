@@ -9,6 +9,7 @@ use paint::hash;
 use scenes::Scene;
 use serde::{Deserialize, Serialize};
 use std::hash::{BuildHasher, RandomState};
+use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 use windows::Win32::System::Com::{
@@ -19,8 +20,11 @@ use windows::core::{HSTRING, PCWSTR, Result};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum Motif {
+    /// The motifs of older versions turn into similar ones.
+    #[serde(alias = "Village")]
     Tree,
     Ornaments,
+    #[serde(alias = "Cabin")]
     Window,
     Train,
     Lanterns,
@@ -94,6 +98,16 @@ impl Wallpaper {
         bmp(&pixels, width, height)
     }
 
+    fn file(self) -> Result<PathBuf> {
+        settings::file(&format!("{:?}-{}.bmp", self.motif, self.variant))
+    }
+
+    /// The desktop shows a picture of ours from an older version.
+    pub fn is_outdated(self) -> Result<bool> {
+        let (ours, used) = (self.file()?, PathBuf::from(current()?));
+        Ok(used != ours && used.parent() == ours.parent())
+    }
+
     /// Computing the picture takes a moment, so it happens in the background.
     pub fn use_on_desktop(self, width: usize, height: usize) {
         WANTED.store(self.variant, Ordering::Relaxed);
@@ -104,8 +118,7 @@ impl Wallpaper {
                 return Ok(());
             }
             unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).ok()? };
-            let name = format!("{:?}-{}.bmp", self.motif, self.variant);
-            let file = settings::file(&name)?;
+            let file = self.file()?;
             std::fs::write(&file, self.render(width, height))?;
             set(&file.to_string_lossy())?;
             remove_others(&file)

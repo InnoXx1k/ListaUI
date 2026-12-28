@@ -9,6 +9,7 @@ use windows::Win32::System::Diagnostics::Debug::MessageBeep;
 use windows::Win32::System::Power::SetSuspendState;
 use windows::Win32::System::Shutdown::LockWorkStation;
 use windows::Win32::System::Threading::CREATE_NO_WINDOW;
+use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -233,6 +234,9 @@ pub fn paste() {
     press(&[VK_CONTROL, VK_V]);
 }
 
+/// Marks the keys that we send.
+pub const OUR_INPUT: usize = 0x4C69_7374;
+
 /// Has no meaning in Windows, but makes the Windows key part of a shortcut.
 pub const UNUSED_KEY: VIRTUAL_KEY = VIRTUAL_KEY(0xE8);
 
@@ -264,6 +268,26 @@ fn send(inputs: &[INPUT]) {
 pub fn bring_to_front(window: HWND) {
     send(&[INPUT::default()]);
     let _ = unsafe { SetForegroundWindow(window) };
+}
+
+/// Windows has its own indicator of brightness and no setting to turn it off.
+/// It is a small window above the taskbar in the middle of the main screen.
+pub fn hide_windows_indicator() {
+    let mut previous = None;
+    let class = w!("XamlExplorerHostIslandWindow");
+    while let Ok(window) = unsafe { FindWindowExW(None, previous, class, None) } {
+        let mut rect = RECT::default();
+        unsafe {
+            let known = GetWindowRect(window, &mut rect).is_ok();
+            // Bigger windows of the same class belong to other parts of Windows.
+            let height = rect.bottom - rect.top;
+            let scale = GetDpiForWindow(window) as i32;
+            if known && (1..120 * scale / 96).contains(&height) {
+                let _ = ShowWindow(window, SW_HIDE);
+            }
+        }
+        previous = Some(window);
+    }
 }
 
 pub fn sound_alert() {
@@ -314,6 +338,7 @@ fn key_input(key: VIRTUAL_KEY, flags: KEYBD_EVENT_FLAGS) -> INPUT {
             ki: KEYBDINPUT {
                 wVk: key,
                 dwFlags: flags,
+                dwExtraInfo: OUR_INPUT,
                 ..Default::default()
             },
         },

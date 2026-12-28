@@ -4,7 +4,8 @@ use super::{Action, Look, State, View};
 use crate::apps::App;
 use crate::graphics::{Align, Font, area};
 use crate::jump_list::Entry;
-use crate::settings::DesktopWidget;
+use crate::settings::{DesktopWidget, Side};
+use crate::system::Leave;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Input::KeyboardAndMouse::VK_RETURN;
 
@@ -13,6 +14,7 @@ const EDGE: f32 = 6.0;
 const ROW: f32 = 34.0;
 const HEADING: f32 = 26.0;
 const LINE: f32 = 9.0;
+const SIDE_HEIGHT: f32 = 30.0;
 
 /// What the menus offer.
 #[derive(Clone, PartialEq)]
@@ -25,9 +27,16 @@ pub enum Choice {
     PinToStart(App),
     UnpinFromStart(App),
     CloseWindow(HWND),
+    Leave(Leave),
+    Profile {
+        index: usize,
+        name: String,
+        used: bool,
+    },
     /// Where to show the weather for.
     City,
     FirstSize(DesktopWidget),
+    Align(DesktopWidget, Side),
     WidgetSettings,
     HideWidget(DesktopWidget),
     Settings,
@@ -38,6 +47,8 @@ pub enum Choice {
 pub enum Row {
     Heading(String),
     Line,
+    /// Nine places on the screen, one of them can be in use.
+    Sides(DesktopWidget, Option<Side>),
     Choice(Choice),
 }
 
@@ -46,6 +57,7 @@ impl Row {
         match self {
             Row::Heading(_) => HEADING,
             Row::Line => LINE,
+            Row::Sides(..) => 3.0 * SIDE_HEIGHT + 8.0,
             Row::Choice(_) => ROW,
         }
     }
@@ -62,7 +74,17 @@ impl Choice {
             Choice::PinToStart(_) => ("\u{E718}", "Připnout do Startu"),
             Choice::UnpinFromStart(_) => ("\u{E77A}", "Odepnout ze Startu"),
             Choice::CloseWindow(_) => ("\u{E8BB}", "Zavřít okno"),
+            Choice::Leave(how) => match how {
+                Leave::Lock => ("\u{E72E}", "Zamknout"),
+                Leave::Sleep => ("\u{E708}", "Uspat"),
+                Leave::SignOut => ("\u{F3B1}", "Odhlásit"),
+                Leave::Restart => ("\u{E777}", "Restartovat"),
+                Leave::ShutDown => ("\u{E7E8}", "Vypnout"),
+            },
+            Choice::Profile { name, used, .. } => (if *used { "\u{E73E}" } else { "" }, name),
             Choice::City => ("\u{E707}", "Změnit město"),
+            // Drawn as one of nine places.
+            Choice::Align(..) => ("", ""),
             Choice::FirstSize(_) => ("\u{E740}", "Původní velikost"),
             Choice::WidgetSettings => ("\u{E713}", "Nastavení widgetů"),
             Choice::HideWidget(_) => ("\u{ED1A}", "Skrýt widget"),
@@ -95,6 +117,7 @@ pub fn menu(rows: &[Row], state: &State) -> View {
                 let place = area(EDGE + 8.0, top + LINE / 2.0, WIDTH - 2.0 * EDGE - 16.0, 1.0);
                 view.add(place, Look::Progress(0.0), None);
             }
+            Row::Sides(widget, used) => sides(&mut view, *widget, *used, top + 2.0),
             Row::Choice(choice) => {
                 number += 1;
                 one(&mut view, choice, top, state.selected == number);
@@ -103,6 +126,31 @@ pub fn menu(rows: &[Row], state: &State) -> View {
         top += row.height();
     }
     view
+}
+
+/// A small screen with nine places.
+fn sides(view: &mut View, widget: DesktopWidget, used: Option<Side>, top: f32) {
+    const COLUMN: f32 = (WIDTH - 2.0 * EDGE - 16.0) / 3.0;
+    for (row, vertical) in (0..).zip([-1, 0, 1]) {
+        for (column, horizontal) in (0..).zip([-1, 0, 1]) {
+            let side = (horizontal, vertical);
+            let left = EDGE + 8.0 + column as f32 * COLUMN;
+            let top = top + row as f32 * SIDE_HEIGHT;
+            let place = area(left + 2.0, top + 2.0, COLUMN - 4.0, SIDE_HEIGHT - 4.0);
+            let choose = Action::Choose(Choice::Align(widget, side));
+            view.button(place, "", Font::Small, used == Some(side), choose);
+            // A short line shows where in the place the widget would be.
+            let mark = area(
+                left + COLUMN / 2.0 - 7.0 + horizontal as f32 * (COLUMN / 2.0 - 16.0),
+                top + SIDE_HEIGHT / 2.0 - 2.0 + vertical as f32 * 7.0,
+                14.0,
+                4.0,
+            );
+            if used != Some(side) {
+                view.add(mark, Look::Progress(1.0), None);
+            }
+        }
+    }
 }
 
 fn one(view: &mut View, choice: &Choice, top: f32, selected: bool) {
