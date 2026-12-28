@@ -1,6 +1,9 @@
 //! What the wallpapers show. All lengths are in heights of the screen, so
 //! nothing is stretched on wide ones.
 
+mod travel;
+mod winter;
+
 use super::paint::*;
 use super::{Motif, Wallpaper};
 
@@ -27,19 +30,8 @@ pub struct Scene {
     middle: Rgb,
     horizon: Rgb,
     light: Rgb,
-    houses: Vec<House>,
     lanterns: Vec<Lantern>,
     crown: Vec<(f32, f32, f32)>,
-}
-
-struct House {
-    x: f32,
-    ground: f32,
-    size: f32,
-    /// Which hill it stands on.
-    layer: i32,
-    wide: f32,
-    windows: i32,
 }
 
 struct Lantern {
@@ -74,15 +66,13 @@ impl Scene {
             middle: blend(1),
             horizon: blend(2),
             light: blend(3),
-            houses: Vec::new(),
             lanterns: Vec::new(),
             crown: Vec::new(),
         };
         match scene.motif {
-            Motif::Cabin => scene.houses = vec![scene.cabin_house()],
-            Motif::Village => scene.houses = scene.village_houses(),
             Motif::Lanterns => scene.lanterns = scene.all_lanterns(),
             Motif::Meadow => scene.crown = scene.tree_crown(),
+            _ => {}
         }
         scene
     }
@@ -91,8 +81,13 @@ impl Scene {
     pub fn color(&self, x: f32, y: f32) -> Rgb {
         let (x, y) = (x / self.height, y / self.height);
         match self.motif {
-            Motif::Cabin => self.cabin(x, y),
-            Motif::Village => self.village(x, y),
+            Motif::Tree => self.christmas_tree(x, y),
+            Motif::Ornaments => self.ornaments(x, y),
+            Motif::Window => self.window(x, y),
+            Motif::Train => self.train(x, y),
+            Motif::Balloons => self.balloons(x, y),
+            Motif::Lighthouse => self.lighthouse(x, y),
+            Motif::City => self.city(x, y),
             Motif::Lanterns => self.sky_lanterns(x, y),
             Motif::Meadow => self.meadow(x, y),
         }
@@ -182,254 +177,6 @@ impl Scene {
             covered = covered.max(self.cover((x - middle).abs() - half));
         }
         covered
-    }
-
-    /// Draws the house, its lights and the snow on its roof.
-    fn house(
-        &self,
-        color: Rgb,
-        x: f32,
-        y: f32,
-        house: &House,
-        walls: Rgb,
-        snow: Option<Rgb>,
-    ) -> Rgb {
-        let size = house.size;
-        let (across, up) = ((x - house.x) / size, (house.ground - y) / size);
-        let half = house.wide / 2.0;
-        let shape = |distance: f32| self.cover(distance * size);
-        if across.abs() > half + 0.6 || !(-0.6..2.2).contains(&up) {
-            return color;
-        }
-        let mut color = color;
-        // Chimney.
-        let chimney = boxed(across - half * 0.5, up - 0.95, 0.055, 0.22);
-        color = mix(color, scale(walls, 0.6), shape(chimney));
-        // Walls go a little under the ground, which is not flat.
-        let body = boxed(across, up - 0.22, half, 0.38);
-        let planks = 0.93 + 0.07 * ((up * 26.0).sin() * 0.5 + 0.5);
-        color = mix(color, scale(walls, planks), shape(body));
-        let windows = house.windows;
-        for index in 0..windows {
-            let step = house.wide / windows as f32;
-            let at = -half + step * (index as f32 + 0.5);
-            let window = boxed(across - at, up - 0.31, 0.10, 0.12);
-            let glass = mix(
-                FIRE,
-                rgb(0xFFF0C0),
-                smooth(0.16, 0.0, (across - at).hypot(up - 0.27)),
-            );
-            color = mix(color, glass, shape(window));
-            let cross = (across - at).abs().min((up - 0.32).abs()) - 0.009;
-            color = mix(color, scale(walls, 0.7), shape(cross.max(window)));
-        }
-        // Gable roof that reaches over the walls.
-        let slope = 0.95;
-        let line = |lift: f32| (up - 0.58 - lift) + (across.abs() - half - 0.10) * slope;
-        let roof = (line(0.0) / (1.0 + slope * slope).sqrt()).max(0.55 - up);
-        color = mix(color, scale(walls, 0.55), shape(roof));
-        let attic = across.hypot(up - 0.58 - half * 0.42) - 0.075;
-        color = mix(color, FIRE, shape(attic) * 0.95);
-        if let Some(snow) = snow {
-            let cap = (line(0.075) / (1.0 + slope * slope).sqrt()).max(-roof - 0.02);
-            color = mix(color, snow, shape(cap.max(0.53 - up)));
-        }
-        color
-    }
-
-    /// Warm light around the windows.
-    fn glow(&self, color: Rgb, x: f32, y: f32, house: &House) -> Rgb {
-        let distance = (x - house.x).hypot((y - house.ground + 0.25 * house.size) * 1.3);
-        add(color, FIRE, 0.42 * (-distance / (house.size * 0.85)).exp())
-    }
-
-    fn smoke(&self, color: Rgb, x: f32, y: f32, house: &House) -> Rgb {
-        let up = (house.ground - 1.15 * house.size - y) / house.size;
-        if up < 0.0 {
-            return color;
-        }
-        let wind = self.between(16, -0.5, 0.5);
-        let wave = 0.10 * (up * 3.1 + self.random(17) * 6.0).sin() * up.min(1.0);
-        let middle = house.x + house.size * (house.wide * 0.25 + wave + wind * up * up * 0.25);
-        let width = house.size * (0.035 + 0.09 * up);
-        let part = (x - middle) / width;
-        let puffs = 0.5 + 0.5 * fractal(x * 22.0, y * 22.0, self.seed + 18);
-        let power = (-part * part).exp() * (-up * 0.55).exp() * puffs * 0.42;
-        mix(color, mix(self.horizon, [1.0; 3], 0.45), power)
-    }
-
-    // Cabin by the lake.
-
-    fn shore(&self) -> f32 {
-        self.between(20, 0.60, 0.70)
-    }
-
-    fn cabin_house(&self) -> House {
-        House {
-            x: self.between(21, 0.22, 0.78) * self.aspect,
-            ground: self.shore() - 0.018,
-            size: self.between(22, 0.12, 0.17),
-            layer: 0,
-            wide: self.between(23, 1.0, 1.5),
-            windows: 2 + (self.random(24) * 1.6) as i32,
-        }
-    }
-
-    fn cabin(&self, x: f32, y: f32) -> Rgb {
-        let shore = self.shore();
-        let mut color = if y < shore {
-            self.lakeside(x, y)
-        } else {
-            // The lake mirrors the other shore, more restless closer to us.
-            let depth = y - shore;
-            let wave = fractal(x * 5.0, depth * 90.0 / (1.0 + depth * 5.0), self.seed + 25) - 0.5;
-            let mirrored = self.lakeside(x + wave * (0.006 + 0.12 * depth), shore - depth * 0.92);
-            let water = mix(mirrored, self.top, 0.22 + 0.55 * depth);
-            add(water, self.horizon, 0.10 * smooth(0.10, 0.32, wave))
-        };
-        // Reeds in the corners close to us.
-        let side = if self.random(26) < 0.5 {
-            x
-        } else {
-            self.aspect - x
-        };
-        let other = self.aspect - side;
-        let tall = 0.34 * (-side / 0.30).exp() + 0.20 * (-other / 0.22).exp();
-        color = mix(color, scale(self.top, 0.35), self.reeds(x, y, tall));
-        color
-    }
-
-    fn lakeside(&self, x: f32, y: f32) -> Rgb {
-        let shore = self.shore();
-        let house = &self.houses[0];
-        let mut color = self.moon(self.sky(x, y, shore), x, y);
-        for layer in 0..3 {
-            let near = layer as f32 / 2.0;
-            let rough = fractal(x * (1.1 + near) + 9.0, 0.0, self.seed + 27 + layer);
-            let tall = self.between(30 + layer, 0.26, 0.40) * (1.0 - 0.55 * near);
-            let ridge = shore + 0.02 - tall * (rough * 1.25 - 0.10).max(0.05);
-            let rock = mix(self.horizon, scale(self.top, 0.8), 0.42 + 0.40 * near);
-            // Haze over the water.
-            let haze = smooth(ridge, shore + 0.02, y) * 0.35 * (1.0 - near * 0.6);
-            color = mix(color, mix(rock, self.horizon, haze), self.cover(ridge - y));
-        }
-        color = self.smoke(color, x, y, house);
-        let bank = |x: f32| shore - 0.012 - 0.022 * noise(x * 3.0, 0.0, self.seed + 33);
-        let forest = scale(self.top, 0.62);
-        let row = Pines {
-            spacing: 0.052,
-            height: 0.20,
-            chance: 0.75,
-            salt: 34,
-            gap: Some((house.x, house.size * 0.85)),
-        };
-        color = mix(color, forest, self.pines(x, y, bank, row));
-        color = self.glow(color, x, y, house);
-        color = self.house(color, x, y, house, rgb(0x3A2420), None);
-        let grass = mix(
-            scale(self.top, 0.45),
-            FIRE,
-            0.30 * (-(x - house.x).abs() / 0.10).exp(),
-        );
-        mix(color, grass, self.cover(bank(x) - y))
-    }
-
-    fn reeds(&self, x: f32, y: f32, tall: f32) -> f32 {
-        const SPACING: f32 = 0.011;
-        let mut covered: f32 = 0.0;
-        let cell = (x / SPACING).floor() as i32;
-        for cell in cell - 5..=cell + 5 {
-            let random = |salt| hash(cell, salt, self.seed + 35);
-            let height = tall * (0.35 + 0.65 * random(1));
-            let part = (1.0 - y) / height.max(0.001);
-            if !(0.0..1.0).contains(&part) {
-                continue;
-            }
-            let lean = (random(2) - 0.5) * 0.09 * part * part;
-            let middle = (cell as f32 + random(3)) * SPACING + lean;
-            let mut half = 0.0022 * (1.0 - part);
-            // Some carry a brown head.
-            if random(4) < 0.3 && (0.80..0.95).contains(&part) {
-                half = 0.0042;
-            }
-            covered = covered.max(self.cover((x - middle).abs() - half));
-        }
-        covered
-    }
-
-    // Village under snow.
-
-    fn snow_ridge(&self, x: f32, layer: i32) -> f32 {
-        let base = [0.58, 0.70, 0.86][layer as usize];
-        let bend = self.between(50 + layer, 0.8, 1.6);
-        let wave = noise(
-            x * bend + self.random(53 + layer) * 20.0,
-            0.0,
-            self.seed + 56 + layer,
-        );
-        base - 0.17 * (wave - 0.5)
-    }
-
-    fn village_houses(&self) -> Vec<House> {
-        let mut houses = Vec::new();
-        for (layer, count, size) in [(1, 5, 0.075), (2, 3, 0.125)] {
-            let count = count + (self.random(60 + layer) * 3.0) as i32;
-            let step = self.aspect / count as f32;
-            for index in 0..count {
-                let random = |salt| hash(index, salt + 10 * layer, self.seed + 61);
-                // Empty places let the hills rest.
-                if random(0) < 0.18 {
-                    continue;
-                }
-                let x = (index as f32 + 0.25 + 0.5 * random(1)) * step;
-                houses.push(House {
-                    x,
-                    ground: self.snow_ridge(x, layer) + 0.012,
-                    size: size * (0.8 + 0.4 * random(2)),
-                    layer,
-                    wide: 0.85 + 0.6 * random(3),
-                    windows: 1 + (random(4) * 2.0) as i32,
-                });
-            }
-        }
-        houses
-    }
-
-    fn village(&self, x: f32, y: f32) -> Rgb {
-        let mut color = self.moon(self.sky(x, y, 0.62), x, y);
-        let white = mix(self.middle, rgb(0xF2F4FF), 0.70);
-        for layer in 0..3 {
-            let near = layer as f32 / 2.0;
-            let ridge = |x: f32| self.snow_ridge(x, layer);
-            let row = Pines {
-                spacing: 0.030 + 0.045 * near,
-                height: 0.055 + 0.11 * near,
-                chance: 0.42,
-                salt: 70 + layer,
-                gap: None,
-            };
-            let forest = mix(scale(self.top, 0.75), self.horizon, 0.30 * (1.0 - near));
-            color = mix(color, forest, self.pines(x, y, ridge, row));
-            let here = self.houses.iter().filter(|house| house.layer == layer);
-            for house in here.clone() {
-                color = self.smoke(color, x, y, house);
-                color = self.glow(color, x, y, house);
-                let walls = [0x4A2F2A, 0x5A3B2C, 0x3C2A33];
-                let walls = rgb(walls[(house.wide * 100.0) as usize % walls.len()]);
-                color = self.house(color, x, y, house, walls, Some(white));
-            }
-            let below = y - ridge(x);
-            let shade = mix(self.middle, self.top, 0.35);
-            let mut snow = mix(white, shade, smooth(0.0, 0.34, below) * 0.80);
-            snow = mix(snow, self.horizon, 0.40 * (1.0 - near));
-            // Light from the windows falls on the snow.
-            for house in here {
-                let distance = ((x - house.x) / 1.3).hypot((y - house.ground) * 2.6);
-                snow = mix(snow, FIRE, 0.55 * (-distance / (house.size * 0.45)).exp());
-            }
-            color = mix(color, snow, self.cover(-below));
-        }
-        add(color, [1.0; 3], self.snowflakes(x, y))
     }
 
     fn snowflakes(&self, x: f32, y: f32) -> f32 {
