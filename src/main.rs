@@ -1,13 +1,22 @@
 #![windows_subsystem = "windows"]
 
 mod app;
+mod apps;
 mod bar;
 mod calendar;
+mod canvas;
+mod clipboard;
+mod gpu;
 mod graphics;
+mod http;
+mod keys;
 mod media;
 mod model;
 mod network;
+mod notifications;
 mod panel;
+mod planner;
+mod processes;
 mod screens;
 mod settings;
 mod sound;
@@ -16,6 +25,7 @@ mod status;
 mod system;
 mod tray;
 mod views;
+mod weather;
 mod window;
 mod windows_list;
 

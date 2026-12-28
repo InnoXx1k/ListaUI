@@ -1,5 +1,6 @@
 //! Dates for the calendar panel.
 
+use serde::{Deserialize, Serialize};
 use windows::Win32::System::SystemInformation::GetLocalTime;
 
 const MONTHS: [&str; 12] = [
@@ -40,21 +41,22 @@ const DAYS: [&str; 7] = [
     "neděle",
 ];
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Serialize, Deserialize)]
 pub struct Month {
     pub year: i32,
     /// 0 is January.
     pub index: i32,
 }
 
-pub struct Today {
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Serialize, Deserialize)]
+pub struct Date {
     pub month: Month,
     pub day: i32,
 }
 
-pub fn today() -> Today {
+pub fn today() -> Date {
     let now = unsafe { GetLocalTime() };
-    Today {
+    Date {
         month: Month {
             year: now.wYear as i32,
             index: now.wMonth as i32 - 1,
@@ -63,12 +65,36 @@ pub fn today() -> Today {
     }
 }
 
-impl Today {
+/// Minutes since midnight.
+pub fn minute_of_day() -> u16 {
+    let now = unsafe { GetLocalTime() };
+    now.wHour * 60 + now.wMinute
+}
+
+impl Date {
+    /// From "2026-12-28".
+    pub fn parse(text: &str) -> Self {
+        let mut parts = text
+            .split('-')
+            .map(|part| part.parse().expect("not a date"));
+        let mut next = || parts.next().expect("not a date");
+        Self {
+            month: Month {
+                year: next(),
+                index: next() - 1,
+            },
+            day: next(),
+        }
+    }
+
+    pub fn weekday(self) -> &'static str {
+        DAYS[((self.month.first_weekday() + self.day - 1) % 7) as usize]
+    }
+
     /// "pondělí 28. prosince"
     pub fn text(&self) -> String {
-        let weekday = (self.month.first_weekday() + self.day - 1) % 7;
         let month = MONTHS_IN_DATE[self.month.index as usize];
-        format!("{} {}. {month}", DAYS[weekday as usize], self.day)
+        format!("{} {}. {month}", self.weekday(), self.day)
     }
 }
 
@@ -143,7 +169,7 @@ mod tests {
 
     #[test]
     fn date_text() {
-        let today = Today {
+        let today = Date {
             month: month(2026, 12),
             day: 28,
         };

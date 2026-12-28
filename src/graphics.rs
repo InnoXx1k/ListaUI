@@ -1,6 +1,7 @@
 //! Drawing: Direct2D paints into a bitmap that becomes a transparent window.
 
 use crate::settings::Theme;
+use crate::weather::Sky;
 use std::cell::Cell;
 use std::ffi::c_void;
 use std::rc::Rc;
@@ -79,7 +80,7 @@ fn from_windows(color: windows::UI::Color) -> Color {
     }
 }
 
-const fn rgba(rgb: u32, a: f32) -> Color {
+pub const fn rgba(rgb: u32, a: f32) -> Color {
     Color {
         r: (rgb >> 16 & 0xFF) as f32 / 255.0,
         g: (rgb >> 8 & 0xFF) as f32 / 255.0,
@@ -105,6 +106,10 @@ pub enum Font {
     Title,
     Huge,
     Symbol,
+    /// Wrapped text of several lines.
+    Body,
+    SmallSymbol,
+    BigSymbol,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -118,7 +123,7 @@ pub enum Align {
 pub struct Graphics {
     factory: ID2D1Factory,
     imaging: IWICImagingFactory,
-    fonts: [IDWriteTextFormat; 6],
+    fonts: [IDWriteTextFormat; 9],
     round_ends: ID2D1StrokeStyle,
     pub palette: Cell<Palette>,
 }
@@ -148,6 +153,9 @@ impl Graphics {
                     font(&write, display, 20.0, DWRITE_FONT_WEIGHT_SEMI_BOLD)?,
                     font(&write, display, 34.0, DWRITE_FONT_WEIGHT_SEMI_BOLD)?,
                     font(&write, symbols, 16.0, DWRITE_FONT_WEIGHT_NORMAL)?,
+                    wrapped(font(&write, text, 13.0, DWRITE_FONT_WEIGHT_NORMAL)?)?,
+                    font(&write, symbols, 11.0, DWRITE_FONT_WEIGHT_NORMAL)?,
+                    font(&write, symbols, 30.0, DWRITE_FONT_WEIGHT_NORMAL)?,
                 ],
                 palette: Cell::new(palette),
             })
@@ -180,6 +188,14 @@ fn font(
         format.SetTrimming(&trimming, &write.CreateEllipsisTrimmingSign(&format)?)?;
         Ok(format)
     }
+}
+
+fn wrapped(format: IDWriteTextFormat) -> Result<IDWriteTextFormat> {
+    unsafe {
+        format.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR)?;
+        format.SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP)?;
+    }
+    Ok(format)
 }
 
 /// What one window shows.
@@ -374,30 +390,161 @@ impl Surface {
             radiusY: radius,
         };
         const STEPS: u32 = 64;
-        let point = |step: u32| {
-            let angle = value.clamp(0.0, 1.0) * std::f32::consts::TAU * step as f32 / STEPS as f32;
-            Vector2 {
-                x: center.0 + radius * angle.sin(),
-                y: center.1 - radius * angle.cos(),
-            }
-        };
+        let turn = value.clamp(0.0, 1.0) / STEPS as f32;
+        let points = (0..=STEPS).map(|step| on_circle(center, radius, turn * step as f32));
+        let line = self.shape(points, D2D1_FIGURE_END_OPEN)?;
         unsafe {
             self.set_color(self.palette().text, opacity * 0.18);
             self.target.DrawEllipse(&circle, &self.brush, WIDTH, None);
 
-            let path = self.graphics.factory.CreatePathGeometry()?;
-            let sink = path.Open()?;
-            sink.BeginFigure(point(0), D2D1_FIGURE_BEGIN_HOLLOW);
-            for step in 1..=STEPS {
-                sink.AddLine(point(step));
-            }
-            sink.EndFigure(D2D1_FIGURE_END_OPEN);
-            sink.Close()?;
             self.set_color(self.palette().accent, opacity);
             self.target
-                .DrawGeometry(&path, &self.brush, WIDTH, &self.graphics.round_ends);
+                .DrawGeometry(&line, &self.brush, WIDTH, &self.graphics.round_ends);
         }
         Ok(())
+    }
+
+    fn shape(
+        &self,
+        points: impl IntoIterator<Item = Vector2>,
+        end: D2D1_FIGURE_END,
+    ) -> Result<ID2D1PathGeometry> {
+        let mut points = points.into_iter();
+        let start = points.next().expect("a shape needs points");
+        unsafe {
+            let path = self.graphics.factory.CreatePathGeometry()?;
+            let sink = path.Open()?;
+            // Only closed shapes are filled.
+            sink.BeginFigure(start, D2D1_FIGURE_BEGIN_FILLED);
+            points.for_each(|point| sink.AddLine(point));
+            sink.EndFigure(end);
+            sink.Close()?;
+            Ok(path)
+        }
+    }
+
+    /// Draws the weather into a square area.
+    pub fn sky(&self, sky: Sky, is_day: bool, place: Area) -> Result<()> {
+        const SUN: Color = rgba(0xFFB52E, 1.0);
+        const MOON: Color = rgba(0xB9C4F0, 1.0);
+        const RAIN: Color = rgba(0x4C9BFF, 1.0);
+        const SNOW: Color = rgba(0x9CC4F5, 1.0);
+        let light = self.palette().text == DARK;
+        let cloud = rgba(if light { 0xA9B4CC } else { 0xDDE3F0 }, 1.0);
+        let size = place.right - place.left;
+        // Positions and sizes below are parts of the area.
+        let at = |x: f32, y: f32| (place.left + x * size, place.top + y * size);
+        let circle = |x: f32, y: f32, radius: f32, color: Color| {
+            let ((x, y), radius) = (at(x, y), radius * size);
+            let square = area(x - radius, y - radius, 2.0 * radius, 2.0 * radius);
+            self.fill(square, radius, color, 1.0);
+        };
+        let sun = |x: f32, y: f32, radius: f32| -> Result<()> {
+            if is_day {
+                circle(x, y, radius, SUN);
+                return Ok(());
+            }
+            // Both edges run between the same two tips, the inner one is flatter.
+            let (center, radius) = (at(x, y), radius * size);
+            let outer = (0..=32).map(|step| on_circle(center, radius, 0.3 + step as f32 * 0.02));
+            let tip = on_circle(center, radius, 0.3);
+            let other_tip = on_circle(center, radius, 0.94);
+            let middle = ((tip.x + other_tip.x) / 2.0, (tip.y + other_tip.y) / 2.0);
+            let distance = (tip.x - other_tip.x).hypot(tip.y - other_tip.y) / 2.0;
+            let inner = (0..=32).map(|step| on_circle(middle, distance, 0.87 - step as f32 / 64.0));
+            let moon = self.shape(outer.chain(inner), D2D1_FIGURE_END_CLOSED)?;
+            self.set_color(MOON, 1.0);
+            unsafe { self.target.FillGeometry(&moon, &self.brush, None) };
+            Ok(())
+        };
+        let clouds = |top: f32| {
+            circle(0.30, top + 0.22, 0.17, cloud);
+            circle(0.52, top + 0.14, 0.23, cloud);
+            circle(0.74, top + 0.24, 0.15, cloud);
+            let (x, y) = at(0.14, top + 0.20);
+            self.fill(
+                area(x, y, 0.75 * size, 0.19 * size),
+                0.095 * size,
+                cloud,
+                1.0,
+            );
+        };
+        let drops = |color: Color, length: f32| {
+            for (x, y) in [(0.32, 0.74), (0.52, 0.80), (0.72, 0.74)] {
+                let (x, y) = at(x, y);
+                let width = 0.08 * size;
+                let drop = area(x - width / 2.0, y, width, (length * size).max(width));
+                self.fill(drop, width / 2.0, color, 1.0);
+            }
+        };
+        match sky {
+            Sky::Clear => sun(0.5, 0.5, 0.32)?,
+            Sky::Partly => {
+                sun(0.62, 0.34, 0.24)?;
+                clouds(0.42);
+            }
+            Sky::Cloudy => clouds(0.32),
+            Sky::Fog => {
+                clouds(0.14);
+                for (left, top) in [(0.12, 0.64), (0.24, 0.78)] {
+                    let (x, y) = at(left, top);
+                    let line = area(x, y, 0.64 * size, 0.07 * size);
+                    self.fill(line, 0.035 * size, cloud, 0.7);
+                }
+            }
+            Sky::Rain => {
+                clouds(0.18);
+                drops(RAIN, 0.17);
+            }
+            Sky::Snow => {
+                clouds(0.18);
+                drops(SNOW, 0.0);
+            }
+            Sky::Storm => {
+                clouds(0.14);
+                let corners = [
+                    (0.56, 0.50),
+                    (0.38, 0.76),
+                    (0.50, 0.76),
+                    (0.44, 0.97),
+                    (0.66, 0.68),
+                    (0.53, 0.68),
+                ];
+                let corners = corners.map(|(x, y)| vector(at(x, y)));
+                let bolt = self.shape(corners, D2D1_FIGURE_END_CLOSED)?;
+                self.set_color(SUN, 1.0);
+                unsafe { self.target.FillGeometry(&bolt, &self.brush, None) };
+            }
+        }
+        Ok(())
+    }
+
+    pub fn outline(&self, area: Area, radius: f32, color: Color) {
+        self.set_color(color, 1.0);
+        let shape = rounded(area, radius);
+        unsafe {
+            self.target
+                .DrawRoundedRectangle(&shape, &self.brush, 1.5, None)
+        };
+    }
+
+    /// The whole picture in the middle of the area.
+    pub fn whole_picture(&self, picture: &Bitmap, place: Area) {
+        unsafe {
+            let size = picture.GetSize();
+            let (width, height) = (place.right - place.left, place.bottom - place.top);
+            let zoom = (width / size.width).min(height / size.height).min(1.0);
+            let (shown_width, shown_height) = (size.width * zoom, size.height * zoom);
+            let target = area(
+                place.left + (width - shown_width) / 2.0,
+                place.top + (height - shown_height) / 2.0,
+                shown_width,
+                shown_height,
+            );
+            let mode = D2D1_BITMAP_INTERPOLATION_MODE_LINEAR;
+            self.target
+                .DrawBitmap(picture, Some(&target), 1.0, mode, None);
+        }
     }
 
     /// Fills the area with the middle of the picture.
@@ -440,6 +587,32 @@ impl Surface {
 
     /// Decodes a picture file, such as an album cover.
     pub fn load_picture(&self, file: &[u8]) -> Result<Bitmap> {
+        self.load(&self.decode(file)?)
+    }
+
+    /// Large pictures are made smaller to save memory.
+    pub fn load_thumbnail(&self, file: &[u8]) -> Result<Bitmap> {
+        const SIDE: u32 = 640;
+        let picture = self.decode(file)?;
+        unsafe {
+            let (mut width, mut height) = (0, 0);
+            picture.GetSize(&mut width, &mut height)?;
+            let longer = width.max(height);
+            if longer <= SIDE {
+                return self.load(&picture);
+            }
+            let scaler = self.graphics.imaging.CreateBitmapScaler()?;
+            scaler.Initialize(
+                &picture,
+                (width * SIDE / longer).max(1),
+                (height * SIDE / longer).max(1),
+                WICBitmapInterpolationModeFant,
+            )?;
+            self.load(&scaler.into())
+        }
+    }
+
+    fn decode(&self, file: &[u8]) -> Result<IWICBitmapSource> {
         unsafe {
             let stream = SHCreateMemStream(Some(file)).ok_or(Error::from(E_OUTOFMEMORY))?;
             let decoder = self.graphics.imaging.CreateDecoderFromStream(
@@ -447,7 +620,7 @@ impl Surface {
                 std::ptr::null(),
                 WICDecodeMetadataCacheOnDemand,
             )?;
-            self.load(&decoder.GetFrame(0)?.into())
+            Ok(decoder.GetFrame(0)?.into())
         }
     }
 
@@ -481,6 +654,19 @@ impl Drop for Surface {
             let _ = DeleteObject(self.bitmap.into());
         }
     }
+}
+
+fn vector((x, y): (f32, f32)) -> Vector2 {
+    Vector2 { x, y }
+}
+
+/// Goes clockwise from the top; a full `turn` is 1.
+fn on_circle(center: (f32, f32), radius: f32, turn: f32) -> Vector2 {
+    let angle = turn * std::f32::consts::TAU;
+    vector((
+        center.0 + radius * angle.sin(),
+        center.1 - radius * angle.cos(),
+    ))
 }
 
 fn rounded(rect: Area, radius: f32) -> D2D1_ROUNDED_RECT {

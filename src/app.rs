@@ -1,65 +1,102 @@
 //! Ties it together: one bar per screen, at most one open panel, and the main loop.
 
-use crate::bar::{Bar, Kind, Widget};
+use crate::apps::{self, App as Program, Apps};
+use crate::bar::{self, Bar, Kind, Widget};
+use crate::clipboard::{self, Clipboard};
 use crate::graphics::{Graphics, Palette};
 use crate::media::Media;
 use crate::model::Model;
+use crate::notifications::Center;
 use crate::panel::Panel;
+use crate::planner::{Planner, Timer};
+use crate::processes::Processes;
 use crate::screens::{self, Screen};
-use crate::settings::Settings;
-use crate::stats::Processor;
+use crate::settings::{Meter, Settings};
+use crate::stats::Loads;
 use crate::status::Status;
 use crate::tray::{self, Click, Tray};
-use crate::views::Action;
-use crate::{network, sound, system, windows_list};
+use crate::views::{Action, Details, State, Tab};
+use crate::weather::Forecast;
+use crate::{keys, network, sound, system, windows_list};
 use std::rc::Rc;
 use windows::Win32::Foundation::*;
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VK_ESCAPE,
+    TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VIRTUAL_KEY,
 };
 use windows::Win32::UI::WindowsAndMessaging::*;
-use windows::core::{Result, w};
+use windows::core::{HSTRING, Result};
 
 const FRAME_MS: u32 = 16;
 const POLL_MS: u32 = 200;
 /// Processor load, networks and similar are read on every fifth poll.
 const POLLS_PER_READING: u32 = 5;
-const MENU_SETTINGS: usize = 1;
-const MENU_QUIT: usize = 2;
+/// How long a notice stays: 10 seconds.
+const NOTICE_POLLS: u32 = 50;
+/// How long to wait for the window to paste into: half a second.
+const PASTE_FRAMES: u32 = 30;
 
 pub struct App {
     graphics: Rc<Graphics>,
     media: Media,
-    processor: Processor,
+    loads: Loads,
+    processes: Processes,
+    clipboard: Clipboard,
+    forecast: Forecast,
+    center: Center,
+    apps: Apps,
     model: Model,
     tray: Tray,
     polls: u32,
     screens: Vec<Screen>,
     bars: Vec<Bar>,
     panel: Option<Panel>,
+    /// A notice and the polls until it goes away.
+    notice: Option<(Panel, u32)>,
+    /// Window to paste into once it is active, and the frames left for that.
+    paste: Option<(HWND, u32)>,
 }
 
 impl App {
     pub fn new() -> Result<Self> {
         let media = Media::start();
-        let mut processor = Processor::default();
+        let mut loads = Loads::new();
         let mut settings = Settings::load()?;
         system::free_taskbar_space(&mut settings)?;
+        let clipboard = Clipboard::load()?;
+        let apps = Apps::default();
+        apps.refresh();
+        keys::enable(settings.take_keys);
+        keys::start();
         Ok(Self {
             graphics: Rc::new(Graphics::new(Palette::read(settings.theme)?)?),
+            forecast: Forecast::start(settings.city.clone()),
             model: Model {
                 settings,
-                status: Status::read(&mut processor, &media)?,
+                status: Status::read(&mut loads, &media)?,
                 tray: Vec::new(),
+                clipboard: clipboard.entries.clone(),
+                weather: Default::default(),
+                planner: Planner::load()?,
+                timer: None,
+                notifications: Default::default(),
+                installed: apps.get(),
+                recent: Vec::new(),
+                usage: Vec::new(),
             },
+            clipboard,
+            center: Center::start(),
+            apps,
+            processes: Processes::default(),
             tray: Tray::new()?,
             media,
-            processor,
+            loads,
             polls: 0,
             screens: Vec::new(),
             bars: Vec::new(),
             panel: None,
+            notice: None,
+            paste: None,
         })
     }
 
@@ -76,6 +113,8 @@ impl App {
                 } else if msg.message == WM_TIMER && msg.wParam.0 == frame {
                     self.animate()?;
                 } else {
+                    // Key presses also arrive as the letters they write.
+                    let _ = TranslateMessage(&msg);
                     self.handle(&msg)?;
                 }
                 DispatchMessageW(&msg);
@@ -95,12 +134,19 @@ impl App {
         let reading = self.polls.is_multiple_of(POLLS_PER_READING);
         self.polls += 1;
         if reading {
-            self.model.status = Status::read(&mut self.processor, &self.media)?;
+            self.model.status = Status::read(&mut self.loads, &self.media)?;
+            self.read_usage()?;
             self.follow_colors()?;
         } else {
             self.model.status.refresh_quick(&self.media);
         }
         self.model.tray = self.tray.icons();
+        self.clipboard.poll()?;
+        self.model.clipboard.clone_from(&self.clipboard.entries);
+        self.model.weather = self.forecast.weather();
+        self.model.notifications = self.center.get();
+        self.model.installed = self.apps.get();
+        self.follow_time()?;
         let changed = self.model != before;
 
         let windows = windows_list::open_windows()?;
@@ -113,6 +159,51 @@ impl App {
             } else if changed {
                 panel.rebuild(&self.model)?;
             }
+        }
+        Ok(())
+    }
+
+    /// Finds out which programs are behind the opened meter.
+    fn read_usage(&mut self) -> Result<()> {
+        let state = self.panel.as_ref().map(|panel| &panel.state.details);
+        if let Some(Details::Meter(meter)) = state
+            && *meter != Meter::Download
+        {
+            let shares = &self.loads.graphics_shares;
+            self.model.usage = self.processes.top(*meter, shares)?;
+        }
+        Ok(())
+    }
+
+    /// Tells the user about the end of the timer and starting events.
+    fn follow_time(&mut self) -> Result<()> {
+        if self.model.timer.as_mut().is_some_and(Timer::tick) {
+            self.model.timer = None;
+            self.notify("Čas vypršel".into())?;
+        }
+        if let Some(event) = self.model.planner.starting() {
+            self.model.planner.save()?;
+            self.notify(format!("Začíná: {event}"))?;
+        }
+        if let Some((_, polls)) = &mut self.notice {
+            *polls -= 1;
+            if *polls == 0 {
+                self.notice = None;
+            }
+        }
+        Ok(())
+    }
+
+    fn notify(&mut self, text: String) -> Result<()> {
+        // Without a screen there is nobody to tell.
+        if let Some(&screen) = self.screens.first() {
+            system::sound_alert();
+            let middle = (screen.rect.left + screen.rect.right) / 2;
+            let details = Details::Notice(text);
+            let graphics = self.graphics.clone();
+            let widget = Widget::Notice;
+            let panel = Panel::open(graphics, screen, widget, middle, details, &self.model)?;
+            self.notice = Some((panel, NOTICE_POLLS));
         }
         Ok(())
     }
@@ -146,10 +237,14 @@ impl App {
                 .panel
                 .as_ref()
                 .is_some_and(|panel| panel.keeps_bar(&bar.screen));
-            bar.animate(&self.model.status, in_use)?;
+            bar.animate(&self.model, in_use)?;
         }
         if self.panel.as_ref().is_some_and(Panel::is_abandoned) {
             self.panel = None;
+        }
+        self.paste_when_ready();
+        if let Some((notice, _)) = &mut self.notice {
+            notice.animate()?;
         }
         match &mut self.panel {
             Some(panel) => panel.animate(),
@@ -157,9 +252,37 @@ impl App {
         }
     }
 
+    /// The window that was active before the clipboard panel needs a moment
+    /// to become active again.
+    fn paste_when_ready(&mut self) {
+        if let Some((window, frames)) = self.paste.take() {
+            if unsafe { GetForegroundWindow() } == window {
+                system::paste();
+            } else if frames > 0 {
+                self.paste = Some((window, frames - 1));
+            }
+        }
+    }
+
     fn handle(&mut self, msg: &MSG) -> Result<()> {
         if msg.message == WM_MOUSEMOVE {
             track_mouse_leave(msg.hwnd);
+        }
+        if msg.hwnd.is_invalid() {
+            return match msg.message {
+                keys::OPEN_START => self.open_from_keyboard(Widget::Start),
+                keys::OPEN_CLIPBOARD => self.open_from_keyboard(Widget::Clipboard),
+                _ => Ok(()),
+            };
+        }
+        if let Some((notice, _)) = &self.notice
+            && notice.hwnd == msg.hwnd
+        {
+            // Its only button closes it, so a click anywhere does the same.
+            if msg.message == WM_LBUTTONUP {
+                self.notice = None;
+            }
+            return Ok(());
         }
         if let Some(index) = self.bars.iter().position(|bar| bar.hwnd == msg.hwnd) {
             self.handle_bar(index, msg)
@@ -177,9 +300,16 @@ impl App {
             WM_MOUSEMOVE => bar.hover(Some(x)),
             WM_MOUSELEAVE => bar.hover(None),
             WM_LBUTTONUP => match bar.kind_at(x) {
-                Some(Kind::Start) => system::open_start(),
                 Some(Kind::App(window)) => windows_list::toggle(window),
-                Some(Kind::Widget(widget)) => self.toggle_panel(index, widget)?,
+                Some(Kind::Pinned(number)) => {
+                    if let Some(app) = self.pinned(number) {
+                        system::open(&app.path);
+                    }
+                }
+                Some(Kind::Widget(widget)) => {
+                    let middle = bar.middle_of(Kind::Widget(widget));
+                    self.toggle_panel(index, widget, middle)?;
+                }
                 None => {}
             },
             WM_MOUSEWHEEL => {
@@ -189,7 +319,10 @@ impl App {
                     self.change_volume((msg.wParam.0 >> 16) as i16);
                 }
             }
-            WM_RBUTTONUP => self.show_menu(index)?,
+            WM_RBUTTONUP => {
+                let kind = bar.kind_at(x);
+                self.show_menu(index, kind)?;
+            }
             _ => {}
         }
         Ok(())
@@ -216,12 +349,29 @@ impl App {
                     panel.reload(&self.model)?;
                 }
             }
-            WM_RBUTTONUP => {
-                if let Some(Action::Tray(key)) = panel.action_at(point(msg.lParam)) {
-                    tray::click(key, Click::Right)?;
+            WM_RBUTTONUP => match panel.action_at(point(msg.lParam)) {
+                Some(Action::Tray(key)) => tray::click(key, Click::Right)?,
+                Some(Action::Launch(path)) => self.show_program_menu(&path)?,
+                _ => {}
+            },
+            WM_MOUSEWHEEL => {
+                let notches = (msg.wParam.0 >> 16) as i16 / 120;
+                panel.scroll(-notches as i32);
+                panel.rebuild(&self.model)?;
+            }
+            WM_KEYDOWN => {
+                let action = panel.key_down(VIRTUAL_KEY(msg.wParam.0 as u16));
+                if let Some(action) = action {
+                    self.perform(action)?;
+                }
+                self.rebuild_panel()?;
+            }
+            WM_CHAR => {
+                if let Some(letter) = char::from_u32(msg.wParam.0 as u32) {
+                    panel.type_letter(letter);
+                    panel.rebuild(&self.model)?;
                 }
             }
-            WM_KEYDOWN if msg.wParam.0 == VK_ESCAPE.0 as usize => self.panel = None,
             _ => {}
         }
         Ok(())
@@ -235,21 +385,10 @@ impl App {
                 let _ = sound::toggle_mute();
             }
             Action::Connect(profile) => network::connect(&profile),
-            Action::Open(target) => system::open(target),
-            Action::Notifications => system::open_notifications(),
+            Action::Open(target) => system::open(&target),
             Action::Media(command) => self.media.send(command),
             Action::Tray(key) => tray::click(key, Click::Left)?,
             Action::Close => self.panel = None,
-            Action::ChangeMonth(step) => {
-                if let Some(panel) = &mut self.panel {
-                    panel.change_month(step);
-                }
-            }
-            Action::Page(page) => {
-                if let Some(panel) = &mut self.panel {
-                    panel.show_page(page);
-                }
-            }
             Action::SetTheme(theme) => {
                 self.model.settings.theme = theme;
                 self.model.settings.save()?;
@@ -259,10 +398,144 @@ impl App {
                 let value = switch.of(&mut self.model.settings);
                 *value = !*value;
                 self.model.settings.save()?;
+                keys::enable(self.model.settings.take_keys);
                 self.rebuild_bars()?;
             }
+            Action::ToggleMeter(meter) => {
+                let meters = &mut self.model.settings.meters;
+                if meters.contains(&meter) {
+                    meters.retain(|shown| *shown != meter);
+                } else {
+                    // In the same order as in the settings.
+                    *meters = Meter::ALL
+                        .into_iter()
+                        .filter(|one| *one == meter || meters.contains(one))
+                        .collect();
+                }
+                self.model.settings.save()?;
+            }
+            Action::StartTimer => {
+                if let Some(Details::Home { minutes, .. }) = self.details() {
+                    self.model.timer = Some(Timer::start(*minutes as u64));
+                }
+            }
+            Action::StopTimer => self.model.timer = None,
+            Action::ToggleTodo(index) => {
+                let todo = &mut self.model.planner.todos[index];
+                todo.done = !todo.done;
+                self.model.planner.save()?;
+            }
+            Action::DeleteTodo(index) => {
+                self.model.planner.todos.remove(index);
+                self.model.planner.save()?;
+            }
+            Action::DeleteEvent(index) => {
+                self.model.planner.events.remove(index);
+                self.model.planner.save()?;
+            }
+            Action::DismissNotifications(ids) => {
+                self.center.remove(ids);
+                self.model.notifications = self.center.get();
+            }
+            Action::Submit => self.submit()?,
+            Action::ChooseCity(city) => {
+                self.forecast.show(city.clone());
+                self.model.settings.city = Some(city);
+                self.model.settings.save()?;
+                self.model.weather = self.forecast.weather();
+                self.clear_input();
+            }
+            Action::ForgetCity => {
+                self.model.settings.city = None;
+                self.model.settings.save()?;
+            }
+            Action::Launch(target) => {
+                self.panel = None;
+                system::open(&target);
+            }
+            Action::Leave(how) => {
+                self.panel = None;
+                system::leave(how)?;
+            }
+            Action::OpenSettings => {
+                if let Some(screen) = self.panel.take().map(|panel| panel.screen) {
+                    self.open_panel(screen, Widget::Settings, 0)?;
+                }
+            }
+            Action::Paste(id) => {
+                if let Some(previous) = self.copy(id)? {
+                    system::bring_to_front(previous);
+                    self.paste = Some((previous, PASTE_FRAMES));
+                }
+            }
+            Action::Copy(id) => {
+                self.copy(id)?;
+            }
+            Action::Pin(id) => self.clipboard.toggle_pin(id)?,
+            Action::Delete(id) => self.clipboard.delete(id)?,
+            // The rest only changes what the open panel shows.
+            action => {
+                if let Some(panel) = &mut self.panel {
+                    panel.state.change(action);
+                }
+                self.read_usage()?;
+            }
         }
+        self.model.clipboard.clone_from(&self.clipboard.entries);
         Ok(())
+    }
+
+    fn details(&self) -> Option<&Details> {
+        self.panel.as_ref().map(|panel| &panel.state.details)
+    }
+
+    fn rebuild_panel(&mut self) -> Result<()> {
+        match &mut self.panel {
+            Some(panel) => panel.rebuild(&self.model),
+            None => Ok(()),
+        }
+    }
+
+    fn clear_input(&mut self) {
+        if let Some(panel) = &mut self.panel {
+            panel.state.input.clear();
+        }
+    }
+
+    /// Adds or finds what the user wrote, depending on the panel.
+    fn submit(&mut self) -> Result<()> {
+        let Some(State { details, input, .. }) = self.panel.as_ref().map(|panel| &panel.state)
+        else {
+            return Ok(());
+        };
+        let text = input.trim();
+        if text.is_empty() {
+            return Ok(());
+        }
+        match details {
+            Details::Home {
+                tab: Tab::Todos, ..
+            } => self.model.planner.add_todo(text),
+            Details::Home { day, .. } => self.model.planner.add_event(*day, text),
+            _ => {
+                self.forecast.search(text.to_string());
+                return Ok(());
+            }
+        }
+        self.clear_input();
+        self.model.planner.save()
+    }
+
+    /// Copies an entry of the history and closes the panel. Returns the window
+    /// that was active before it.
+    fn copy(&mut self, id: u64) -> Result<Option<HWND>> {
+        let (Some(panel), Some(entry)) = (&self.panel, self.clipboard.get(id)) else {
+            return Ok(None);
+        };
+        clipboard::write(panel.hwnd, &entry.content)?;
+        let previous = panel.previous;
+        self.panel = None;
+        Ok(Some(previous))
     }
 
     /// A bar that hides itself reserves no space, so it has to start again.
@@ -277,35 +550,142 @@ impl App {
     }
 
     /// The same button closes its panel, another one replaces it.
-    fn toggle_panel(&mut self, index: usize, widget: Widget) -> Result<()> {
-        let bar = &self.bars[index];
-        let middle = bar.middle_of(Kind::Widget(widget));
+    /// `middle` is None for a panel without a button on the bar.
+    fn toggle_panel(&mut self, index: usize, widget: Widget, middle: Option<i32>) -> Result<()> {
+        let screen = self.bars[index].screen;
+        let middle = middle.unwrap_or((screen.rect.left + screen.rect.right) / 2);
         let was_open = self
             .panel
             .take()
-            .is_some_and(|panel| panel.widget == widget && Some(panel.middle()) == middle);
-        if let Some(middle) = middle
-            && !was_open
-        {
-            let graphics = self.graphics.clone();
-            let panel = Panel::open(graphics, bar.screen, widget, middle, &self.model)?;
-            self.panel = Some(panel);
+            .is_some_and(|panel| panel.widget == widget && panel.middle() == middle);
+        if was_open {
+            return Ok(());
+        }
+        self.open_panel(screen, widget, middle)
+    }
+
+    fn open_panel(&mut self, screen: Screen, widget: Widget, middle: i32) -> Result<()> {
+        match widget {
+            Widget::Start => {
+                self.model.recent = apps::recent_files()?;
+                self.apps.refresh();
+            }
+            Widget::Clock => self.center.refresh(),
+            Widget::System => self.model.usage.clear(),
+            _ => {}
+        }
+        let details = Details::first(widget, &self.model);
+        let graphics = self.graphics.clone();
+        let panel = Panel::open(graphics, screen, widget, middle, details, &self.model)?;
+        self.panel = Some(panel);
+        Ok(())
+    }
+
+    /// Opens on the screen with the pointer.
+    fn open_from_keyboard(&mut self, widget: Widget) -> Result<()> {
+        let index = self.bars.iter().position(|bar| {
+            let rect = bar.screen.rect;
+            system::cursor().is_some_and(|cursor| {
+                (rect.left..rect.right).contains(&cursor.x)
+                    && (rect.top..rect.bottom).contains(&cursor.y)
+            })
+        });
+        let Some(index) = index else {
+            return Ok(());
+        };
+        let middle = self.bars[index].middle_of(Kind::Widget(widget));
+        self.toggle_panel(index, widget, middle)
+    }
+
+    fn pinned(&self, number: u64) -> Option<&Program> {
+        let mut pins = self.model.settings.bar_pins.iter();
+        pins.find(|app| bar::pin_number(app) == number)
+    }
+
+    fn show_menu(&mut self, index: usize, kind: Option<Kind>) -> Result<()> {
+        let bar = &self.bars[index];
+        let (hwnd, screen) = (bar.hwnd, bar.screen);
+        let mut entries = Vec::new();
+        let app = match kind {
+            Some(Kind::App(window)) => {
+                entries.push((Choice::CloseWindow(window), "Zavřít okno"));
+                Some(self.program(bar.path_of(window)))
+            }
+            Some(Kind::Pinned(number)) => self.pinned(number).cloned(),
+            _ => None,
+        };
+        if let Some(app) = app.filter(|app| !app.path.is_empty()) {
+            let pinned = self.model.settings.bar_pins.contains(&app);
+            let name = if pinned {
+                "Odepnout z lišty"
+            } else {
+                "Připnout na lištu"
+            };
+            entries.insert(0, (Choice::PinToBar(app), name));
+        }
+        entries.push((Choice::Settings, "Nastavení"));
+        entries.push((Choice::Quit, "Ukončit ListaUI"));
+        match choose_from_menu(hwnd, entries)? {
+            Some(Choice::Settings) => self.open_panel(screen, Widget::Settings, 0)?,
+            Some(choice) => self.choose(choice)?,
+            None => {}
         }
         Ok(())
     }
 
-    fn show_menu(&mut self, index: usize) -> Result<()> {
-        let bar = &self.bars[index];
-        match choose_from_menu(bar.hwnd)? {
-            MENU_SETTINGS => {
-                let graphics = self.graphics.clone();
-                let panel = Panel::open(graphics, bar.screen, Widget::Settings, 0, &self.model)?;
-                self.panel = Some(panel);
-            }
-            MENU_QUIT => unsafe { PostQuitMessage(0) },
-            _ => {}
+    /// The menu of a program in Start.
+    fn show_program_menu(&mut self, path: &str) -> Result<()> {
+        let Some(hwnd) = self.panel.as_ref().map(|panel| panel.hwnd) else {
+            return Ok(());
+        };
+        let app = self.program(path);
+        let settings = &self.model.settings;
+        let in_start = if settings.pinned.contains(&app) {
+            "Odepnout ze Startu"
+        } else {
+            "Připnout do Startu"
+        };
+        let on_bar = if settings.bar_pins.contains(&app) {
+            "Odepnout z lišty"
+        } else {
+            "Připnout na lištu"
+        };
+        let entries = vec![
+            (Choice::PinToStart(app.clone()), in_start),
+            (Choice::PinToBar(app), on_bar),
+        ];
+        if let Some(choice) = choose_from_menu(hwnd, entries)? {
+            self.choose(choice)?;
         }
-        Ok(())
+        self.rebuild_panel()
+    }
+
+    fn choose(&mut self, choice: Choice) -> Result<()> {
+        let settings = &mut self.model.settings;
+        match choice {
+            Choice::PinToBar(app) => toggle(&mut settings.bar_pins, app),
+            Choice::PinToStart(app) => toggle(&mut settings.pinned, app),
+            Choice::CloseWindow(window) => windows_list::close(window),
+            Choice::Quit => unsafe { PostQuitMessage(0) },
+            Choice::Settings => {}
+        }
+        self.model.settings.save()
+    }
+
+    /// The program behind a path of its window or its entry in Start.
+    fn program(&self, path: &str) -> Program {
+        let settings = &self.model.settings;
+        let known = settings.bar_pins.iter().chain(&settings.pinned);
+        let mut all = known.chain(self.model.installed.apps.iter());
+        if let Some(app) = all.find(|app| app.owns(path)) {
+            return app.clone();
+        }
+        let name = path.rsplit('\\').next().unwrap_or(path);
+        Program {
+            name: name.trim_end_matches(".exe").to_string(),
+            path: path.to_string(),
+            exe: path.to_string(),
+        }
     }
 
     /// One notch of the wheel is 120 and changes the volume by 2 %.
@@ -333,19 +713,39 @@ fn track_mouse_leave(hwnd: HWND) {
     let _ = unsafe { TrackMouseEvent(&mut event) };
 }
 
-/// Returns 0 when the user chose nothing.
-fn choose_from_menu(hwnd: HWND) -> Result<usize> {
+fn toggle(pins: &mut Vec<Program>, app: Program) {
+    match pins.iter().position(|pinned| *pinned == app) {
+        Some(index) => {
+            pins.remove(index);
+        }
+        None => pins.push(app),
+    }
+}
+
+/// What the menus offer.
+enum Choice {
+    PinToBar(Program),
+    PinToStart(Program),
+    CloseWindow(HWND),
+    Settings,
+    Quit,
+}
+
+/// Returns None when the user chose nothing.
+fn choose_from_menu(hwnd: HWND, mut entries: Vec<(Choice, &str)>) -> Result<Option<Choice>> {
     unsafe {
         let menu = CreatePopupMenu()?;
-        AppendMenuW(menu, MF_STRING, MENU_SETTINGS, w!("Nastavení"))?;
-        AppendMenuW(menu, MF_STRING, MENU_QUIT, w!("Ukončit ListaUI"))?;
+        for (index, (_, name)) in entries.iter().enumerate() {
+            AppendMenuW(menu, MF_STRING, index + 1, &HSTRING::from(*name))?;
+        }
         let mut cursor = POINT::default();
         GetCursorPos(&mut cursor)?;
         // Without this the menu would not close when clicking elsewhere.
-        let _ = SetForegroundWindow(hwnd);
+        system::bring_to_front(hwnd);
         let flags = TPM_RETURNCMD | TPM_NONOTIFY | TPM_BOTTOMALIGN;
         let choice = TrackPopupMenu(menu, flags, cursor.x, cursor.y, None, hwnd, None);
         DestroyMenu(menu)?;
-        Ok(choice.0 as usize)
+        // Zero means nothing.
+        Ok((choice.0 > 0).then(|| entries.swap_remove(choice.0 as usize - 1).0))
     }
 }

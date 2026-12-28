@@ -1,0 +1,124 @@
+//! To-dos and events, kept in `planner.json`, and the running timer.
+
+use crate::calendar::{self, Date};
+use crate::settings;
+use serde::{Deserialize, Serialize};
+use std::time::{Duration, Instant};
+use windows::core::Result;
+
+const FILE: &str = "planner.json";
+
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub struct Todo {
+    pub text: String,
+    pub done: bool,
+}
+
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub struct Event {
+    pub date: Date,
+    /// Minutes since midnight; None for the whole day.
+    pub time: Option<u16>,
+    pub text: String,
+    /// The user has already been told that it starts.
+    pub announced: bool,
+}
+
+#[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
+pub struct Planner {
+    pub todos: Vec<Todo>,
+    pub events: Vec<Event>,
+}
+
+impl Planner {
+    pub fn load() -> Result<Self> {
+        settings::load(FILE)
+    }
+
+    pub fn save(&self) -> Result<()> {
+        settings::save(FILE, self)
+    }
+
+    pub fn add_todo(&mut self, text: &str) {
+        let text = text.to_string();
+        self.todos.push(Todo { text, done: false });
+    }
+
+    /// A time anywhere in the text becomes the time of the event.
+    pub fn add_event(&mut self, date: Date, text: &str) {
+        let time = text.split_whitespace().find_map(parse_time);
+        let words = text.split_whitespace();
+        let words: Vec<&str> = words.filter(|word| parse_time(word).is_none()).collect();
+        let past = (date, time.unwrap_or(0)) <= (calendar::today(), calendar::minute_of_day());
+        self.events.push(Event {
+            date,
+            time,
+            text: words.join(" "),
+            announced: past || time.is_none(),
+        });
+        self.events.sort_by_key(|event| (event.date, event.time));
+    }
+
+    /// Text of an event that starts just now.
+    pub fn starting(&mut self) -> Option<String> {
+        let now = (calendar::today(), calendar::minute_of_day());
+        let mut events = self.events.iter_mut();
+        let event = events.find(|event| {
+            !event.announced && event.time.is_some_and(|time| (event.date, time) <= now)
+        })?;
+        event.announced = true;
+        Some(event.text.clone())
+    }
+}
+
+/// "13:00" as minutes since midnight.
+fn parse_time(word: &str) -> Option<u16> {
+    let (hours, minutes) = word.split_once(':')?;
+    if minutes.len() != 2 {
+        return None;
+    }
+    let (hours, minutes): (u16, u16) = (hours.parse().ok()?, minutes.parse().ok()?);
+    (hours < 24 && minutes < 60).then_some(hours * 60 + minutes)
+}
+
+#[derive(Clone, PartialEq)]
+pub struct Timer {
+    pub total: Duration,
+    end: Instant,
+    /// Whole seconds, updated by `tick`.
+    pub left: u64,
+}
+
+impl Timer {
+    pub fn start(minutes: u64) -> Self {
+        let total = Duration::from_secs(minutes * 60);
+        Self {
+            total,
+            end: Instant::now() + total,
+            left: total.as_secs(),
+        }
+    }
+
+    /// Returns true when the time is up.
+    pub fn tick(&mut self) -> bool {
+        let left = self.end.saturating_duration_since(Instant::now());
+        self.left = left.as_secs_f32().ceil() as u64;
+        left.is_zero()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_the_time_in_the_text() {
+        let mut planner = Planner::default();
+        planner.add_event(Date::parse("2026-12-28"), "oběd s Olou 13:05");
+        assert_eq!(planner.events[0].time, Some(13 * 60 + 5));
+        assert_eq!(planner.events[0].text, "oběd s Olou");
+        planner.add_event(Date::parse("2026-12-28"), "poměr 3:1 a 25:00");
+        assert_eq!(planner.events[0].time, None);
+        assert_eq!(planner.events[0].text, "poměr 3:1 a 25:00");
+    }
+}

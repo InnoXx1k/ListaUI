@@ -1,12 +1,27 @@
 //! All data that the bars and panels show.
 
+use crate::apps::{App, Installed};
+use crate::clipboard::Entry;
+use crate::notifications::Notifications;
+use crate::planner::{Planner, Timer};
+use crate::processes::Usage;
 use crate::settings::Settings;
 use crate::status::Status;
 use crate::tray;
+use crate::weather::Weather;
 
 #[derive(Clone, PartialEq)]
 pub struct Model {
     pub settings: Settings,
     pub status: Status,
     pub tray: Vec<tray::Icon>,
+    pub clipboard: Vec<Entry>,
+    pub weather: Weather,
+    pub planner: Planner,
+    pub timer: Option<Timer>,
+    pub notifications: Notifications,
+    pub installed: Installed,
+    pub recent: Vec<App>,
+    /// Programs behind the meter that is open in the system panel.
+    pub usage: Vec<Usage>,
 }

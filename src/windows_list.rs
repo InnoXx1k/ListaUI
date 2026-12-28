@@ -79,8 +79,9 @@ pub fn toggle(window: HWND) {
     }
 }
 
-pub fn window_icon(window: HWND, size: i32) -> Result<HBITMAP> {
-    icon(&shell_path(window)?, size)
+pub fn close(window: HWND) {
+    // Fails only if the window has just closed itself.
+    let _ = unsafe { PostMessageW(Some(window), WM_CLOSE, WPARAM(0), LPARAM(0)) };
 }
 
 /// Icon of a program or Store app. The caller owns the returned bitmap.
@@ -93,7 +94,7 @@ pub fn icon(path: &str, size: i32) -> Result<HBITMAP> {
 }
 
 /// Store apps all share one host process, so they are found by their app id.
-fn shell_path(window: HWND) -> Result<String> {
+pub fn shell_path(window: HWND) -> Result<String> {
     let mut buffer = [0u16; 64];
     let length = unsafe { GetClassNameW(window, &mut buffer) } as usize;
     if String::from_utf16_lossy(&buffer[..length]) == "ApplicationFrameWindow" {

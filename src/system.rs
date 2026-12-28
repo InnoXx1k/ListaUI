@@ -2,8 +2,13 @@
 
 use crate::screens::Screen;
 use crate::settings::Settings;
+use std::os::windows::process::CommandExt;
 use windows::Win32::Foundation::*;
 use windows::Win32::Globalization::*;
+use windows::Win32::System::Diagnostics::Debug::MessageBeep;
+use windows::Win32::System::Power::SetSuspendState;
+use windows::Win32::System::Shutdown::LockWorkStation;
+use windows::Win32::System::Threading::CREATE_NO_WINDOW;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -180,10 +185,6 @@ fn format_with(format: impl Fn(&mut [u16]) -> i32) -> String {
     String::from_utf16_lossy(&buffer[..length - 1])
 }
 
-pub fn open_start() {
-    press(&[VK_LWIN]);
-}
-
 /// Opens a settings page (`ms-settings:…`) or a program.
 pub fn open(target: &str) {
     unsafe {
@@ -198,18 +199,82 @@ pub fn open(target: &str) {
     };
 }
 
-pub fn open_notifications() {
-    press(&[VK_LWIN, VK_N]);
+pub fn paste() {
+    press(&[VK_CONTROL, VK_V]);
 }
 
-fn press(keys: &[VIRTUAL_KEY]) {
+/// Has no meaning in Windows, but makes the Windows key part of a shortcut.
+pub const UNUSED_KEY: VIRTUAL_KEY = VIRTUAL_KEY(0xE8);
+
+/// Releases the Windows key without opening the Start of Windows.
+pub fn release_after_other_key(key: VIRTUAL_KEY) {
+    let none = KEYBD_EVENT_FLAGS(0);
+    send(&[
+        key_input(UNUSED_KEY, none),
+        key_input(UNUSED_KEY, KEYEVENTF_KEYUP),
+        key_input(key, KEYEVENTF_KEYUP),
+    ]);
+}
+
+pub fn press(keys: &[VIRTUAL_KEY]) {
     let down = keys.iter().map(|&key| key_input(key, KEYBD_EVENT_FLAGS(0)));
     let up = keys
         .iter()
         .rev()
         .map(|&key| key_input(key, KEYEVENTF_KEYUP));
-    let inputs: Vec<INPUT> = down.chain(up).collect();
-    unsafe { SendInput(&inputs, size_of::<INPUT>() as i32) };
+    send(&down.chain(up).collect::<Vec<_>>());
+}
+
+fn send(inputs: &[INPUT]) {
+    unsafe { SendInput(inputs, size_of::<INPUT>() as i32) };
+}
+
+/// Windows lets a program come to front only after some input from it,
+/// so an empty mouse move is sent first.
+pub fn bring_to_front(window: HWND) {
+    send(&[INPUT::default()]);
+    let _ = unsafe { SetForegroundWindow(window) };
+}
+
+pub fn sound_alert() {
+    // Fails only without a sound device.
+    let _ = unsafe { MessageBeep(MB_ICONASTERISK) };
+}
+
+pub fn user_name() -> String {
+    std::env::var("USERNAME").expect("Windows always sets USERNAME")
+}
+
+/// Ways to leave the computer.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Leave {
+    Lock,
+    Sleep,
+    SignOut,
+    Restart,
+    ShutDown,
+}
+
+pub fn leave(how: Leave) -> Result<()> {
+    match how {
+        Leave::Lock => unsafe { LockWorkStation() },
+        Leave::Sleep => {
+            // Zeros: sleep, not hibernation, and keep wake-up timers.
+            unsafe { SetSuspendState(0, 0, 0) };
+            Ok(())
+        }
+        Leave::SignOut => shutdown(&["/l"]),
+        Leave::Restart => shutdown(&["/r", "/t", "0"]),
+        Leave::ShutDown => shutdown(&["/s", "/t", "0"]),
+    }
+}
+
+fn shutdown(arguments: &[&str]) -> Result<()> {
+    std::process::Command::new("shutdown.exe")
+        .args(arguments)
+        .creation_flags(CREATE_NO_WINDOW.0)
+        .spawn()?;
+    Ok(())
 }
 
 fn key_input(key: VIRTUAL_KEY, flags: KEYBD_EVENT_FLAGS) -> INPUT {

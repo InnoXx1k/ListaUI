@@ -3,7 +3,7 @@
 use crate::media::{Media, Track};
 use crate::network::{self, Connection};
 use crate::sound::{self, Volume};
-use crate::stats::{self, Battery, Processor};
+use crate::stats::{self, Battery, Load, Loads};
 use crate::system;
 use windows::core::Result;
 
@@ -11,8 +11,7 @@ use windows::core::Result;
 pub struct Status {
     pub time: String,
     pub date: String,
-    pub processor: u8,
-    pub memory: u8,
+    pub load: Load,
     pub battery: Option<Battery>,
     pub connection: Connection,
     /// None without any sound output.
@@ -21,12 +20,11 @@ pub struct Status {
 }
 
 impl Status {
-    pub fn read(processor: &mut Processor, media: &Media) -> Result<Self> {
+    pub fn read(loads: &mut Loads, media: &Media) -> Result<Self> {
         Ok(Self {
             time: system::time_text(),
             date: system::date_text(),
-            processor: processor.read_percent()?,
-            memory: stats::memory_percent()?,
+            load: loads.read()?,
             battery: stats::battery()?,
             connection: network::connection(),
             volume: sound::volume().ok(),

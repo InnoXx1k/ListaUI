@@ -1,9 +1,14 @@
 //! What the user chose, kept in `%APPDATA%\ListaUI\settings.json`.
 
+use crate::apps::App;
+use crate::weather::City;
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use windows::Win32::Foundation::E_FAIL;
 use windows::core::{Error, Result};
+
+const FILE: &str = "settings.json";
 
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 pub enum Theme {
@@ -12,14 +17,65 @@ pub enum Theme {
     Dark,
 }
 
+/// What the first island of the bar can show.
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+pub enum Meter {
+    Processor,
+    Memory,
+    Graphics,
+    Disk,
+    Download,
+}
+
+impl Meter {
+    pub const ALL: [Meter; 5] = [
+        Meter::Processor,
+        Meter::Memory,
+        Meter::Graphics,
+        Meter::Disk,
+        Meter::Download,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Meter::Processor => "Procesor",
+            Meter::Memory => "Paměť",
+            Meter::Graphics => "Grafika",
+            Meter::Disk => "Disk",
+            Meter::Download => "Stahování",
+        }
+    }
+
+    /// Fits under the number on the bar.
+    pub fn short_name(self) -> &'static str {
+        match self {
+            Meter::Processor => "CPU",
+            Meter::Memory => "RAM",
+            Meter::Graphics => "GPU",
+            Meter::Disk => "Disk",
+            Meter::Download => "Síť",
+        }
+    }
+}
+
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     pub theme: Theme,
     /// The bar slides away and comes back when the pointer touches the edge.
     pub autohide: bool,
-    pub show_system: bool,
+    pub meters: Vec<Meter>,
     pub show_music: bool,
+    pub show_weather: bool,
+    pub show_clipboard: bool,
+    /// The Windows key opens our Start and Win+V our clipboard.
+    pub take_keys: bool,
+    /// Where to show the weather for.
+    pub city: Option<City>,
+    /// Programs pinned in Start.
+    pub pinned: Vec<App>,
+    /// Programs pinned to the bar.
+    pub bar_pins: Vec<App>,
     /// How the Windows taskbar was set before the bar changed it.
     pub taskbar_autohide: Option<bool>,
 }
@@ -29,8 +85,14 @@ impl Default for Settings {
         Self {
             theme: Theme::System,
             autohide: true,
-            show_system: true,
+            meters: vec![Meter::Processor, Meter::Memory],
             show_music: true,
+            show_weather: true,
+            show_clipboard: true,
+            take_keys: true,
+            city: None,
+            pinned: Vec::new(),
+            bar_pins: Vec::new(),
             taskbar_autohide: None,
         }
     }
@@ -38,18 +100,27 @@ impl Default for Settings {
 
 impl Settings {
     pub fn load() -> Result<Self> {
-        let path = file("settings.json")?;
-        if !path.exists() {
-            return Ok(Self::default());
-        }
-        serde_json::from_slice(&std::fs::read(path)?)
-            .map_err(|error| Error::new(E_FAIL, format!("Poškozený settings.json: {error}")))
+        load(FILE)
     }
 
     pub fn save(&self) -> Result<()> {
-        let text = serde_json::to_vec_pretty(self).expect("settings are plain data");
-        Ok(std::fs::write(file("settings.json")?, text)?)
+        save(FILE, self)
     }
+}
+
+/// Reads a file from the folder of the bar; a missing one gives the defaults.
+pub fn load<T: Default + DeserializeOwned>(name: &str) -> Result<T> {
+    let path = file(name)?;
+    if !path.exists() {
+        return Ok(T::default());
+    }
+    serde_json::from_slice(&std::fs::read(path)?)
+        .map_err(|error| Error::new(E_FAIL, format!("Poškozený {name}: {error}")))
+}
+
+pub fn save<T: Serialize>(name: &str, data: &T) -> Result<()> {
+    let text = serde_json::to_vec_pretty(data).expect("only plain data is saved");
+    Ok(std::fs::write(file(name)?, text)?)
 }
 
 /// Path of a file in the folder of the bar.
