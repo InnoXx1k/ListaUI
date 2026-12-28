@@ -10,6 +10,7 @@ mod system;
 mod weather;
 
 use crate::bar::Widget;
+use crate::battery;
 use crate::calendar::{self, Date, Month};
 use crate::clipboard::Content;
 use crate::graphics::{Align, Area, Color, Font, area};
@@ -282,6 +283,8 @@ pub enum Details {
         apps: Vec<AppVolume>,
     },
     Network(Networks),
+    /// Or why they could not be read.
+    Battery(Result<battery::Details, String>),
     /// The opened meter of the system panel.
     Meter(Meter),
     Home {
@@ -339,7 +342,9 @@ pub fn build(widget: Widget, model: &Model, state: &State) -> View {
         (Widget::Sound, Details::Sound { device, apps }) => sound(&mut view, status, device, apps),
         (Widget::Network, Details::Network(networks)) => network(&mut view, status, networks),
         (Widget::System, Details::Meter(meter)) => system::meters(&mut view, model, *meter),
-        (Widget::Battery, _) => system::battery(&mut view, status),
+        (Widget::Battery, Details::Battery(details)) => {
+            system::battery(&mut view, status, details);
+        }
         (Widget::Clock | Widget::Timer, Details::Home { .. }) => {
             home::home(&mut view, model, state)
         }

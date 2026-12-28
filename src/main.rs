@@ -4,6 +4,7 @@ mod app;
 mod apps;
 mod autostart;
 mod bar;
+mod battery;
 mod calendar;
 mod canvas;
 mod clipboard;

@@ -1,7 +1,7 @@
 //! Load of the computer and the programs behind it.
 
 use super::{Action, EDGE, INNER, Look, View};
-use crate::bar::battery_symbol;
+use crate::battery::Details;
 use crate::graphics::{Align, Font, area};
 use crate::model::Model;
 use crate::settings::Meter;
@@ -75,25 +75,87 @@ pub fn meters(view: &mut View, model: &Model, opened: Meter) {
     ]);
 }
 
-pub fn battery(view: &mut View, status: &Status) {
+pub fn battery(view: &mut View, status: &Status, details: &Result<Details, String>) {
     view.title("Baterie", "");
-    match status.battery {
-        Some(battery) => {
-            let top = view.card(44.0);
-            let place = area(EDGE + 10.0, top, 24.0, 44.0);
-            let symbol = battery_symbol(battery.percent);
-            view.text(place, &symbol, (Font::Symbol, Align::Center), 1.0);
-            let state = if battery.charging {
-                "nabíjí se"
-            } else {
-                "na baterii"
-            };
-            let text = format!("{} %, {state}", battery.percent);
-            let place = area(EDGE + 44.0, top, INNER - 56.0, 44.0);
-            view.text(place, &text, (Font::Normal, Align::Left), 0.9);
+    let Some(battery) = status.battery else {
+        return view.message("Počítač nemá baterii");
+    };
+    let state = match (battery.charging, battery.plugged_in) {
+        (true, _) => "Nabíjí se",
+        (false, true) => "V zásuvce",
+        (false, false) => "Na baterii",
+    };
+    let known = details.as_ref().copied().unwrap_or_default();
+    let time = if battery.charging {
+        let minutes = known.minutes_to_full();
+        minutes.map(|minutes| format!("plná asi za {}", duration(minutes)))
+    } else {
+        let minutes = battery.minutes_left;
+        minutes.map(|minutes| format!("vydrží asi {}", duration(minutes)))
+    };
+    let top = view.card(74.0);
+    let look = Look::Ring {
+        value: battery.percent as f32 / 100.0,
+        text: format!("{} %", battery.percent),
+    };
+    view.add(area(EDGE + 12.0, top + 12.0, 50.0, 50.0), look, None);
+    let height = if time.is_some() { 26.0 } else { 50.0 };
+    let place = area(EDGE + 78.0, top + 12.0, INNER - 90.0, height);
+    view.text(place, state, (Font::Strong, Align::Left), 1.0);
+    let place = area(EDGE + 78.0, top + 37.0, INNER - 90.0, 22.0);
+    view.text(
+        place,
+        &time.unwrap_or_default(),
+        (Font::Normal, Align::Left),
+        0.75,
+    );
+
+    let mut rows = Vec::new();
+    if let Some(power) = known.power.filter(|power| *power != 0) {
+        let name = if power > 0 {
+            "Rychlost nabíjení"
+        } else {
+            "Spotřeba"
+        };
+        rows.push((name, format!("{} W", thousands(power.unsigned_abs()))));
+    }
+    if let (Some(now), Some(full)) = (known.now, known.full) {
+        let text = format!("{} z {} Wh", thousands(now), thousands(full));
+        rows.push(("Uložená energie", text));
+    }
+    if let (Some(health), Some(new)) = (known.health(), known.new) {
+        rows.push(("Zdraví", format!("{health} %")));
+        rows.push(("Kapacita nové", format!("{} Wh", thousands(new))));
+    }
+    if let Some(cycles) = known.cycles {
+        rows.push(("Počet nabití", cycles.to_string()));
+    }
+    if !rows.is_empty() {
+        const ROW: f32 = 28.0;
+        let top = view.card(rows.len() as f32 * ROW + 12.0);
+        for (index, (name, value)) in rows.iter().enumerate() {
+            let row = top + 6.0 + index as f32 * ROW;
+            let place = area(EDGE + 12.0, row, INNER - 24.0, ROW);
+            view.text(place, name, (Font::Normal, Align::Left), 0.75);
+            view.text(place, value, (Font::Strong, Align::Right), 1.0);
         }
-        None => view.message("Počítač nemá baterii"),
+    }
+    if let Err(error) = details {
+        view.message(error);
     }
     let power = Action::Open("ms-settings:powersleep".into());
     view.buttons(&[("Nastavení napájení", power)]);
+}
+
+/// Milliwatts as watts, or the same for energy.
+fn thousands(value: u32) -> String {
+    format!("{:.1}", value as f32 / 1000.0).replace('.', ",")
+}
+
+fn duration(minutes: u32) -> String {
+    match (minutes / 60, minutes % 60) {
+        (0, minutes) => format!("{minutes} min"),
+        (hours, 0) => format!("{hours} h"),
+        (hours, minutes) => format!("{hours} h {minutes} min"),
+    }
 }

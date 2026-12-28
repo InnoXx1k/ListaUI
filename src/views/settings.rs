@@ -55,7 +55,11 @@ pub fn settings(model: &Model, page: Page) -> View {
         }
         Page::Bar => {
             rows.heading("Lišta");
-            let note = "Vyjede po dotyku myší se spodním okrajem";
+            let note = if settings.autohide {
+                "Vyjede po dotyku myší se spodním okrajem"
+            } else {
+                "Teď je z ní stálý pás, okna končí nad ním"
+            };
             rows.switch("Skrývat lištu", note, Switch::Autohide, settings);
             let meters = Meter::ALL.map(|meter| {
                 let shown = settings.meters.contains(&meter);

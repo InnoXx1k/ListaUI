@@ -6,12 +6,14 @@ Plovoucí lišta pro Windows 11 v Rustu, která nahrazuje hlavní panel.
 - Start a hledání aplikací, souborů a webu, připínání aplikací na lištu;
   při prvním spuštění převezme aplikace připnuté na panelu Windows
 - hudba, zvuk i po aplikacích, Wi-Fi, baterie, programy běžící na pozadí
+- baterie: výdrž, rychlost nabíjení, zdraví a počet nabití
 - vytížení počítače: co ukazuje, si vybereš, po kliknutí uvidíš, co bere nejvíc
 - historie schránky s hledáním a náhledem (Windows+V)
 - počasí, kalendář s událostmi, úkoly, časovač a oznámení z Windows
 - widgety na ploše, které se schovají a zastaví, když otevřeš okno
 - světlý a tmavý vzhled, čtyři vlastní tapety, okno nastavení
-- lišta se sama skrývá a vyjede po dotyku spodního okraje (jde vypnout)
+- lišta se sama skrývá a vyjede po dotyku spodního okraje;
+  kdo ji chce vidět pořád, má místo ní pás přes celou šířku
 
 ## Instalace
 
@@ -56,7 +58,7 @@ Instalátor (potřebuje [NSIS](https://nsis.sourceforge.io/)):
 | `desktop.rs`, `wallpaper.rs` | widgety na ploše a tapety |
 | `canvas.rs`, `graphics.rs` | kreslení přes Direct2D |
 | `apps.rs`, `taskbar_pins.rs`, `windows_list.rs` | aplikace, připnuté na panelu Windows, otevřená okna |
-| `status.rs`, `stats.rs`, `gpu.rs`, `processes.rs` | stav počítače a využití programů |
+| `status.rs`, `stats.rs`, `battery.rs`, `gpu.rs`, `processes.rs` | stav počítače a využití programů |
 | `sound.rs`, `network.rs`, `media.rs` | zvuk, síť, přehrávače |
 | `clipboard.rs`, `notifications.rs`, `tray.rs` | schránka, oznámení, programy na pozadí |
 | `calendar.rs`, `planner.rs`, `weather.rs`, `http.rs` | datum, události a úkoly, počasí |

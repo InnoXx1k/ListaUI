@@ -15,6 +15,9 @@ use windows::core::{Result, w};
 pub struct Battery {
     pub percent: u8,
     pub charging: bool,
+    pub plugged_in: bool,
+    /// Until it runs out, as Windows expects. None when plugged in.
+    pub minutes_left: Option<u32>,
 }
 
 #[derive(Clone, Copy, PartialEq, Default)]
@@ -163,6 +166,7 @@ fn disk_percent() -> Result<u8> {
 
 /// None on computers without a battery.
 pub fn battery() -> Result<Option<Battery>> {
+    const CHARGING: u8 = 8;
     const NO_BATTERY: u8 = 128;
     const UNKNOWN: u8 = 255;
     let mut power = SYSTEM_POWER_STATUS::default();
@@ -172,6 +176,10 @@ pub fn battery() -> Result<Option<Battery>> {
     }
     Ok(Some(Battery {
         percent: power.BatteryLifePercent,
-        charging: power.ACLineStatus == 1,
+        charging: power.BatteryFlag & CHARGING != 0,
+        plugged_in: power.ACLineStatus == 1,
+        minutes_left: Some(power.BatteryLifeTime)
+            .filter(|seconds| *seconds != u32::MAX)
+            .map(|seconds| seconds / 60),
     }))
 }

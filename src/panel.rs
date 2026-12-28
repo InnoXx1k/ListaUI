@@ -1,6 +1,7 @@
 //! The window that opens above a button of the bar.
 
 use crate::bar::{Animated, STRIP_HEIGHT, Widget};
+use crate::battery;
 use crate::canvas::{Canvas, NUMBER};
 use crate::graphics::Graphics;
 use crate::model::Model;
@@ -107,6 +108,10 @@ impl Panel {
                     device: sound::device_name().unwrap_or_default(),
                     apps: sound::apps().unwrap_or_default(),
                 }
+            }
+            Widget::Battery => {
+                let details = battery::read().map_err(|error| error.message());
+                self.state.details = Details::Battery(details);
             }
             Widget::Network => self.state.details = Details::Network(network::networks()),
             _ => {}

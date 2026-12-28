@@ -96,6 +96,47 @@ pub fn pin_number(app: &App) -> u64 {
     hasher.finish()
 }
 
+const BETWEEN_ISLANDS: f32 = 2.0 * PADDING + GAP;
+
+/// Where the islands start, counted from the middle of the screen: next to
+/// each other. Each comes with its number and width.
+fn floating(islands: &[(u8, f32)]) -> Vec<f32> {
+    let gaps = islands.len().saturating_sub(1) as f32 * BETWEEN_ISLANDS;
+    let width = islands.iter().map(|(_, width)| width).sum::<f32>() + gaps;
+    let mut x = -width / 2.0;
+    let mut starts = Vec::new();
+    for (_, width) in islands {
+        starts.push(x);
+        x += width + BETWEEN_ISLANDS;
+    }
+    starts
+}
+
+/// The same for a strip across the screen that reaches `half` of its width to
+/// both sides: programs in the middle, the clock at the right end.
+fn docked(islands: &[(u8, f32)], half: f32) -> Vec<f32> {
+    let end = islands
+        .iter()
+        .find(|(island, _)| *island == 3)
+        .map_or(half, |(_, width)| half - GAP - width);
+    let mut x = GAP - half;
+    let mut starts = Vec::new();
+    for (island, width) in islands {
+        let start = match island {
+            // Many programs push it out of the middle.
+            2 => (-width / 2.0)
+                .round()
+                .min(end - BETWEEN_ISLANDS - width)
+                .max(x),
+            3 => end,
+            _ => x,
+        };
+        starts.push(start);
+        x = start + width + BETWEEN_ISLANDS;
+    }
+    starts
+}
+
 pub struct Animated {
     pub value: f32,
     pub target: f32,
@@ -424,19 +465,30 @@ impl Bar {
     }
 
     fn layout(&mut self) {
-        let mut positions = Vec::new();
-        let mut x = 0.0;
-        let mut island = None;
+        let mut islands: Vec<(u8, f32)> = Vec::new();
         for button in &self.buttons {
-            if island.is_some_and(|island| island != button.kind.island()) {
-                x += 2.0 * PADDING + GAP;
+            match islands.last_mut() {
+                Some((island, width)) if *island == button.kind.island() => *width += button.width,
+                _ => islands.push((button.kind.island(), button.width)),
             }
-            island = Some(button.kind.island());
-            positions.push(x);
-            x += button.width;
+        }
+        let starts = if self.autohide {
+            floating(&islands)
+        } else {
+            docked(&islands, self.center())
+        };
+        let mut positions = Vec::new();
+        let islands = self
+            .buttons
+            .chunk_by(|a, b| a.kind.island() == b.kind.island());
+        for (island, mut x) in islands.zip(starts) {
+            for button in island {
+                positions.push(x);
+                x += button.width;
+            }
         }
         for (button, position) in self.buttons.iter_mut().zip(positions) {
-            button.x.target = position - x / 2.0;
+            button.x.target = position;
             // A new button fades in at its place instead of flying there.
             if button.opacity.target == 0.0 {
                 button.opacity.target = 1.0;
@@ -447,15 +499,23 @@ impl Bar {
 
     fn draw(&self, model: &Model) -> Result<()> {
         self.surface.begin(self.hiding.value * STRIP_HEIGHT)?;
+        if !self.autohide {
+            // Only the upper edge of the strip is on the screen.
+            let width = 2.0 * self.center();
+            let strip = area(-2.0, 0.0, width + 6.0, STRIP_HEIGHT + 2.0);
+            self.surface.glass(strip, 0.0, 1.0);
+        }
         for island in self
             .buttons
             .chunk_by(|a, b| a.kind.island() == b.kind.island())
         {
-            let left = self.center() + island[0].x.value - PADDING;
-            let right = self.center() + island[island.len() - 1].right() + PADDING;
-            let opacity = island.iter().map(|b| b.opacity.value).fold(0.0, f32::max);
-            self.surface
-                .glass(area(left, TOP, right - left, HEIGHT), HEIGHT / 2.0, opacity);
+            if self.autohide {
+                let left = self.center() + island[0].x.value - PADDING;
+                let right = self.center() + island[island.len() - 1].right() + PADDING;
+                let opacity = island.iter().map(|b| b.opacity.value).fold(0.0, f32::max);
+                let place = area(left, TOP, right - left, HEIGHT);
+                self.surface.glass(place, HEIGHT / 2.0, opacity);
+            }
             for button in island {
                 self.draw_button(button, model)?;
             }
@@ -654,4 +714,18 @@ pub fn battery_symbol(percent: u8) -> String {
         tens => 0xE850 + tens as u32,
     };
     char::from_u32(symbol).into_iter().collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn strip_spreads_the_islands() {
+        let islands = [(0, 100.0), (1, 180.0), (2, 200.0), (3, 300.0)];
+        assert_eq!(docked(&islands, 960.0), [-952.0, -836.0, -100.0, 652.0]);
+        // Too many programs start right after the left side.
+        let islands = [(0, 100.0), (2, 1800.0), (3, 300.0)];
+        assert_eq!(docked(&islands, 960.0), [-952.0, -836.0, 652.0]);
+    }
 }
