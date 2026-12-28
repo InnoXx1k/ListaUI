@@ -90,6 +90,7 @@ pub fn settings(model: &Model, page: Page, input: &str) -> View {
             rows.heading("Plocha");
             rows.note("Widgety se schovají a zastaví, když otevřeš okno.");
             rows.note("Přetáhneš je myší a velikost změníš za okraj.");
+            rows.note("Zarovnání na obrazovce je v nabídce po pravém kliku.");
             for (kind, name, note) in [
                 (DesktopWidget::Calendar, "Kalendář", "Aktuální měsíc"),
                 (
