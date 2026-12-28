@@ -1,8 +1,9 @@
 //! The one window class shared by bars and panels.
 
+use crate::system;
 use windows::Win32::Foundation::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture;
+use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{PCWSTR, Result, w};
 
@@ -50,13 +51,34 @@ pub fn create(extra_style: WINDOW_EX_STYLE) -> Result<HWND> {
     }
 }
 
-/// Lets Windows move the window as if it was held by its title bar.
-/// Returns when the user lets it go.
-pub fn start_moving(hwnd: HWND) {
-    unsafe {
-        let _ = ReleaseCapture();
-        let title_bar = WPARAM(HTCAPTION as usize);
-        SendMessageW(hwnd, WM_NCLBUTTONDOWN, Some(title_bar), None);
+/// Moving a window by holding it anywhere. Windows can do that as well, but
+/// the whole program would stand still until the user lets the window go.
+pub struct Drag {
+    hwnd: HWND,
+    /// Where the pointer holds the window, from its corner.
+    held_at: (i32, i32),
+}
+
+impl Drag {
+    pub fn start(hwnd: HWND, held_at: (i32, i32)) -> Self {
+        unsafe { SetCapture(hwnd) };
+        Self { hwnd, held_at }
+    }
+
+    /// Moves the window to the pointer and returns its new corner.
+    pub fn follow(&self) -> Option<(i32, i32)> {
+        let cursor = system::cursor()?;
+        let (x, y) = (cursor.x - self.held_at.0, cursor.y - self.held_at.1);
+        let flags = SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE;
+        unsafe { SetWindowPos(self.hwnd, None, x, y, 0, 0, flags) }.ok()?;
+        Some((x, y))
+    }
+}
+
+impl Drop for Drag {
+    fn drop(&mut self) {
+        // Fails only if Windows has already taken the pointer back.
+        let _ = unsafe { ReleaseCapture() };
     }
 }
 

@@ -1,7 +1,10 @@
-use embed_manifest::{embed_manifest, new_manifest};
-
-/// The default manifest declares per-monitor DPI awareness and Windows 10/11 support.
+/// Adds the icon, the version and the manifest to the program.
 fn main() {
-    embed_manifest(new_manifest("ListaUI")).expect("cannot embed the manifest");
     println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-changed=assets");
+    winresource::WindowsResource::new()
+        .set_icon("assets/icon.ico")
+        .set_manifest_file("assets/manifest.xml")
+        .compile()
+        .expect("cannot add the resources");
 }

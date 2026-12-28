@@ -71,14 +71,20 @@ fn installed() -> Result<Vec<App>> {
         {
             let details: IShellItem2 = item.cast()?;
             let id = text(item.GetDisplayName(SIGDN_PARENTRELATIVEPARSING)?)?;
+            let exe = if id == "Microsoft.Windows.Explorer" {
+                // Leads to a virtual folder, but its windows belong to this file.
+                explorer()?
+            } else {
+                // Missing for apps from the Store.
+                details
+                    .GetString(&PKEY_Link_TargetParsingPath)
+                    .and_then(text)
+                    .unwrap_or_default()
+            };
             apps.push(App {
                 name: text(item.GetDisplayName(SIGDN_NORMALDISPLAY)?)?,
                 path: format!("shell:AppsFolder\\{id}"),
-                // Missing for apps from the Store.
-                exe: details
-                    .GetString(&PKEY_Link_TargetParsingPath)
-                    .and_then(text)
-                    .unwrap_or_default(),
+                exe,
             });
         }
     }
@@ -86,7 +92,12 @@ fn installed() -> Result<Vec<App>> {
     Ok(apps)
 }
 
-fn text(text: PWSTR) -> Result<String> {
+fn explorer() -> Result<String> {
+    let folder = unsafe { SHGetKnownFolderPath(&FOLDERID_Windows, KF_FLAG_DEFAULT, None)? };
+    Ok(format!("{}\\explorer.exe", text(folder)?))
+}
+
+pub fn text(text: PWSTR) -> Result<String> {
     unsafe {
         let copy = text.to_string();
         CoTaskMemFree(Some(text.0 as *const _));

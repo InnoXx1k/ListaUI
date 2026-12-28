@@ -8,6 +8,7 @@ use crate::processes::Usage;
 use crate::settings::Settings;
 use crate::status::Status;
 use crate::tray;
+use crate::update::Update;
 use crate::weather::Weather;
 
 #[derive(Clone, PartialEq)]
@@ -22,6 +23,9 @@ pub struct Model {
     pub notifications: Notifications,
     pub installed: Installed,
     pub recent: Vec<App>,
+    /// The bar starts together with Windows.
+    pub autostart: bool,
+    pub update: Update,
     /// Programs behind the meter that is open in the system panel.
     pub usage: Vec<Usage>,
 }

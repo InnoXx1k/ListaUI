@@ -15,6 +15,9 @@ const INNER: f32 = WIDTH - 2.0 * EDGE;
 const COLUMNS: usize = 5;
 const CELL_WIDTH: f32 = INNER / COLUMNS as f32;
 const CELL_HEIGHT: f32 = 78.0;
+/// Rows with the results of the search.
+const ROW: f32 = 40.0;
+const ROWS: usize = 11;
 const BOTTOM: f32 = HEIGHT - 58.0;
 
 pub fn start(model: &Model, state: &State, leaving: bool) -> View {
@@ -51,6 +54,35 @@ pub fn start(model: &Model, state: &State, leaving: bool) -> View {
         let selected = leaving && index == 2;
         view.button(place, symbol, Font::Symbol, selected, action);
     }
+    view
+}
+
+/// Only the search, without the rest of Start.
+pub fn search_only(model: &Model, state: &State) -> View {
+    let mut view = View {
+        width: WIDTH,
+        height: 72.0 + ROWS as f32 * ROW + EDGE,
+        ..Default::default()
+    };
+    let place = area(EDGE, EDGE, INNER, 42.0);
+    view.input(place, &state.input, "Hledat aplikace, soubory a web");
+    if !state.input.trim().is_empty() {
+        results(&mut view, model, state);
+        return view;
+    }
+    let mut top = 68.0;
+    if !model.recent.is_empty() {
+        heading(&mut view, &mut top, "Nedávné");
+        for file in &model.recent {
+            let place = area(EDGE, top, INNER, ROW - 4.0);
+            result(&mut view, place, file, false);
+            top += ROW;
+        }
+    }
+    heading(&mut view, &mut top, "Aplikace");
+    let rows = ((view.height - top) / CELL_HEIGHT) as usize;
+    let apps = model.installed.apps.iter().take(rows * COLUMNS);
+    grid(&mut view, apps, top);
     view
 }
 
@@ -133,8 +165,6 @@ fn result(view: &mut View, place: Area, app: &App, selected: bool) {
 }
 
 fn results(view: &mut View, model: &Model, state: &State) {
-    const ROW: f32 = 40.0;
-    const ROWS: usize = 11;
     let text = state.input.trim();
     let found = search(&model.installed.apps, text);
     // Windows searches the files, the browser searches the web.

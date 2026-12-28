@@ -4,6 +4,7 @@ use crate::graphics::{Align, Area, Bitmap, Color, Font, Graphics, Surface, area}
 use crate::model::Model;
 use crate::screens::Screen;
 use crate::views::{Action, Look, View};
+use crate::wallpaper::Wallpaper;
 use crate::{tray, windows_list};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -26,6 +27,7 @@ pub struct Canvas {
     /// Pictures that cannot be read are remembered as None and left out.
     icons: HashMap<String, Option<Bitmap>>,
     thumbnails: HashMap<u64, Option<Bitmap>>,
+    wallpapers: HashMap<Wallpaper, Bitmap>,
     tray: Vec<(tray::Icon, Option<Bitmap>)>,
     cover: Option<(Arc<Vec<u8>>, Option<Bitmap>)>,
 }
@@ -40,6 +42,7 @@ impl Canvas {
             surface: Surface::new(graphics, hwnd, screen.scale)?,
             icons: HashMap::new(),
             thumbnails: HashMap::new(),
+            wallpapers: HashMap::new(),
             tray: Vec::new(),
             cover: None,
         })
@@ -88,7 +91,7 @@ impl Canvas {
     }
 
     /// Icons and thumbnails appear one after another, a few in each frame.
-    fn load_next_pictures(&mut self) {
+    fn load_next_pictures(&mut self) -> Result<()> {
         let mut left = PICTURES_PER_FRAME;
         for item in &self.view.items {
             let width = self.screen.pixels(item.area.right - item.area.left);
@@ -102,14 +105,21 @@ impl Canvas {
                     let picture = self.surface.load_thumbnail(bmp.bytes());
                     self.thumbnails.insert(*id, picture.ok());
                 }
+                Look::Wallpaper(one) if !self.wallpapers.contains_key(one) => {
+                    let height = self.screen.pixels(item.area.bottom - item.area.top);
+                    let bmp = one.render(width as usize, height as usize);
+                    self.wallpapers
+                        .insert(*one, self.surface.load_picture(&bmp)?);
+                }
                 _ => continue,
             }
             self.dirty = true;
             left -= 1;
             if left == 0 {
-                return;
+                break;
             }
         }
+        Ok(())
     }
 
     /// Draws the changes. Returns true if there were any.
@@ -118,7 +128,7 @@ impl Canvas {
         if changed {
             self.draw()?;
         }
-        self.load_next_pictures();
+        self.load_next_pictures()?;
         Ok(changed)
     }
 
@@ -262,6 +272,11 @@ impl Canvas {
                     } else {
                         surface.picture(picture, place, 1.0);
                     }
+                }
+            }
+            Look::Wallpaper(one) => {
+                if let Some(picture) = self.wallpapers.get(one) {
+                    surface.whole_picture(picture, place);
                 }
             }
             Look::Swatch(color) => surface.fill(place, 10.0, *color, 1.0),

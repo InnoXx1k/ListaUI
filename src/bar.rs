@@ -39,6 +39,7 @@ pub enum Widget {
     /// Also has the calendar, to-dos and notifications.
     Clock,
     Start,
+    Search,
     Weather,
     Timer,
     Clipboard,
@@ -65,7 +66,7 @@ impl Kind {
     /// The first island is as wide as the number of its `meters`.
     fn width(self, meters: usize) -> f32 {
         match self {
-            Kind::Widget(Widget::Start) | Kind::App(_) | Kind::Pinned(_) => 40.0,
+            Kind::Widget(Widget::Start | Widget::Search) | Kind::App(_) | Kind::Pinned(_) => 40.0,
             Kind::Widget(Widget::System) => meters as f32 * METER,
             Kind::Widget(Widget::Weather) => 62.0,
             Kind::Widget(Widget::Timer) => 58.0,
@@ -82,7 +83,7 @@ impl Kind {
         match self {
             Kind::Widget(Widget::System) => 0,
             Kind::Widget(Widget::Music) => 1,
-            Kind::Widget(Widget::Start) | Kind::App(_) | Kind::Pinned(_) => 2,
+            Kind::Widget(Widget::Start | Widget::Search) | Kind::App(_) | Kind::Pinned(_) => 2,
             Kind::Widget(_) => 3,
         }
     }
@@ -360,6 +361,9 @@ impl Bar {
             wanted.push(Kind::Widget(Widget::Music));
         }
         wanted.push(Kind::Widget(Widget::Start));
+        if settings.show_search {
+            wanted.push(Kind::Widget(Widget::Search));
+        }
         let mut windows: Vec<Kind> = known
             .iter()
             .filter(|kind| here.contains(kind))
@@ -504,6 +508,7 @@ impl Bar {
                     self.text(&text, (Font::Strong, Align::Center), place, opacity)?;
                 }
             }
+            Kind::Widget(Widget::Search) => self.symbol("\u{E721}", x, width, opacity)?,
             Kind::Widget(Widget::Clipboard) => self.symbol("\u{E77F}", x, width, opacity)?,
             Kind::Widget(Widget::Notice) => {}
             Kind::Widget(Widget::Tray) => self.symbol("\u{E70E}", x, width, opacity)?,

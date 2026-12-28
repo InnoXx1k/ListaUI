@@ -2,6 +2,7 @@
 //! and uses the same list to find what was clicked.
 
 mod clipboard;
+pub mod desktop;
 mod home;
 mod settings;
 mod start;
@@ -15,11 +16,12 @@ use crate::graphics::{Align, Area, Color, Font, area};
 use crate::media::Command;
 use crate::model::Model;
 use crate::network::{Connection, Network, Networks};
-use crate::settings::{Meter, Settings, Theme};
+use crate::settings::{DesktopWidget, Meter, Settings, Theme};
 use crate::sound::AppVolume;
 use crate::status::Status;
 use crate::system::Leave;
 use crate::tray;
+use crate::wallpaper::Wallpaper;
 use crate::weather::{City, Sky};
 use std::sync::Arc;
 use windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY;
@@ -43,7 +45,11 @@ pub enum Action {
     Page(Page),
     SetTheme(Theme),
     Toggle(Switch),
+    ToggleAutostart,
     ToggleMeter(Meter),
+    ToggleDesktop(DesktopWidget),
+    /// None goes back to the original picture.
+    SetWallpaper(Option<Wallpaper>),
     ShowMeter(Meter),
     ShowTab(Tab),
     ShowDay(Date),
@@ -77,8 +83,10 @@ pub enum Switch {
     Autohide,
     ShowMusic,
     ShowWeather,
+    ShowSearch,
     ShowClipboard,
     TakeKeys,
+    Update,
 }
 
 impl Switch {
@@ -87,8 +95,10 @@ impl Switch {
             Switch::Autohide => &mut settings.autohide,
             Switch::ShowMusic => &mut settings.show_music,
             Switch::ShowWeather => &mut settings.show_weather,
+            Switch::ShowSearch => &mut settings.show_search,
             Switch::ShowClipboard => &mut settings.show_clipboard,
             Switch::TakeKeys => &mut settings.take_keys,
+            Switch::Update => &mut settings.update,
         }
     }
 }
@@ -98,6 +108,7 @@ impl Switch {
 pub enum Page {
     Look,
     Bar,
+    Desktop,
     About,
 }
 
@@ -175,6 +186,7 @@ pub enum Look {
         whole: bool,
     },
     Swatch(Color),
+    Wallpaper(Wallpaper),
     Sky(Sky, bool),
     Cover,
     Switch(bool),
@@ -336,11 +348,12 @@ pub fn build(widget: Widget, model: &Model, state: &State) -> View {
         (Widget::Tray, _) => tray_icons(&mut view, &model.tray),
         (Widget::Notice, Details::Notice(text)) => notice(&mut view, text),
         (Widget::Start, Details::Start { leaving }) => return start::start(model, state, *leaving),
+        (Widget::Search, _) => return start::search_only(model, state),
         (Widget::Clipboard, Details::Clipboard(filter)) => {
             return clipboard::clipboard(model, state, *filter);
         }
         (Widget::Settings, Details::Page(page)) => {
-            return settings::settings(&model.settings, *page);
+            return settings::settings(model, *page);
         }
         _ => unreachable!("{widget:?} got the details of another panel"),
     }

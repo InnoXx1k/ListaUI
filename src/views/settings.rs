@@ -2,15 +2,19 @@
 
 use super::{Action, EDGE, GAP, Look, Page, Switch, View};
 use crate::graphics::{Align, Font, area};
-use crate::settings::{Meter, Settings, Theme};
+use crate::model::Model;
+use crate::settings::{DesktopWidget, Meter, Settings, Theme};
+use crate::update::Update;
+use crate::wallpaper::Wallpaper;
 
 const SETTINGS_WIDTH: f32 = 640.0;
 const SIDEBAR: f32 = 170.0;
 
-pub fn settings(settings: &Settings, page: Page) -> View {
+pub fn settings(model: &Model, page: Page) -> View {
+    let settings = &model.settings;
     let mut view = View {
         width: SETTINGS_WIDTH,
-        height: 490.0,
+        height: 552.0,
         ..Default::default()
     };
     let place = area(EDGE + 8.0, 14.0, SIDEBAR, 30.0);
@@ -18,6 +22,7 @@ pub fn settings(settings: &Settings, page: Page) -> View {
     let pages = [
         (Page::Look, "\u{E790}", "Vzhled"),
         (Page::Bar, "\u{E7C4}", "Lišta"),
+        (Page::Desktop, "\u{E7F4}", "Plocha"),
         (Page::About, "\u{E946}", "O aplikaci"),
     ];
     for (index, (target, symbol, name)) in pages.into_iter().enumerate() {
@@ -46,7 +51,7 @@ pub fn settings(settings: &Settings, page: Page) -> View {
                 ]
                 .map(|(name, theme)| (name, Action::SetTheme(theme), settings.theme == theme)),
             );
-            rows.note("Barvu zvýraznění lišta přebírá z nastavení Windows.");
+            rows.wallpapers(settings);
         }
         Page::Bar => {
             rows.heading("Lišta");
@@ -57,6 +62,8 @@ pub fn settings(settings: &Settings, page: Page) -> View {
                 (meter.name(), Action::ToggleMeter(meter), shown)
             });
             rows.choices("Co ukazuje první ostrůvek", &meters);
+            let note = "Tlačítko s lupou vedle Startu";
+            rows.switch("Hledání", note, Switch::ShowSearch, settings);
             let note = "Jen když něco hraje";
             rows.switch("Hudba", note, Switch::ShowMusic, settings);
             let note = "Předpověď z Open-Meteo.com pro zvolené město";
@@ -66,11 +73,39 @@ pub fn settings(settings: &Settings, page: Page) -> View {
             let note = "Klávesa Windows otevře náš Start a Windows+V naši schránku";
             rows.switch("Klávesové zkratky", note, Switch::TakeKeys, settings);
         }
+        Page::Desktop => {
+            rows.heading("Plocha");
+            rows.note("Widgety se schovají a zastaví, když otevřeš okno.");
+            rows.note("Přetáhneš je myší, kam chceš.");
+            for (kind, name, note) in [
+                (DesktopWidget::Calendar, "Kalendář", "Aktuální měsíc"),
+                (
+                    DesktopWidget::Weather,
+                    "Počasí",
+                    "Pro město vybrané na liště",
+                ),
+                (DesktopWidget::Music, "Hudba", "Co hraje, s ovládáním"),
+            ] {
+                let on = settings.desktop.iter().any(|placed| placed.kind == kind);
+                rows.switch_row(name, note, on, Action::ToggleDesktop(kind));
+            }
+        }
         Page::About => {
             rows.heading("O aplikaci");
             rows.note(concat!("ListaUI ", env!("CARGO_PKG_VERSION")));
+            let note = "Lišta naběhne sama po přihlášení";
+            let on = model.autostart;
+            rows.switch_row("Spouštět s Windows", note, on, Action::ToggleAutostart);
+            let note = match &model.update {
+                Update::Checking => "Hledám novou verzi…".into(),
+                Update::UpToDate => "Máš nejnovější verzi".into(),
+                Update::Ready(_) => "Nová verze je stažená".into(),
+                Update::NotInstalled => "Fungují jen po instalaci přes setup".into(),
+                Update::Failed(error) => format!("Kontrola se nepovedla: {error}"),
+            };
+            rows.switch("Automatické aktualizace", &note, Switch::Update, settings);
             rows.note("Otevřený program v Rustu s licencí GPLv3.");
-            rows.note("Na internet posílá jen polohu města pro předpověď počasí.");
+            rows.note("Připojuje se jen na Open-Meteo kvůli počasí a na GitHub.");
         }
     }
     rows.view
@@ -106,8 +141,13 @@ impl Rows {
     }
 
     fn switch(&mut self, name: &str, note: &str, switch: Switch, settings: &Settings) {
+        let on = *switch.of(&mut settings.clone());
+        self.switch_row(name, note, on, Action::Toggle(switch));
+    }
+
+    fn switch_row(&mut self, name: &str, note: &str, on: bool, action: Action) {
         let top = self.next(54.0);
-        let action = Some(Action::Toggle(switch));
+        let action = Some(action);
         let card = area(Self::LEFT, top, Self::WIDTH, 54.0);
         self.view.add(card, Look::Card, action.clone());
         let width = Self::WIDTH - 80.0;
@@ -117,9 +157,36 @@ impl Rows {
         let place = area(Self::LEFT + 14.0, top + 28.0, width, 18.0);
         self.view
             .text(place, note, (Font::Small, Align::Left), 0.65);
-        let on = *switch.of(&mut settings.clone());
         let place = area(Self::LEFT + Self::WIDTH - 54.0, top + 16.0, 40.0, 22.0);
         self.view.add(place, Look::Switch(on), action);
+    }
+
+    /// Previews to choose from, two in a row, and the way back.
+    fn wallpapers(&mut self, settings: &Settings) {
+        const HEIGHT: f32 = 106.0;
+        let width = (Self::WIDTH - GAP) / 2.0;
+        for pair in Wallpaper::ALL.chunks(2) {
+            let top = self.next(HEIGHT + 20.0);
+            for (index, &wallpaper) in pair.iter().enumerate() {
+                let left = Self::LEFT + index as f32 * (width + GAP);
+                let place = area(left, top, width, HEIGHT);
+                let set = Some(Action::SetWallpaper(Some(wallpaper)));
+                self.view.add(place, Look::Wallpaper(wallpaper), set);
+                if settings.wallpaper == Some(wallpaper) {
+                    self.view.add(place, Look::Outline, None);
+                }
+                let label = area(left + 4.0, top + HEIGHT + 2.0, width, 18.0);
+                let style = (Font::Small, Align::Left);
+                self.view.text(label, wallpaper.name(), style, 0.8);
+            }
+        }
+        if settings.wallpaper.is_some() {
+            let top = self.next(32.0);
+            let place = area(Self::LEFT, top, Self::WIDTH, 32.0);
+            let back = Action::SetWallpaper(None);
+            self.view
+                .button(place, "Vrátit původní tapetu", Font::Normal, false, back);
+        }
     }
 
     fn choices(&mut self, name: &str, choices: &[(&str, Action, bool)]) {

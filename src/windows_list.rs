@@ -79,6 +79,15 @@ pub fn toggle(window: HWND) {
     }
 }
 
+/// Our own windows, such as the settings, leave the desktop widgets in place.
+pub fn covers_desktop(window: HWND) -> bool {
+    let mut process = 0;
+    unsafe {
+        GetWindowThreadProcessId(window, Some(&mut process));
+        process != std::process::id() && !IsIconic(window).as_bool()
+    }
+}
+
 pub fn close(window: HWND) {
     // Fails only if the window has just closed itself.
     let _ = unsafe { PostMessageW(Some(window), WM_CLOSE, WPARAM(0), LPARAM(0)) };

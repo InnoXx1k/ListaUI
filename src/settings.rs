@@ -1,6 +1,7 @@
 //! What the user chose, kept in `%APPDATA%\ListaUI\settings.json`.
 
 use crate::apps::App;
+use crate::wallpaper::Wallpaper;
 use crate::weather::City;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -58,6 +59,21 @@ impl Meter {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+pub enum DesktopWidget {
+    Calendar,
+    Weather,
+    Music,
+}
+
+/// A widget that the user put on the desktop.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub struct Placed {
+    pub kind: DesktopWidget,
+    /// Pixels of the whole desktop; None until the user moves it.
+    pub position: Option<(i32, i32)>,
+}
+
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -67,6 +83,7 @@ pub struct Settings {
     pub meters: Vec<Meter>,
     pub show_music: bool,
     pub show_weather: bool,
+    pub show_search: bool,
     pub show_clipboard: bool,
     /// The Windows key opens our Start and Win+V our clipboard.
     pub take_keys: bool,
@@ -76,6 +93,15 @@ pub struct Settings {
     pub pinned: Vec<App>,
     /// Programs pinned to the bar.
     pub bar_pins: Vec<App>,
+    /// Whether the pins of the Windows taskbar were already taken over.
+    pub took_pins: bool,
+    /// New versions install themselves.
+    pub update: bool,
+    pub desktop: Vec<Placed>,
+    /// Our wallpaper that is in use.
+    pub wallpaper: Option<Wallpaper>,
+    /// Picture to go back to.
+    pub original_wallpaper: Option<String>,
     /// How the Windows taskbar was set before the bar changed it.
     pub taskbar_autohide: Option<bool>,
 }
@@ -88,11 +114,17 @@ impl Default for Settings {
             meters: vec![Meter::Processor, Meter::Memory],
             show_music: true,
             show_weather: true,
+            show_search: true,
             show_clipboard: true,
             take_keys: true,
             city: None,
             pinned: Vec::new(),
             bar_pins: Vec::new(),
+            took_pins: false,
+            update: true,
+            desktop: Vec::new(),
+            wallpaper: None,
+            original_wallpaper: None,
             taskbar_autohide: None,
         }
     }

@@ -27,6 +27,7 @@ pub struct Panel {
     /// Screen pixel above which the panel is centered.
     middle: i32,
     dragged: Option<Action>,
+    moved: Option<window::Drag>,
     opening: Animated,
 }
 
@@ -55,6 +56,7 @@ impl Panel {
             canvas: Canvas::new(graphics, hwnd, screen)?,
             middle,
             dragged: None,
+            moved: None,
             opening,
         };
         if widget == Widget::Network {
@@ -158,6 +160,10 @@ impl Panel {
             self.slide(&action, point);
             return;
         }
+        if let Some(moved) = &self.moved {
+            moved.follow();
+            return;
+        }
         self.canvas.hover(self.canvas.action_at(point));
     }
 
@@ -172,7 +178,9 @@ impl Panel {
                 self.slide(&action, point);
                 self.dragged = Some(action);
             }
-            None if self.is_window() => window::start_moving(self.hwnd),
+            None if self.is_window() => {
+                self.moved = Some(window::Drag::start(self.hwnd, point));
+            }
             _ => {}
         }
     }
@@ -183,6 +191,9 @@ impl Panel {
             unsafe {
                 let _ = ReleaseCapture();
             }
+            return None;
+        }
+        if self.moved.take().is_some() {
             return None;
         }
         self.canvas.action_at(point)

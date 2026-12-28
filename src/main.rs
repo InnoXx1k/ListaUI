@@ -2,10 +2,12 @@
 
 mod app;
 mod apps;
+mod autostart;
 mod bar;
 mod calendar;
 mod canvas;
 mod clipboard;
+mod desktop;
 mod gpu;
 mod graphics;
 mod http;
@@ -23,8 +25,11 @@ mod sound;
 mod stats;
 mod status;
 mod system;
+mod taskbar_pins;
 mod tray;
+mod update;
 mod views;
+mod wallpaper;
 mod weather;
 mod window;
 mod windows_list;

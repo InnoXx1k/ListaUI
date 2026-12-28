@@ -3,6 +3,7 @@
 use crate::apps::{self, App as Program, Apps};
 use crate::bar::{self, Bar, Kind, Widget};
 use crate::clipboard::{self, Clipboard};
+use crate::desktop;
 use crate::graphics::{Graphics, Palette};
 use crate::media::Media;
 use crate::model::Model;
@@ -11,13 +12,16 @@ use crate::panel::Panel;
 use crate::planner::{Planner, Timer};
 use crate::processes::Processes;
 use crate::screens::{self, Screen};
-use crate::settings::{Meter, Settings};
+use crate::settings::{Meter, Placed, Settings};
 use crate::stats::Loads;
 use crate::status::Status;
+use crate::taskbar_pins;
 use crate::tray::{self, Click, Tray};
+use crate::update::{self, Update, Updates};
 use crate::views::{Action, Details, State, Tab};
+use crate::wallpaper::{self, Wallpaper};
 use crate::weather::Forecast;
-use crate::{keys, network, sound, system, windows_list};
+use crate::{autostart, keys, network, sound, system, windows_list};
 use std::rc::Rc;
 use windows::Win32::Foundation::*;
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
@@ -45,11 +49,15 @@ pub struct App {
     forecast: Forecast,
     center: Center,
     apps: Apps,
+    updates: Updates,
     model: Model,
     tray: Tray,
+    /// The installer is running and will close the bar.
+    updating: bool,
     polls: u32,
     screens: Vec<Screen>,
     bars: Vec<Bar>,
+    widgets: Vec<desktop::Widget>,
     panel: Option<Panel>,
     /// A notice and the polls until it goes away.
     notice: Option<(Panel, u32)>,
@@ -82,18 +90,23 @@ impl App {
                 notifications: Default::default(),
                 installed: apps.get(),
                 recent: Vec::new(),
+                autostart: autostart::is_on(),
+                update: Update::Checking,
                 usage: Vec::new(),
             },
             clipboard,
             center: Center::start(),
             apps,
+            updates: Updates::start(),
             processes: Processes::default(),
             tray: Tray::new()?,
             media,
             loads,
+            updating: false,
             polls: 0,
             screens: Vec::new(),
             bars: Vec::new(),
+            widgets: Vec::new(),
             panel: None,
             notice: None,
             paste: None,
@@ -146,12 +159,17 @@ impl App {
         self.model.weather = self.forecast.weather();
         self.model.notifications = self.center.get();
         self.model.installed = self.apps.get();
+        self.take_pins()?;
         self.follow_time()?;
+        self.follow_updates()?;
         let changed = self.model != before;
 
         let windows = windows_list::open_windows()?;
         for bar in &mut self.bars {
             bar.update(&windows, &self.model, changed)?;
+        }
+        for widget in &mut self.widgets {
+            widget.update(&windows, &self.model, changed)?;
         }
         if let Some(panel) = &mut self.panel {
             if reading {
@@ -159,6 +177,27 @@ impl App {
             } else if changed {
                 panel.rebuild(&self.model)?;
             }
+        }
+        Ok(())
+    }
+
+    /// The first time, pins what the user has on the Windows taskbar.
+    fn take_pins(&mut self) -> Result<()> {
+        let installed = self.model.installed.apps.clone();
+        if self.model.settings.took_pins || installed.is_empty() {
+            return Ok(());
+        }
+        let settings = &mut self.model.settings;
+        settings.took_pins = true;
+        let result = taskbar_pins::read(&installed);
+        for app in result.iter().flatten() {
+            if !settings.bar_pins.contains(app) {
+                settings.bar_pins.push(app.clone());
+            }
+        }
+        settings.save()?;
+        if let Err(error) = result {
+            self.notify(format!("Připnuté aplikace se nepřevzaly: {error}"))?;
         }
         Ok(())
     }
@@ -171,6 +210,22 @@ impl App {
         {
             let shares = &self.loads.graphics_shares;
             self.model.usage = self.processes.top(*meter, shares)?;
+        }
+        Ok(())
+    }
+
+    /// Waits until the user is not in the middle of something.
+    fn follow_updates(&mut self) -> Result<()> {
+        self.model.update = self.updates.get();
+        if let Update::Ready(installer) = &self.model.update
+            && self.model.settings.update
+            && !self.updating
+            && self.panel.is_none()
+        {
+            self.updating = true;
+            if let Err(error) = update::install(installer) {
+                self.notify(format!("Aktualizace se nespustila: {error}"))?;
+            }
         }
         Ok(())
     }
@@ -213,6 +268,7 @@ impl App {
         let palette = Palette::read(self.model.settings.theme)?;
         if palette != self.graphics.palette.replace(palette) {
             self.bars.iter_mut().for_each(Bar::refresh);
+            self.widgets.iter_mut().for_each(desktop::Widget::refresh);
             if let Some(panel) = &mut self.panel {
                 panel.refresh();
             }
@@ -227,6 +283,7 @@ impl App {
             self.panel = None;
             self.screens = screens;
             self.rebuild_bars()?;
+            self.rebuild_widgets()?;
         }
         Ok(())
     }
@@ -241,6 +298,9 @@ impl App {
         }
         if self.panel.as_ref().is_some_and(Panel::is_abandoned) {
             self.panel = None;
+        }
+        for widget in &mut self.widgets {
+            widget.animate()?;
         }
         self.paste_when_ready();
         if let Some((notice, _)) = &mut self.notice {
@@ -288,6 +348,8 @@ impl App {
             self.handle_bar(index, msg)
         } else if self.panel.as_ref().is_some_and(|p| p.hwnd == msg.hwnd) {
             self.handle_panel(msg)
+        } else if let Some(index) = self.widgets.iter().position(|w| w.hwnd == msg.hwnd) {
+            self.handle_widget(index, msg)
         } else {
             Ok(())
         }
@@ -323,6 +385,30 @@ impl App {
                 let kind = bar.kind_at(x);
                 self.show_menu(index, kind)?;
             }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn handle_widget(&mut self, index: usize, msg: &MSG) -> Result<()> {
+        let widget = &mut self.widgets[index];
+        let point = point(msg.lParam);
+        match msg.message {
+            WM_MOUSEMOVE => widget.mouse_move(point),
+            WM_MOUSELEAVE => widget.mouse_leave(),
+            WM_LBUTTONDOWN => widget.mouse_down(point),
+            WM_LBUTTONUP => match widget.mouse_up(point) {
+                desktop::Click::Moved(position) => {
+                    let kind = widget.kind;
+                    let mut desktop = self.model.settings.desktop.iter_mut();
+                    if let Some(placed) = desktop.find(|placed| placed.kind == kind) {
+                        placed.position = Some(position);
+                    }
+                    self.model.settings.save()?;
+                }
+                desktop::Click::On(Some(action)) => self.perform(action)?,
+                desktop::Click::On(None) => {}
+            },
             _ => {}
         }
         Ok(())
@@ -377,7 +463,15 @@ impl App {
         Ok(())
     }
 
+    /// A failed action is told to the user, the bar goes on.
     fn perform(&mut self, action: Action) -> Result<()> {
+        match self.try_to_perform(action) {
+            Ok(()) => Ok(()),
+            Err(error) => self.notify(format!("Nepovedlo se: {error}")),
+        }
+    }
+
+    fn try_to_perform(&mut self, action: Action) -> Result<()> {
         match action {
             Action::Volume | Action::AppVolume(_) => {}
             Action::ToggleMute => {
@@ -401,6 +495,10 @@ impl App {
                 keys::enable(self.model.settings.take_keys);
                 self.rebuild_bars()?;
             }
+            Action::ToggleAutostart => {
+                autostart::set(!self.model.autostart)?;
+                self.model.autostart = autostart::is_on();
+            }
             Action::ToggleMeter(meter) => {
                 let meters = &mut self.model.settings.meters;
                 if meters.contains(&meter) {
@@ -414,6 +512,18 @@ impl App {
                 }
                 self.model.settings.save()?;
             }
+            Action::ToggleDesktop(kind) => {
+                let desktop = &mut self.model.settings.desktop;
+                let count = desktop.len();
+                desktop.retain(|placed| placed.kind != kind);
+                if desktop.len() == count {
+                    let position = None;
+                    desktop.push(Placed { kind, position });
+                }
+                self.model.settings.save()?;
+                self.rebuild_widgets()?;
+            }
+            Action::SetWallpaper(wallpaper) => self.set_wallpaper(wallpaper)?,
             Action::StartTimer => {
                 if let Some(Details::Home { minutes, .. }) = self.details() {
                     self.model.timer = Some(Timer::start(*minutes as u64));
@@ -538,6 +648,42 @@ impl App {
         Ok(Some(previous))
     }
 
+    fn rebuild_widgets(&mut self) -> Result<()> {
+        self.widgets.clear();
+        for placed in &self.model.settings.desktop {
+            let graphics = self.graphics.clone();
+            self.widgets
+                .extend(desktop::Widget::new(graphics, &self.screens, placed)?);
+        }
+        Ok(())
+    }
+
+    fn set_wallpaper(&mut self, chosen: Option<Wallpaper>) -> Result<()> {
+        let settings = &mut self.model.settings;
+        match chosen {
+            Some(chosen) => {
+                if settings.wallpaper.is_none() {
+                    settings.original_wallpaper = Some(wallpaper::current()?);
+                }
+                // The largest screen decides, smaller ones scale the picture.
+                let sizes = self.screens.iter().map(|screen| {
+                    let rect = screen.rect;
+                    (rect.right - rect.left, rect.bottom - rect.top)
+                });
+                if let Some((width, height)) = sizes.max_by_key(|(width, _)| *width) {
+                    chosen.use_on_desktop(width as usize, height as usize);
+                }
+            }
+            None => {
+                if let Some(original) = settings.original_wallpaper.take() {
+                    wallpaper::set(&original)?;
+                }
+            }
+        }
+        settings.wallpaper = chosen;
+        settings.save()
+    }
+
     /// A bar that hides itself reserves no space, so it has to start again.
     fn rebuild_bars(&mut self) -> Result<()> {
         self.bars.clear();
@@ -566,7 +712,7 @@ impl App {
 
     fn open_panel(&mut self, screen: Screen, widget: Widget, middle: i32) -> Result<()> {
         match widget {
-            Widget::Start => {
+            Widget::Start | Widget::Search => {
                 self.model.recent = apps::recent_files()?;
                 self.apps.refresh();
             }
