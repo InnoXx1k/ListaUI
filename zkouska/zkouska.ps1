@@ -1,28 +1,32 @@
 . ./zkouska/lib.ps1
-function Tap($k) { Down $k; Up $k }
-function Front { $h=[U]::GetForegroundWindow(); $s=New-Object Text.StringBuilder 200; [U]::GetClassNameW($h,$s,200)|Out-Null; "$s $((Get-Process | ? MainWindowHandle -eq $h).ProcessName)" }
-# Does Windows show its indicator again after we hid it?
-Tap 0xAE; Start-Sleep -m 700; Write-Host "A $([U]::All('XamlExplorerHostIslandWindow'))"
-$x=[U]::FindWindowExW([IntPtr]::Zero,[IntPtr]::Zero,'XamlExplorerHostIslandWindow',$null); [U]::ShowWindow($x,0)|Out-Null
-Start-Sleep 1; Write-Host "B $([U]::All('XamlExplorerHostIslandWindow'))"
-Start-Sleep 3; Tap 0xAE; Start-Sleep -m 700; Write-Host "C $([U]::All('XamlExplorerHostIslandWindow'))"
-Start-Sleep 3
 $dir="$env:APPDATA/ListaUI"; New-Item -ItemType Directory -Force $dir | Out-Null
-'{"theme":"Dark","autohide":false,"desktop":[{"kind":"Calendar","position":null,"size":null},{"kind":"Music","position":null,"size":null}]}' | Set-Content "$dir/settings.json"
-$n = Start-Process notepad -PassThru; $m = Start-Process mspaint -PassThru; Start-Sleep 4
-$p = Start-Process ./target/release/ListaUI.exe -PassThru; Start-Sleep 8
-Write-Host "running $(-not $p.HasExited) work $([U]::Work())"
-$win = Get-Process | ? { $_.MainWindowHandle -ne 0 -and $_.ProcessName -match 'notepad|mspaint' }
-foreach ($q in $win) { [U]::ShowWindow($q.MainWindowHandle, 1)|Out-Null; [U]::MoveWindow($q.MainWindowHandle, 100, 60, 600, 468, $true)|Out-Null }
-Point 551 744; Start-Sleep -m 900; Shot 01-nahled
-Point 551 650; Start-Sleep -m 700; Shot 02-nahled-drzi
-Point 200 300; Start-Sleep 1; Shot 03-nahled-pryc
-Down 0x12; Tap 9; Start-Sleep -m 900; Shot 04-alttab; Tap 9; Start-Sleep -m 500; Shot 05-alttab2; Up 0x12; Start-Sleep -m 800; Write-Host "front $(Front)"
-Down 0x12; Tap 9; Up 0x12; Start-Sleep -m 800; Write-Host "front $(Front)"
-Down 0x12; Tap 9; Start-Sleep -m 300; Tap 27; Start-Sleep -m 300; Shot 06-zruseno; Up 0x12; Write-Host "front $(Front)"
-Tap 0x5B; Start-Sleep 2; Shot 07-start
-Tap 27; Start-Sleep -m 500
-Click 700 744 -right; Shot 08-nabidka-listy
-Tap 27; Start-Sleep -m 500; Shot 09-lista
-Write-Host "running $(-not $p.HasExited) work $([U]::Work())"
-Get-Content "$dir/settings.json" -Raw
+$dir=(Resolve-Path $dir).Path
+$b = New-Object System.Drawing.Bitmap 64,36; $g=[System.Drawing.Graphics]::FromImage($b); $g.Clear([System.Drawing.Color]::DarkRed); $b.Save("$dir\Cabin-5.bmp",[System.Drawing.Imaging.ImageFormat]::Bmp)
+[W]::SystemParametersInfoW(20,0,"$dir\Cabin-5.bmp",3)
+'{"theme":"Dark","motif":"Cabin","variant":5,"original_wallpaper":"C:\\Windows\\Web\\Wallpaper\\Windows\\img0.jpg","autohide":false,"desktop":[{"kind":"Calendar","position":null,"size":null},{"kind":"Music","position":null,"size":null}]}' | Set-Content "$dir/settings.json"
+Start-Sleep 1
+$p = Start-Process ./target/release/ListaUI.exe -PassThru; Start-Sleep 10
+Write-Host "running $(-not $p.HasExited) work $([U]::Work())"; Get-ChildItem $dir | % { Write-Host $_.Name }
+Get-Process | ? { $_.MainWindowHandle -ne 0 -and $_.Id -ne $p.Id } | % { [U]::ShowWindow($_.MainWindowHandle, 6)|Out-Null }; Start-Sleep 1
+Shot 01-tapeta
+Click 917 744; Start-Sleep 2; Shot 02-nastaveni
+Click 847 688; Shot 03-pripinani
+Tap 27; Start-Sleep -m 400
+Tap 0x5B; Start-Sleep 1; Click 603 681; Shot 04-vypnout; Tap 27; Tap 27; Start-Sleep -m 400
+Click 120 120 -right; Shot 05-nabidka-widgetu
+Click 137 169; Shot 06-zarovnano
+Click 200 300 -right; Shot 07-nabidka-hudby
+Click 199 102; Shot 08-oba
+Drag 610 222 780 380 09-vetsi
+Get-Content "$dir/settings.json" -Raw | ConvertFrom-Json | % { $_.desktop | ConvertTo-Json -Compress | Write-Host }
+Drag 640 360 560 200 10-mensi
+Click 700 744 -right; Click 700 614; Shot 11-hrani
+function Cpu($t) { $p.Refresh(); $a=$p.TotalProcessorTime.TotalMilliseconds; Start-Sleep 6; $p.Refresh(); Write-Host "$t CPU ms/s $([int](($p.TotalProcessorTime.TotalMilliseconds-$a)/6))" }
+Cpu 'normal'
+$f = Start-Process pwsh -PassThru -WindowStyle Hidden -ArgumentList '-Command','Add-Type -AssemblyName System.Windows.Forms; $f=New-Object Windows.Forms.Form; $f.FormBorderStyle="None"; $f.StartPosition="Manual"; $f.SetBounds(0,0,1024,768); $f.BackColor="DarkGreen"; $f.Add_Shown({$f.Activate()}); [Windows.Forms.Application]::Run($f)'
+Start-Sleep 6; Click 500 400; Shot 12-hra; Cpu 'game'
+Stop-Process -Id $f.Id; Start-Sleep 2; Shot 13-po-hre
+Click 700 744 -right; Click 700 657; Start-Sleep 2; Shot 14-okno
+Click 800 90; Start-Sleep -m 500
+Click 700 744 -right; Shot 15-ukoncit; Click 700 691; Start-Sleep 3
+Write-Host "running $(-not $p.HasExited) work $([U]::Work()) state $([U]::State())"; Write-Host ([U]::All('Shell_TrayWnd')); Shot 16-po-ukonceni

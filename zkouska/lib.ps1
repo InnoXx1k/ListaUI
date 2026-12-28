@@ -42,3 +42,13 @@ function Up($k) { [U]::keybd_event($k, 0, 2, [UIntPtr]::Zero); Start-Sleep -m 80
 $w = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds.Width
 $h = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds.Height
 Write-Host "screen $w x $h, session $((Get-Process -Id $PID).SessionId), explorer $((Get-Process explorer -EA 0).Count)"
+function Tap($k) { Down $k; Up $k }
+function Drag($x1, $y1, $x2, $y2, $name) {
+  Point $x1 $y1; [U]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -m 100
+  for ($i = 1; $i -le 10; $i++) { [U]::SetCursorPos($x1 + ($x2 - $x1) * $i / 10, $y1 + ($y2 - $y1) * $i / 10) | Out-Null; [U]::mouse_event(1, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -m 15; if ($i -in 4, 7, 10) { Shot "$name-$i" } }
+  Shot "$name-a"; Start-Sleep -m 60; Shot "$name-b"; Start-Sleep -m 600; [U]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep 1; Shot "$name-z"
+}
+Add-Type @"
+using System.Runtime.InteropServices;
+public static class W { [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern bool SystemParametersInfoW(uint a, uint b, string c, uint f); }
+"@
