@@ -320,7 +320,7 @@ impl Canvas {
                 font,
                 selected,
             } => {
-                let radius = (height / 2.0).min(17.0);
+                let radius = (height.min(width) / 2.0).min(14.0);
                 let color = self.background(place, radius, *selected, button);
                 surface.text(text, (*font, Align::Center), place, color, 1.0)?;
             }
