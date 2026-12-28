@@ -7,6 +7,22 @@ public static class U {
   [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, int d, UIntPtr e);
   [DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, UIntPtr e);
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [StructLayout(LayoutKind.Sequential)] public struct R { public int l, t, r, b; public override string ToString() { return l + "," + t + "," + r + "," + b; } }
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out R r);
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
+  [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h, int x, int y, int w, int hh, bool p);
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] public static extern int GetWindowLongW(IntPtr h, int i);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindowExW(IntPtr p, IntPtr a, string c, string n);
+  [DllImport("user32.dll", EntryPoint="SystemParametersInfoW")] public static extern bool SPI(uint a, uint b, out R r, uint f);
+  [StructLayout(LayoutKind.Sequential)] public struct AB { public int cb; public IntPtr h; public uint m, e; public R rc; public IntPtr l; }
+  [DllImport("shell32.dll")] public static extern IntPtr SHAppBarMessage(uint m, ref AB d);
+  public static string Rect(IntPtr h) { R r; GetWindowRect(h, out r); return r.ToString(); }
+  public static string Work() { R r; SPI(48, 0, out r, 0); return r.ToString(); }
+  public static void AutoHide(bool on) { AB d = new AB(); d.cb = Marshal.SizeOf(d); d.l = (IntPtr)(on ? 1 : 2); SHAppBarMessage(10, ref d); }
+  public static long State() { AB d = new AB(); d.cb = Marshal.SizeOf(d); return (long)SHAppBarMessage(4, ref d); }
+  public static string All(string c) { string s = ""; IntPtr h = IntPtr.Zero; while ((h = FindWindowExW(IntPtr.Zero, h, c, null)) != IntPtr.Zero) s += c + " " + h + " " + Rect(h) + " visible " + IsWindowVisible(h) + " ex " + GetWindowLongW(h, -20).ToString("x") + " bridge " + FindWindowExW(h, IntPtr.Zero, "Windows.UI.Composition.DesktopWindowContentBridge", null) + "\n"; return s; }
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetClassNameW(IntPtr h, StringBuilder s, int n);
 }
 "@
@@ -16,7 +32,7 @@ function Shot($name) {
   $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
   $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height
   $g = [System.Drawing.Graphics]::FromImage($i)
-  $g.CopyFromScreen($b.X, $b.Y, 0, 0, $i.Size, [System.Drawing.CopyPixelOperation]'SourceCopy, CaptureBlt')
+  $g.CopyFromScreen($b.X, $b.Y, 0, 0, $i.Size)
   $i.Save("$PWD/obrazky/$name.png"); $g.Dispose(); $i.Dispose()
 }
 function Move($x, $y) { [U]::SetCursorPos($x - 1, $y) | Out-Null; Start-Sleep -m 60; [U]::SetCursorPos($x, $y) | Out-Null; [U]::mouse_event(1, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -m 700 }
