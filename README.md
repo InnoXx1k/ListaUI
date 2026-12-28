@@ -30,6 +30,8 @@ Z Linuxu (potřebuje mingw-w64):
 | --- | --- |
 | `main.rs` | start a ošetření chyb |
 | `app.rs` | hlavní smyčka, spojuje lišty a okna |
+| `model.rs`, `settings.rs` | data pro lišty a okna, uložené nastavení |
+| `tray.rs` | ikony programů na pozadí |
 | `bar.rs` | lišta na jednom monitoru |
 | `panel.rs` | vyskakovací okno: kreslení a ovládání |
 | `views.rs` | obsah jednotlivých oken |
@@ -38,3 +40,7 @@ Z Linuxu (potřebuje mingw-w64):
 | `sound.rs`, `network.rs`, `media.rs` | zvuk, síť, přehrávače |
 | `calendar.rs` | výpočty s daty |
 | `screens.rs`, `window.rs`, `windows_list.rs`, `system.rs` | monitory, okna, hlavní panel |
+
+## Licence
+
+[GPL-3.0](LICENSE)
