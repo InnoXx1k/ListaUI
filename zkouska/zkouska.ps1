@@ -8,11 +8,11 @@ Start-Sleep 1
 $p = Start-Process ./target/release/ListaUI.exe -PassThru; Start-Sleep 10
 Write-Host "running $(-not $p.HasExited) work $([U]::Work())"; Get-ChildItem $dir | % { Write-Host $_.Name }
 Get-Process | ? { $_.MainWindowHandle -ne 0 -and $_.Id -ne $p.Id } | % { [U]::ShowWindow($_.MainWindowHandle, 6)|Out-Null }; Start-Sleep 1
-Shot 01-tapeta
+$d=[U]::FindWindowExW([IntPtr]::Zero,[IntPtr]::Zero,"#32770","System Properties"); if ($d -ne 0) { Click 675 486 }; Shot 01-tapeta
 Click 917 744; Start-Sleep 2; Shot 02-nastaveni
-Click 847 688; Shot 03-pripinani
+Click 950 684; Shot 03-pripinani
 Tap 27; Start-Sleep -m 400
-Tap 0x5B; Start-Sleep 1; Click 603 681; Shot 04-vypnout; Tap 27; Tap 27; Start-Sleep -m 400
+Tap 0x5B; Start-Sleep 1; Click 648 683; Shot 04-vypnout; Tap 27; Tap 27; Start-Sleep -m 400
 Click 120 120 -right; Shot 05-nabidka-widgetu
 Click 137 169; Shot 06-zarovnano
 Click 200 300 -right; Shot 07-nabidka-hudby
