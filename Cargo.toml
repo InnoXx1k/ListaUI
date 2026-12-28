@@ -1,6 +1,6 @@
 [package]
 name = "lista-ui"
-version = "0.0.5"
+version = "0.0.6"
 edition = "2024"
 license = "GPL-3.0-only"
 
@@ -18,9 +18,14 @@ windows-numerics = "0.101"
 version = "0.101"
 features = [
     "ApplicationModel",
+    "Devices_Bluetooth",
+    "Devices_Enumeration",
+    "Devices_Radios",
     "Foundation",
     "Foundation_Collections",
     "Media_Control",
+    "Networking_Connectivity",
+    "Networking_NetworkOperators",
     "Storage_Streams",
     "UI_Notifications",
     "UI_Notifications_Management",
@@ -58,11 +63,14 @@ features = [
     "Win32_System_Performance",
     "Win32_System_Power",
     "Win32_System_Registry",
+    "Win32_System_Rpc",
     "Win32_System_Shutdown",
     "Win32_System_SystemInformation",
+    "Win32_System_SystemServices",
     "Win32_System_Threading",
     "Win32_System_Variant",
     "Win32_System_WindowsProgramming",
+    "Win32_System_Wmi",
     "Win32_UI_Controls",
     "Win32_UI_HiDpi",
     "Win32_UI_Input_KeyboardAndMouse",

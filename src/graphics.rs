@@ -1,6 +1,7 @@
 //! Drawing: Direct2D paints into a bitmap that becomes a transparent window.
 
 use crate::settings::Theme;
+use crate::tint::{self, Hue};
 use crate::weather::Sky;
 use std::cell::Cell;
 use std::ffi::c_void;
@@ -39,7 +40,8 @@ pub struct Palette {
 }
 
 impl Palette {
-    pub fn read(theme: Theme) -> Result<Self> {
+    /// Colours of Windows, or of the wallpaper when its `hue` is given.
+    pub fn read(theme: Theme, hue: Option<Hue>) -> Result<Self> {
         let windows = UISettings::new()?;
         let light = match theme {
             Theme::Light => true,
@@ -49,7 +51,7 @@ impl Palette {
         };
         // The shades that Windows itself uses on light and dark surfaces.
         let accent = |kind| Ok::<_, Error>(from_windows(windows.GetColorValue(kind)?));
-        Ok(if light {
+        let palette = if light {
             Self {
                 background: rgba(0xF4F2F8, 0.95),
                 border: rgba(0x000000, 0.10),
@@ -67,7 +69,28 @@ impl Palette {
                 accent: accent(UIColorType::AccentLight2)?,
                 on_accent: DARK,
             }
+        };
+        Ok(match hue {
+            Some(hue) => palette.tinted(hue, light),
+            None => palette,
         })
+    }
+
+    fn tinted(self, hue: Hue, light: bool) -> Self {
+        let color = |saturation, lightness, a| {
+            let [r, g, b] = tint::color(hue, saturation, lightness);
+            Color { r, g, b, a }
+        };
+        let (background, accent) = if light {
+            (color(0.55, 0.945, 0.95), color(0.60, 0.38, 1.0))
+        } else {
+            (color(0.30, 0.115, 0.93), color(0.72, 0.74, 1.0))
+        };
+        Self {
+            background,
+            accent,
+            ..self
+        }
     }
 }
 
@@ -286,6 +309,22 @@ impl Surface {
                 .SetTransform(&Matrix3x2::translation(0.0, shift));
         }
         Ok(())
+    }
+
+    /// Everything until `end_layer` is drawn with this opacity.
+    pub fn begin_layer(&self, opacity: f32) {
+        let everything = area(-1e6, -1e6, 2e6, 2e6);
+        let layer = D2D1_LAYER_PARAMETERS {
+            contentBounds: everything,
+            maskTransform: Matrix3x2::identity(),
+            opacity,
+            ..Default::default()
+        };
+        unsafe { self.target.PushLayer(&layer, None) };
+    }
+
+    pub fn end_layer(&self) {
+        unsafe { self.target.PopLayer() };
     }
 
     pub fn end(&self) -> Result<()> {

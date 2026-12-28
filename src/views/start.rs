@@ -20,7 +20,7 @@ const ROW: f32 = 40.0;
 const ROWS: usize = 11;
 const BOTTOM: f32 = HEIGHT - 58.0;
 
-pub fn start(model: &Model, state: &State, leaving: bool) -> View {
+pub fn start(model: &Model, state: &State) -> View {
     let mut view = View {
         width: WIDTH,
         height: HEIGHT,
@@ -28,9 +28,7 @@ pub fn start(model: &Model, state: &State, leaving: bool) -> View {
     };
     let place = area(EDGE, EDGE, INNER, 42.0);
     view.input(place, &state.input, "Hledat aplikace, soubory a web");
-    if leaving {
-        ways_to_leave(&mut view);
-    } else if state.input.trim().is_empty() {
+    if state.input.trim().is_empty() {
         overview(&mut view, model, state.scroll);
     } else {
         results(&mut view, model, state);
@@ -46,13 +44,12 @@ pub fn start(model: &Model, state: &State, leaving: bool) -> View {
     let buttons = [
         ("\u{E713}", Action::Launch("ms-settings:".into())),
         ("\u{E72E}", Action::Leave(Leave::Lock)),
-        ("\u{E7E8}", Action::ShowLeaving(!leaving)),
+        ("\u{E7E8}", Action::ShowWaysToLeave),
     ];
     for (index, (symbol, action)) in buttons.into_iter().enumerate() {
         let left = WIDTH - EDGE - 118.0 + index as f32 * 40.0;
         let place = area(left, BOTTOM + 10.0, 34.0, 34.0);
-        let selected = leaving && index == 2;
-        view.button(place, symbol, Font::Symbol, selected, action);
+        view.button(place, symbol, Font::Symbol, false, action);
     }
     view
 }
@@ -207,25 +204,5 @@ fn results(view: &mut View, model: &Model, state: &State) {
         if selected {
             view.keys = vec![(VK_RETURN, false, Action::Launch(target))];
         }
-    }
-}
-
-fn ways_to_leave(view: &mut View) {
-    let ways = [
-        ("\u{E708}", "Uspat", Leave::Sleep),
-        ("\u{F3B1}", "Odhlásit", Leave::SignOut),
-        ("\u{E777}", "Restartovat", Leave::Restart),
-        ("\u{E7E8}", "Vypnout", Leave::ShutDown),
-    ];
-    for (index, (symbol, name, how)) in ways.into_iter().enumerate() {
-        let look = Look::Row {
-            symbol,
-            text: name.into(),
-            note: String::new(),
-            selected: false,
-        };
-        let top = BOTTOM - 4.0 * 48.0 + index as f32 * 48.0;
-        let place = area(EDGE, top, INNER, 42.0);
-        view.add(place, look, Some(Action::Leave(how)));
     }
 }

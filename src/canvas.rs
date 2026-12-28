@@ -1,9 +1,11 @@
 //! Draws a view and remembers its pictures. Panels and desktop widgets share it.
 
+use crate::bar::Animated;
 use crate::graphics::{Align, Area, Bitmap, Color, Font, Graphics, Surface, area};
 use crate::model::Model;
 use crate::screens::Screen;
-use crate::views::{Action, Look, View};
+use crate::thumbnail::Thumbnail;
+use crate::views::{Action, Item, Look, View};
 use crate::wallpaper::Wallpaper;
 use crate::{tray, windows_list};
 use std::collections::HashMap;
@@ -20,6 +22,13 @@ const PICTURES_PER_FRAME: usize = 3;
 
 pub struct Canvas {
     pub view: View,
+    /// Where the items of the view are on the way to their places.
+    /// Empty when all have arrived.
+    moving: Vec<Moving>,
+    /// Items of the previous view that are fading away.
+    leaving: Vec<(Item, Moving)>,
+    /// Smaller or larger than the view while the window changes its size.
+    size: Option<(f32, f32)>,
     pub hovered: Option<Action>,
     pub dirty: bool,
     screen: Screen,
@@ -30,12 +39,18 @@ pub struct Canvas {
     wallpapers: HashMap<Wallpaper, Bitmap>,
     tray: Vec<(tray::Icon, Option<Bitmap>)>,
     cover: Option<(Arc<Vec<u8>>, Option<Bitmap>)>,
+    hwnd: HWND,
+    /// Live pictures of windows and where they are, in pixels.
+    windows: Vec<(HWND, Thumbnail, RECT)>,
 }
 
 impl Canvas {
     pub fn new(graphics: Rc<Graphics>, hwnd: HWND, screen: Screen) -> Result<Self> {
         Ok(Self {
             view: View::default(),
+            moving: Vec::new(),
+            leaving: Vec::new(),
+            size: None,
             hovered: None,
             dirty: true,
             screen,
@@ -45,17 +60,81 @@ impl Canvas {
             wallpapers: HashMap::new(),
             tray: Vec::new(),
             cover: None,
+            hwnd,
+            windows: Vec::new(),
+        })
+    }
+
+    /// Like `set_view`, but what both views have moves to its new place and
+    /// the rest fades in or out.
+    pub fn change_view(&mut self, view: View, model: &Model) -> Result<()> {
+        let mut old: Vec<(Item, Moving)> = Vec::new();
+        let items = std::mem::take(&mut self.view.items);
+        let mut moving = std::mem::take(&mut self.moving).into_iter();
+        for item in items {
+            let place = moving.next().unwrap_or(Moving::at(item.area, 1.0));
+            old.push((item, place));
+        }
+        // What was leaving and is wanted again comes back.
+        old.append(&mut self.leaving);
+        let moving = view.items.iter().map(|item| {
+            let same = old
+                .iter()
+                .position(|(known, _)| is_same(&known.look, &item.look));
+            let mut place = match same {
+                Some(index) => old.remove(index).1,
+                None => Moving::at(item.area, 0.0),
+            };
+            place.go_to(item.area, 1.0);
+            place
+        });
+        let moving = moving.collect();
+        for (item, place) in &mut old {
+            place.go_to(item.area, 0.0);
+        }
+        self.set_view(view, model)?;
+        (self.moving, self.leaving) = (moving, old);
+        Ok(())
+    }
+
+    /// One frame of the changes. Returns true while something moves.
+    pub fn step(&mut self) -> bool {
+        let mut moves = false;
+        for place in &mut self.moving {
+            moves |= place.step();
+        }
+        self.leaving.retain_mut(|(_, place)| place.step());
+        moves |= !self.leaving.is_empty();
+        if !moves {
+            self.moving.clear();
+        }
+        self.dirty |= moves;
+        moves
+    }
+
+    /// None makes the window as large as the view.
+    pub fn set_size(&mut self, size: Option<(f32, f32)>) -> Result<()> {
+        self.size = size;
+        self.dirty = true;
+        self.fit()
+    }
+
+    fn fit(&mut self) -> Result<()> {
+        let (width, height) = self.size.unwrap_or((self.view.width, self.view.height));
+        self.surface.resize(SIZE {
+            cx: self.screen.pixels(width),
+            cy: self.screen.pixels(height),
         })
     }
 
     pub fn set_view(&mut self, view: View, model: &Model) -> Result<()> {
         self.view = view;
+        self.moving.clear();
+        self.leaving.clear();
         self.load_tray(model);
         self.load_cover(model);
-        self.surface.resize(SIZE {
-            cx: self.screen.pixels(self.view.width),
-            cy: self.screen.pixels(self.view.height),
-        })?;
+        self.load_windows();
+        self.fit()?;
         self.dirty = true;
         Ok(())
     }
@@ -87,6 +166,25 @@ impl Canvas {
                 let picture = self.surface.load_picture(&file).ok();
                 (file, picture)
             });
+        }
+    }
+
+    fn load_windows(&mut self) {
+        let mut old = std::mem::take(&mut self.windows);
+        for item in &self.view.items {
+            let Look::Window(window) = item.look else {
+                continue;
+            };
+            let known = old.iter().position(|(known, ..)| *known == window);
+            let thumbnail = match known {
+                Some(index) => Ok(old.swap_remove(index).1),
+                None => Thumbnail::new(self.hwnd, window),
+            };
+            // Fails only for a window closed just now.
+            if let Ok(thumbnail) = thumbnail {
+                let place = pixels(&self.screen, item.area);
+                self.windows.push((window, thumbnail, place));
+            }
         }
     }
 
@@ -140,6 +238,10 @@ impl Canvas {
     }
 
     pub fn show(&self, position: Option<POINT>, opacity: f32) -> Result<()> {
+        for (_, thumbnail, place) in &self.windows {
+            // Fails only for a window closed just now.
+            let _ = thumbnail.show(*place, opacity);
+        }
         self.surface.show(position, opacity)
     }
 
@@ -167,23 +269,35 @@ impl Canvas {
         let place = items
             .find(|item| item.action.as_ref() == Some(action))?
             .area;
-        Some(RECT {
-            left: self.screen.pixels(place.left),
-            top: self.screen.pixels(place.top),
-            right: self.screen.pixels(place.right),
-            bottom: self.screen.pixels(place.bottom),
-        })
+        Some(pixels(&self.screen, place))
     }
 
     fn draw(&self) -> Result<()> {
         self.surface.begin(0.0)?;
-        let all = area(0.0, 0.0, self.view.width, self.view.height);
+        let (width, height) = self.size.unwrap_or((self.view.width, self.view.height));
+        let all = area(0.0, 0.0, width, height);
         self.surface.glass(all, RADIUS, 1.0);
-        for item in &self.view.items {
-            let hovered = item.action.is_some() && item.action == self.hovered;
-            self.draw_item(&item.look, item.area, hovered)?;
+        for (item, place) in &self.leaving {
+            self.draw_moving(item, place)?;
+        }
+        for (index, item) in self.view.items.iter().enumerate() {
+            match self.moving.get(index) {
+                Some(place) => self.draw_moving(item, place)?,
+                None => self.draw_item(&item.look, item.area, self.is_hovered(item))?,
+            }
         }
         self.surface.end()
+    }
+
+    fn is_hovered(&self, item: &Item) -> bool {
+        item.action.is_some() && item.action == self.hovered
+    }
+
+    fn draw_moving(&self, item: &Item, place: &Moving) -> Result<()> {
+        self.surface.begin_layer(place.opacity());
+        self.draw_item(&item.look, place.area(), self.is_hovered(item))?;
+        self.surface.end_layer();
+        Ok(())
     }
 
     fn draw_item(&self, look: &Look, place: Area, hovered: bool) -> Result<()> {
@@ -291,6 +405,8 @@ impl Canvas {
                     surface.picture(icon, place, 1.0);
                 }
             }
+            // Windows paints the picture itself.
+            Look::Window(_) => surface.shade(place, 10.0, 0.06),
             Look::Thumbnail { id, whole, .. } => {
                 if let Some(Some(picture)) = self.thumbnails.get(id) {
                     if *whole {
@@ -397,6 +513,76 @@ impl Canvas {
             self.surface.shade(place, radius, opacity);
             palette.text
         }
+    }
+}
+
+/// Edges of an item and its opacity.
+struct Moving([Animated; 5]);
+
+impl Moving {
+    fn at(area: Area, opacity: f32) -> Self {
+        let values = [area.left, area.top, area.right, area.bottom, opacity];
+        Self(values.map(Animated::new))
+    }
+
+    fn go_to(&mut self, area: Area, opacity: f32) {
+        let targets = [area.left, area.top, area.right, area.bottom, opacity];
+        for (value, target) in self.0.iter_mut().zip(targets) {
+            value.target = target;
+        }
+    }
+
+    fn step(&mut self) -> bool {
+        // All of them must move, so no short circuit.
+        self.0
+            .iter_mut()
+            .fold(false, |moves, value| value.step() | moves)
+    }
+
+    fn area(&self) -> Area {
+        let [left, top, right, bottom, _] = &self.0;
+        Area {
+            left: left.value,
+            top: top.value,
+            right: right.value,
+            bottom: bottom.value,
+        }
+    }
+
+    fn opacity(&self) -> f32 {
+        self.0[4].value
+    }
+}
+
+/// Whether the user sees the same thing, only elsewhere.
+fn is_same(a: &Look, b: &Look) -> bool {
+    match (a, b) {
+        (
+            Look::Text {
+                text, font, align, ..
+            },
+            Look::Text {
+                text: other,
+                font: other_font,
+                align: other_align,
+                ..
+            },
+        ) => (text, font, align) == (other, other_font, other_align),
+        (Look::Button { text, .. }, Look::Button { text: other, .. }) => text == other,
+        (Look::Sky(sky, is_day), Look::Sky(other, other_is_day)) => {
+            (sky, is_day) == (other, other_is_day)
+        }
+        (Look::Cover, Look::Cover) | (Look::Progress(_), Look::Progress(_)) => true,
+        _ => false,
+    }
+}
+
+fn pixels(screen: &Screen, place: Area) -> RECT {
+    RECT {
+        left: screen.pixels(place.left),
+        top: screen.pixels(place.top),
+        right: screen.pixels(place.right),
+        bottom: screen.pixels(place.bottom),
     }
 }
 

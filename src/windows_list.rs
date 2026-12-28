@@ -1,7 +1,7 @@
 //! Open application windows: listing, icons, switching.
 
 use crate::apps::{APPS_FOLDER, Owner, text};
-use crate::tray;
+use crate::{system, tray};
 use std::ffi::c_void;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
@@ -65,17 +65,40 @@ pub fn is_active(window: HWND) -> bool {
     unsafe { window == GetForegroundWindow() && !IsIconic(window).as_bool() }
 }
 
-/// Clicking the active window minimizes it, any other window comes to front.
-pub fn toggle(window: HWND) {
+/// A window as the user knows it.
+#[derive(Clone, PartialEq)]
+pub struct Window {
+    pub hwnd: HWND,
+    pub title: String,
+    /// Where its icon is.
+    pub path: String,
+    pub minimized: bool,
+}
+
+pub fn describe(hwnd: HWND) -> Window {
+    Window {
+        hwnd,
+        title: title(hwnd),
+        path: owner(hwnd).path,
+        minimized: unsafe { IsIconic(hwnd) }.as_bool(),
+    }
+}
+
+pub fn activate(window: HWND) {
     unsafe {
-        if is_active(window) {
-            let _ = ShowWindowAsync(window, SW_MINIMIZE);
-            return;
-        }
         if IsIconic(window).as_bool() {
             let _ = ShowWindowAsync(window, SW_RESTORE);
         }
-        let _ = SetForegroundWindow(window);
+    }
+    system::bring_to_front(window);
+}
+
+/// Clicking the active window minimizes it, any other window comes to front.
+pub fn toggle(window: HWND) {
+    if is_active(window) {
+        let _ = unsafe { ShowWindowAsync(window, SW_MINIMIZE) };
+    } else {
+        activate(window);
     }
 }
 

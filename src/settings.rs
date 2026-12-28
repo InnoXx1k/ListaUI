@@ -68,6 +68,44 @@ pub enum DesktopWidget {
     Music,
 }
 
+/// Parts of the quick settings; each can also have a button on the bar.
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+pub enum Tile {
+    Wifi,
+    Bluetooth,
+    Airplane,
+    Hotspot,
+    Sound,
+    Clipboard,
+    Battery,
+    Saver,
+    NightLight,
+    Focus,
+    Project,
+    Accessibility,
+}
+
+impl Tile {
+    pub const ALL: [Tile; 12] = [
+        Tile::Wifi,
+        Tile::Bluetooth,
+        Tile::Airplane,
+        Tile::Hotspot,
+        Tile::Sound,
+        Tile::Clipboard,
+        Tile::Battery,
+        Tile::Saver,
+        Tile::NightLight,
+        Tile::Focus,
+        Tile::Project,
+        Tile::Accessibility,
+    ];
+}
+
+/// Where a widget holds on to its screen, horizontally and vertically:
+/// -1 is left or top, 0 the middle, 1 right or bottom.
+pub type Side = (i8, i8);
+
 /// A widget that the user put on the desktop.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Placed {
@@ -76,6 +114,35 @@ pub struct Placed {
     pub position: Option<(i32, i32)>,
     /// None until the user changes it.
     pub size: Option<(f32, f32)>,
+    /// None when the user chose the position by hand.
+    #[serde(default)]
+    pub side: Option<Side>,
+}
+
+/// A named set of icons and widgets.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub struct Profile {
+    pub name: String,
+    /// None until it is used for the first time; it then starts with what the
+    /// previous one had.
+    content: Option<Content>,
+}
+
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+struct Content {
+    meters: Vec<Meter>,
+    bar_pins: Vec<App>,
+    tray_pins: Vec<String>,
+    desktop: Vec<Placed>,
+}
+
+impl Profile {
+    pub fn new(name: &str) -> Self {
+        Self {
+            name: name.into(),
+            content: None,
+        }
+    }
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -88,7 +155,8 @@ pub struct Settings {
     pub show_music: bool,
     pub show_weather: bool,
     pub show_search: bool,
-    pub show_clipboard: bool,
+    /// Parts of the quick settings with a button on the bar.
+    pub tiles: Vec<Tile>,
     /// The Windows key opens our Start and Win+V our clipboard.
     pub take_keys: bool,
     /// Where to show the weather for.
@@ -99,6 +167,19 @@ pub struct Settings {
     pub bar_pins: Vec<App>,
     /// Whether the pins of the Windows taskbar were already taken over.
     pub took_pins: bool,
+    /// Colours follow the wallpaper instead of Windows.
+    pub wallpaper_colors: bool,
+    /// Pictures of windows above the bar.
+    pub previews: bool,
+    /// Our own look of volume and brightness changes.
+    pub own_indicator: bool,
+    /// Our own Alt+Tab.
+    pub own_switcher: bool,
+    /// Widgets and animations stop while something covers the whole screen.
+    pub game_mode: bool,
+    pub profiles: Vec<Profile>,
+    /// Number of the profile in use.
+    pub profile: usize,
     /// New versions install themselves.
     pub update: bool,
     pub desktop: Vec<Placed>,
@@ -123,12 +204,19 @@ impl Default for Settings {
             show_music: true,
             show_weather: true,
             show_search: true,
-            show_clipboard: true,
+            tiles: vec![Tile::Clipboard, Tile::Sound, Tile::Battery],
             take_keys: true,
             city: None,
             pinned: Vec::new(),
             bar_pins: Vec::new(),
             took_pins: false,
+            wallpaper_colors: true,
+            previews: true,
+            own_indicator: true,
+            own_switcher: true,
+            game_mode: true,
+            profiles: ["Práce", "Hraní"].map(Profile::new).into(),
+            profile: 0,
             update: true,
             desktop: Vec::new(),
             tray_pins: Vec::new(),
@@ -143,6 +231,31 @@ impl Default for Settings {
 impl Settings {
     pub fn load() -> Result<Self> {
         load(FILE)
+    }
+
+    /// Puts the current icons and widgets away and takes those of another profile.
+    pub fn use_profile(&mut self, index: usize) {
+        self.profiles[self.profile].content = Some(Content {
+            meters: self.meters.clone(),
+            bar_pins: self.bar_pins.clone(),
+            tray_pins: self.tray_pins.clone(),
+            desktop: self.desktop.clone(),
+        });
+        self.profile = index;
+        if let Some(content) = self.profiles[index].content.clone() {
+            self.meters = content.meters;
+            self.bar_pins = content.bar_pins;
+            self.tray_pins = content.tray_pins;
+            self.desktop = content.desktop;
+        }
+    }
+
+    /// The profile in use cannot be deleted.
+    pub fn delete_profile(&mut self, index: usize) {
+        self.profiles.remove(index);
+        if index < self.profile {
+            self.profile -= 1;
+        }
     }
 
     pub fn save(&self) -> Result<()> {
@@ -182,6 +295,27 @@ mod tests {
     fn old_name_of_a_meter_still_works() {
         let settings: Settings = serde_json::from_str(r#"{"meters":["Download"]}"#).unwrap();
         assert_eq!(settings.meters, [Meter::Network]);
+    }
+
+    #[test]
+    fn old_wallpapers_are_replaced() {
+        let settings: Settings = serde_json::from_str(r#"{"motif":"Cabin"}"#).unwrap();
+        assert_eq!(settings.motif, Some(Motif::Window));
+    }
+
+    #[test]
+    fn profiles_keep_their_icons() {
+        let mut settings = Settings::default();
+        settings.use_profile(1);
+        // A new profile starts with what the previous one had.
+        assert_eq!(settings.meters, Settings::default().meters);
+        settings.meters.clear();
+        settings.use_profile(0);
+        assert_eq!(settings.meters, Settings::default().meters);
+        settings.use_profile(1);
+        assert!(settings.meters.is_empty());
+        settings.delete_profile(0);
+        assert_eq!((settings.profile, settings.profiles.len()), (0, 1));
     }
 
     #[test]

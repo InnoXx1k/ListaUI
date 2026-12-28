@@ -4,9 +4,8 @@
 use crate::apps::{App, Owner};
 use crate::graphics::{Align, Area, Bitmap, Font, Graphics, Surface, area};
 use crate::model::Model;
-use crate::network::Connection;
 use crate::screens::Screen;
-use crate::settings::Meter;
+use crate::settings::{Meter, Tile};
 use crate::status::Status;
 use crate::{system, tray, views, window, windows_list};
 use std::collections::HashMap;
@@ -33,7 +32,8 @@ const EASING: f32 = 0.22;
 pub enum Widget {
     System,
     Music,
-    Network,
+    /// Wi-Fi, Bluetooth, brightness and more.
+    Quick,
     Sound,
     Battery,
     /// Also has the calendar, to-dos and notifications.
@@ -51,6 +51,12 @@ pub enum Widget {
     Notice,
     /// Opens after a right click.
     Menu,
+    /// Volume or brightness that has just changed.
+    Indicator,
+    /// Picture of a window above its button.
+    Preview,
+    /// Alt+Tab.
+    Switcher,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -61,6 +67,8 @@ pub enum Kind {
     /// Icon of a program running in the background.
     Tray(tray::Key),
     Widget(Widget),
+    /// A part of the quick settings that has no panel of its own.
+    Tile(Tile),
 }
 
 /// Width of one meter in the first island.
@@ -72,14 +80,16 @@ impl Kind {
         match self {
             Kind::Widget(Widget::Start | Widget::Search) | Kind::App(_) | Kind::Pinned(_) => 40.0,
             Kind::Tray(_) => 32.0,
+            Kind::Tile(_) => 34.0,
             Kind::Widget(Widget::System) => meters as f32 * METER,
             Kind::Widget(Widget::Weather) => 62.0,
             Kind::Widget(Widget::Timer) => 58.0,
             Kind::Widget(Widget::Music) => 180.0,
-            Kind::Widget(Widget::Network | Widget::Sound | Widget::Clipboard) => 34.0,
-            Kind::Widget(Widget::Tray | Widget::Settings | Widget::Notice | Widget::Menu) => 30.0,
+            Kind::Widget(Widget::Quick | Widget::Sound | Widget::Clipboard) => 34.0,
             Kind::Widget(Widget::Battery) => 62.0,
             Kind::Widget(Widget::Clock) => 80.0,
+            // The rest except the arrow has no button.
+            Kind::Widget(_) => 30.0,
         }
     }
 
@@ -89,7 +99,7 @@ impl Kind {
             Kind::Widget(Widget::System) => 0,
             Kind::Widget(Widget::Music) => 1,
             Kind::Widget(Widget::Start | Widget::Search) | Kind::App(_) | Kind::Pinned(_) => 2,
-            Kind::Widget(_) | Kind::Tray(_) => 3,
+            Kind::Widget(_) | Kind::Tray(_) | Kind::Tile(_) => 3,
         }
     }
 }
@@ -155,6 +165,13 @@ impl Animated {
         }
     }
 
+    /// Skips the rest of the way. Returns true if there was any.
+    pub fn finish(&mut self) -> bool {
+        let moved = self.value != self.target;
+        self.value = self.target;
+        moved
+    }
+
     /// Returns true while still moving.
     pub fn step(&mut self) -> bool {
         let distance = self.target - self.value;
@@ -196,6 +213,15 @@ impl Button {
             hover: Animated::new(0.0),
             active: Animated::new(0.0),
         }
+    }
+
+    fn animated(&mut self) -> [&mut Animated; 4] {
+        [
+            &mut self.x,
+            &mut self.opacity,
+            &mut self.hover,
+            &mut self.active,
+        ]
     }
 
     fn right(&self) -> f32 {
@@ -265,15 +291,26 @@ impl Bar {
         self.update_hiding(in_use);
         let mut moving = self.hiding.step();
         for button in &mut self.buttons {
-            for value in [
-                &mut button.x,
-                &mut button.opacity,
-                &mut button.hover,
-                &mut button.active,
-            ] {
+            for value in button.animated() {
                 moving |= value.step();
             }
         }
+        self.draw_changes(model, moving)
+    }
+
+    /// Shows everything at its final place without any animation.
+    pub fn jump(&mut self, model: &Model) -> Result<()> {
+        self.update_hiding(false);
+        let mut moved = self.hiding.finish();
+        for button in &mut self.buttons {
+            for value in button.animated() {
+                moved |= value.finish();
+            }
+        }
+        self.draw_changes(model, moved)
+    }
+
+    fn draw_changes(&mut self, model: &Model, moving: bool) -> Result<()> {
         // Nobody can see changes on a hidden bar, so they cost nothing.
         if moving || (self.dirty && self.hiding.value < 1.0) {
             self.dirty = false;
@@ -318,6 +355,14 @@ impl Bar {
                 0.0
             };
         }
+    }
+
+    /// The window whose button is under the pointer.
+    pub fn hovered_window(&self) -> Option<HWND> {
+        self.buttons.iter().find_map(|button| match button.kind {
+            Kind::App(window) if button.hover.target == 1.0 => Some(window),
+            _ => None,
+        })
     }
 
     pub fn kind_at(&self, pixel_x: i32) -> Option<Kind> {
@@ -473,14 +518,15 @@ impl Bar {
             .iter()
             .filter(|icon| pins.contains(&icon.program));
         wanted.extend(pinned.map(|icon| Kind::Tray(icon.key)));
-        if settings.show_clipboard {
-            wanted.push(Kind::Widget(Widget::Clipboard));
-        }
-        wanted.push(Kind::Widget(Widget::Network));
-        wanted.push(Kind::Widget(Widget::Sound));
-        if status.battery.is_some() {
-            wanted.push(Kind::Widget(Widget::Battery));
-        }
+        let tiles = settings.tiles.iter().copied();
+        let tiles = tiles.filter(|tile| views::quick::is_available(*tile, model));
+        wanted.extend(tiles.map(|tile| match tile {
+            Tile::Clipboard => Kind::Widget(Widget::Clipboard),
+            Tile::Sound => Kind::Widget(Widget::Sound),
+            Tile::Battery => Kind::Widget(Widget::Battery),
+            other => Kind::Tile(other),
+        }));
+        wanted.push(Kind::Widget(Widget::Quick));
         wanted.push(Kind::Widget(Widget::Clock));
         wanted
     }
@@ -495,7 +541,7 @@ impl Bar {
                 let app = app.expect("only pinned programs have such a button");
                 (app.path.clone(), app.name.clone())
             }
-            Kind::Widget(_) | Kind::Tray(_) => return Ok(button),
+            Kind::Widget(_) | Kind::Tray(_) | Kind::Tile(_) => return Ok(button),
         };
         // Some programs have no readable icon; those show their first letter.
         match windows_list::icon(&path, self.screen.pixels(ICON)) {
@@ -587,15 +633,22 @@ impl Bar {
                     self.surface.picture(icon, place, opacity);
                 }
             }
+            Kind::Tile(tile) => {
+                let look = views::quick::look(tile, model);
+                let accent = self.surface.palette().accent;
+                if look.on {
+                    let line = area(x + width / 2.0 - 5.0, 38.0, 10.0, 2.5);
+                    self.surface.fill(line, 1.25, accent, opacity);
+                }
+                self.symbol(&look.symbol, x, width, opacity)?;
+            }
             Kind::Widget(Widget::System) => {
                 for (index, &meter) in model.settings.meters.iter().enumerate() {
                     self.draw_meter(meter, status, x + index as f32 * METER, opacity)?;
                 }
             }
             Kind::Widget(Widget::Music) => self.draw_music(status, x, opacity)?,
-            Kind::Widget(Widget::Network) => {
-                self.symbol(connection_symbol(status.connection), x, width, opacity)?;
-            }
+            Kind::Widget(Widget::Quick) => self.symbol("\u{E9E9}", x, width, opacity)?,
             Kind::Widget(Widget::Weather) => {
                 let icon = area(x + 6.0, MIDDLE - 11.0, 22.0, 22.0);
                 match &model.weather.report {
@@ -617,9 +670,7 @@ impl Bar {
             }
             Kind::Widget(Widget::Search) => self.symbol("\u{E721}", x, width, opacity)?,
             Kind::Widget(Widget::Clipboard) => self.symbol("\u{E77F}", x, width, opacity)?,
-            Kind::Widget(Widget::Notice | Widget::Menu) => {}
             Kind::Widget(Widget::Tray) => self.symbol("\u{E70E}", x, width, opacity)?,
-            Kind::Widget(Widget::Settings) => self.symbol("\u{E713}", x, width, opacity)?,
             Kind::Widget(Widget::Sound) => {
                 let muted = status.volume.is_none_or(|volume| volume.muted);
                 let symbol = if muted { "\u{E74F}" } else { "\u{E767}" };
@@ -645,6 +696,8 @@ impl Bar {
                     self.surface.fill(dot, 3.0, accent, opacity);
                 }
             }
+            // The rest has no button.
+            Kind::Widget(_) => {}
         }
         Ok(())
     }
@@ -748,14 +801,6 @@ impl Drop for Bar {
         unsafe {
             let _ = DestroyWindow(self.hwnd);
         }
-    }
-}
-
-pub fn connection_symbol(connection: Connection) -> &'static str {
-    match connection {
-        Connection::Wifi => "\u{E701}",
-        Connection::Cable => "\u{E839}",
-        Connection::Offline => "\u{E774}",
     }
 }
 

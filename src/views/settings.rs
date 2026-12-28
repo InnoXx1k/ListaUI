@@ -6,15 +6,16 @@ use crate::model::Model;
 use crate::settings::{DesktopWidget, Meter, Settings, Theme};
 use crate::update::Update;
 use crate::wallpaper::{Motif, Wallpaper};
+use windows::Win32::UI::Input::KeyboardAndMouse::VK_RETURN;
 
 const SETTINGS_WIDTH: f32 = 640.0;
 const SIDEBAR: f32 = 170.0;
 
-pub fn settings(model: &Model, page: Page) -> View {
+pub fn settings(model: &Model, page: Page, input: &str) -> View {
     let settings = &model.settings;
     let mut view = View {
         width: SETTINGS_WIDTH,
-        height: 552.0,
+        height: 560.0,
         ..Default::default()
     };
     let place = area(EDGE + 8.0, 14.0, SIDEBAR, 30.0);
@@ -23,6 +24,8 @@ pub fn settings(model: &Model, page: Page) -> View {
         (Page::Look, "\u{E790}", "Vzhled"),
         (Page::Bar, "\u{E7C4}", "Lišta"),
         (Page::Desktop, "\u{E7F4}", "Plocha"),
+        (Page::Profiles, "\u{E77B}", "Profily"),
+        (Page::System, "\u{E770}", "Systém"),
         (Page::About, "\u{E946}", "O aplikaci"),
     ];
     for (index, (target, symbol, name)) in pages.into_iter().enumerate() {
@@ -51,6 +54,13 @@ pub fn settings(model: &Model, page: Page) -> View {
                 ]
                 .map(|(name, theme)| (name, Action::SetTheme(theme), settings.theme == theme)),
             );
+            let note = "Jinak se drží barvy zvolené ve Windows";
+            rows.switch(
+                "Barvy podle tapety",
+                note,
+                Switch::WallpaperColors,
+                settings,
+            );
             rows.wallpapers(settings);
         }
         Page::Bar => {
@@ -72,10 +82,9 @@ pub fn settings(model: &Model, page: Page) -> View {
             rows.switch("Hudba", note, Switch::ShowMusic, settings);
             let note = "Předpověď z Open-Meteo.com pro zvolené město";
             rows.switch("Počasí", note, Switch::ShowWeather, settings);
-            let note = "Historie zkopírovaných textů, obrázků a souborů";
-            rows.switch("Schránka", note, Switch::ShowClipboard, settings);
-            let note = "Klávesa Windows otevře náš Start a Windows+V naši schránku";
-            rows.switch("Klávesové zkratky", note, Switch::TakeKeys, settings);
+            rows.note("Další tlačítka připneš v rychlém nastavení špendlíkem.");
+            let note = "Po najetí myší na ikonu otevřeného okna";
+            rows.switch("Náhledy oken", note, Switch::Previews, settings);
         }
         Page::Desktop => {
             rows.heading("Plocha");
@@ -93,6 +102,30 @@ pub fn settings(model: &Model, page: Page) -> View {
                 let on = settings.desktop.iter().any(|placed| placed.kind == kind);
                 rows.switch_row(name, note, on, Action::ToggleDesktop(kind));
             }
+        }
+        Page::Profiles => {
+            rows.heading("Profily");
+            rows.note("Každý má své ikony, widgety a první ostrůvek.");
+            rows.note("Přepneš je i pravým klikem na lištu.");
+            for (index, profile) in settings.profiles.iter().enumerate() {
+                rows.profile(index, &profile.name, index == settings.profile);
+            }
+            if settings.profiles.len() < 6 {
+                rows.new_profile(input);
+            }
+        }
+        Page::System => {
+            rows.heading("Systém");
+            rows.note("Po vypnutí i po ukončení ListaUI platí zase to z Windows.");
+            let note = "Klávesa Windows otevře náš Start a Windows+V naši schránku";
+            rows.switch("Klávesové zkratky", note, Switch::TakeKeys, settings);
+            let note = "Přepínání oken s náhledy";
+            rows.switch("Vlastní Alt+Tab", note, Switch::OwnSwitcher, settings);
+            let note = "Místo okénka z Windows";
+            let name = "Vlastní ukazatel hlasitosti a jasu";
+            rows.switch(name, note, Switch::OwnIndicator, settings);
+            let note = "Widgety a animace stojí, když je něco přes celou obrazovku";
+            rows.switch("Herní režim", note, Switch::GameMode, settings);
         }
         Page::About => {
             rows.heading("O aplikaci");
@@ -171,13 +204,44 @@ impl Rows {
         self.view.add(place, Look::Switch(on), action);
     }
 
-    /// Previews to choose from, two in a row, and the way back.
+    fn profile(&mut self, index: usize, name: &str, used: bool) {
+        let top = self.next(42.0);
+        let width = Self::WIDTH - if used { 0.0 } else { 50.0 };
+        let look = Look::Row {
+            symbol: if used { "\u{E73E}" } else { "\u{E77B}" },
+            text: name.into(),
+            note: String::new(),
+            selected: used,
+        };
+        let place = area(Self::LEFT, top, width, 42.0);
+        let action = (!used).then_some(Action::UseProfile(index));
+        self.view.add(place, look, action);
+        if !used {
+            let place = area(Self::LEFT + Self::WIDTH - 42.0, top, 42.0, 42.0);
+            let delete = Action::DeleteProfile(index);
+            let symbol = "\u{E74D}";
+            self.view.button(place, symbol, Font::Symbol, false, delete);
+        }
+    }
+
+    fn new_profile(&mut self, input: &str) {
+        let top = self.next(42.0);
+        let place = area(Self::LEFT, top, Self::WIDTH - 50.0, 42.0);
+        self.view.input(place, input, "Název nového profilu");
+        let place = area(Self::LEFT + Self::WIDTH - 42.0, top, 42.0, 42.0);
+        let add = Action::Submit;
+        self.view
+            .button(place, "\u{E710}", Font::Symbol, false, add.clone());
+        self.view.keys = vec![(VK_RETURN, false, add)];
+    }
+
+    /// Previews to choose from, three in a row, and the way back.
     fn wallpapers(&mut self, settings: &Settings) {
-        const HEIGHT: f32 = 106.0;
-        let width = (Self::WIDTH - GAP) / 2.0;
-        for pair in Motif::ALL.chunks(2) {
+        const HEIGHT: f32 = 76.0;
+        let width = (Self::WIDTH - 2.0 * GAP) / 3.0;
+        for row in Motif::ALL.chunks(3) {
             let top = self.next(HEIGHT + 20.0);
-            for (index, &motif) in pair.iter().enumerate() {
+            for (index, &motif) in row.iter().enumerate() {
                 let left = Self::LEFT + index as f32 * (width + GAP);
                 let place = area(left, top, width, HEIGHT);
                 let wallpaper = Wallpaper {

@@ -5,10 +5,12 @@ mod clipboard;
 pub mod desktop;
 mod home;
 pub mod menu;
+pub mod quick;
 mod settings;
 mod start;
 mod system;
 mod weather;
+mod windows;
 
 use crate::bar::Widget;
 use crate::battery;
@@ -17,16 +19,19 @@ use crate::clipboard::Content;
 use crate::graphics::{Align, Area, Color, Font, area};
 use crate::media::Command;
 use crate::model::Model;
-use crate::network::{Connection, Network, Networks};
-use crate::settings::{DesktopWidget, Meter, Settings, Theme};
-use crate::sound::AppVolume;
+use crate::network::{Network, Networks};
+use crate::quick::Wireless;
+use crate::settings::{DesktopWidget, Meter, Settings, Theme, Tile};
+use crate::sound::{AppVolume, Output};
 use crate::status::Status;
 use crate::system::Leave;
 use crate::tray;
 use crate::wallpaper::{Motif, Wallpaper};
 use crate::weather::{City, Sky};
+use crate::windows_list::Window;
+use ::windows::Win32::Foundation::HWND;
+use ::windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY;
 use std::sync::Arc;
-use windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY;
 
 const WIDTH: f32 = 340.0;
 const EDGE: f32 = 12.0;
@@ -37,7 +42,17 @@ const GAP: f32 = 8.0;
 pub enum Action {
     Volume,
     AppVolume(String),
+    /// Plays through another device.
+    UseOutput(String),
     ToggleMute,
+    Brightness,
+    ShowQuick(quick::Page),
+    SetWireless(Wireless, bool),
+    /// Opens the panel of another button instead of this one.
+    ShowPanel(Widget),
+    /// Puts a part of the quick settings on the bar or takes it away.
+    PinTile(Tile),
+    ChooseTiles(bool),
     Connect(String),
     Open(String),
     Media(Command),
@@ -73,7 +88,11 @@ pub enum Action {
     ForgetCity,
     /// Opens a program or a file; the panel closes.
     Launch(String),
-    ShowLeaving(bool),
+    ShowWaysToLeave,
+    ShowWindow(HWND),
+    CloseWindow(HWND),
+    UseProfile(usize),
+    DeleteProfile(usize),
     Leave(Leave),
     OpenSettings,
     Choose(menu::Choice),
@@ -92,9 +111,13 @@ pub enum Switch {
     ShowMusic,
     ShowWeather,
     ShowSearch,
-    ShowClipboard,
     TakeKeys,
     Update,
+    WallpaperColors,
+    Previews,
+    OwnIndicator,
+    OwnSwitcher,
+    GameMode,
 }
 
 impl Switch {
@@ -104,9 +127,13 @@ impl Switch {
             Switch::ShowMusic => &mut settings.show_music,
             Switch::ShowWeather => &mut settings.show_weather,
             Switch::ShowSearch => &mut settings.show_search,
-            Switch::ShowClipboard => &mut settings.show_clipboard,
             Switch::TakeKeys => &mut settings.take_keys,
             Switch::Update => &mut settings.update,
+            Switch::WallpaperColors => &mut settings.wallpaper_colors,
+            Switch::Previews => &mut settings.previews,
+            Switch::OwnIndicator => &mut settings.own_indicator,
+            Switch::OwnSwitcher => &mut settings.own_switcher,
+            Switch::GameMode => &mut settings.game_mode,
         }
     }
 }
@@ -117,6 +144,8 @@ pub enum Page {
     Look,
     Bar,
     Desktop,
+    Profiles,
+    System,
     About,
 }
 
@@ -137,6 +166,7 @@ pub enum Filter {
     Files,
 }
 
+#[derive(Clone)]
 pub enum Look {
     /// Background that groups other items.
     Card,
@@ -198,6 +228,8 @@ pub enum Look {
         bmp: Picture,
         whole: bool,
     },
+    /// Live picture of an open window.
+    Window(HWND),
     Swatch(Color),
     Wallpaper(Wallpaper),
     Sky(Sky, bool),
@@ -209,6 +241,7 @@ pub enum Look {
 }
 
 /// Entry of the clipboard known to be a picture.
+#[derive(Clone)]
 pub struct Picture(Arc<Content>);
 
 impl Picture {
@@ -220,6 +253,7 @@ impl Picture {
     }
 }
 
+#[derive(Clone)]
 pub struct Item {
     pub area: Area,
     pub look: Look,
@@ -275,8 +309,9 @@ impl State {
             }
             (Details::Meter(meter), Action::ShowMeter(new)) => *meter = new,
             (Details::Page(page), Action::Page(new)) => *page = new,
+            (Details::Quick { page, .. }, Action::ShowQuick(new)) => *page = new,
+            (Details::Quick { choosing, .. }, Action::ChooseTiles(new)) => *choosing = new,
             (Details::Tray { choosing }, Action::ChooseTray(new)) => *choosing = new,
-            (Details::Start { leaving }, Action::ShowLeaving(new)) => *leaving = new,
             (Details::Clipboard(filter), Action::Show(new)) => {
                 *filter = new;
                 (self.selected, self.scroll) = (0, 0);
@@ -292,10 +327,16 @@ impl State {
 pub enum Details {
     None,
     Sound {
-        device: String,
+        outputs: Vec<Output>,
         apps: Vec<AppVolume>,
     },
-    Network(Networks),
+    Quick {
+        page: quick::Page,
+        /// Clicks choose buttons for the bar.
+        choosing: bool,
+        /// Read only while they are on the screen.
+        networks: Networks,
+    },
     /// Or why they could not be read.
     Battery(Result<battery::Details, String>),
     /// The opened meter of the system panel.
@@ -307,9 +348,6 @@ pub enum Details {
         /// Length of the timer to start.
         minutes: u32,
     },
-    Start {
-        leaving: bool,
-    },
     Clipboard(Filter),
     Page(Page),
     Tray {
@@ -320,6 +358,17 @@ pub enum Details {
     /// Version that can be installed.
     UpdateReady(String),
     Menu(Vec<menu::Row>),
+    /// Volume or brightness from 0 to 1.
+    Level {
+        symbol: &'static str,
+        value: f32,
+    },
+    Preview(Window),
+    Switcher {
+        windows: Vec<Window>,
+        /// Size of the screen.
+        space: (f32, f32),
+    },
 }
 
 impl Details {
@@ -344,7 +393,11 @@ impl Details {
                 Details::Meter(first.copied().unwrap_or(Meter::Processor))
             }
             Widget::Settings => Details::Page(Page::Look),
-            Widget::Start => Details::Start { leaving: false },
+            Widget::Quick => Details::Quick {
+                page: quick::Page::Tiles,
+                choosing: false,
+                networks: Networks::Found(Vec::new()),
+            },
             Widget::Tray => Details::Tray { choosing: false },
             Widget::Clipboard => Details::Clipboard(Filter::All),
             _ => Details::None,
@@ -360,8 +413,10 @@ pub fn build(widget: Widget, model: &Model, state: &State) -> View {
         ..Default::default()
     };
     match (widget, &state.details) {
-        (Widget::Sound, Details::Sound { device, apps }) => sound(&mut view, status, device, apps),
-        (Widget::Network, Details::Network(networks)) => network(&mut view, status, networks),
+        (Widget::Sound, Details::Sound { outputs, apps }) => {
+            sound(&mut view, status, outputs, apps);
+        }
+        (Widget::Quick, Details::Quick { .. }) => quick::quick(&mut view, model, &state.details),
         (Widget::System, Details::Meter(meter)) => system::meters(&mut view, model, *meter),
         (Widget::Battery, Details::Battery(details)) => {
             system::battery(&mut view, status, details);
@@ -374,14 +429,19 @@ pub fn build(widget: Widget, model: &Model, state: &State) -> View {
         (Widget::Tray, Details::Tray { choosing }) => tray_icons(&mut view, model, *choosing),
         (Widget::Notice, Details::Notice(text)) => notice(&mut view, text),
         (Widget::Notice, Details::UpdateReady(version)) => update_ready(&mut view, version),
-        (Widget::Start, Details::Start { leaving }) => return start::start(model, state, *leaving),
+        (Widget::Indicator, Details::Level { symbol, value }) => return level(symbol, *value),
+        (Widget::Preview, Details::Preview(window)) => return windows::preview(window),
+        (Widget::Switcher, Details::Switcher { windows, space }) => {
+            return windows::switcher(windows, state, *space);
+        }
+        (Widget::Start, _) => return start::start(model, state),
         (Widget::Menu, Details::Menu(rows)) => return menu::menu(rows, state),
         (Widget::Search, _) => return start::search_only(model, state),
         (Widget::Clipboard, Details::Clipboard(filter)) => {
             return clipboard::clipboard(model, state, *filter);
         }
         (Widget::Settings, Details::Page(page)) => {
-            return settings::settings(model, *page);
+            return settings::settings(model, *page, &state.input);
         }
         _ => unreachable!("{widget:?} got the details of another panel"),
     }
@@ -489,8 +549,9 @@ impl View {
     }
 }
 
-fn sound(view: &mut View, status: &Status, device: &str, apps: &[AppVolume]) {
-    view.title("Zvuk", device);
+fn sound(view: &mut View, status: &Status, outputs: &[Output], apps: &[AppVolume]) {
+    let used = outputs.iter().find(|output| output.used);
+    view.title("Zvuk", used.map_or("", |output| &output.name));
     match status.volume {
         Some(volume) => {
             let top = view.block(38.0);
@@ -511,6 +572,19 @@ fn sound(view: &mut View, status: &Status, device: &str, apps: &[AppVolume]) {
         }
         None => view.message("Není připojené žádné zvukové zařízení"),
     }
+    if outputs.len() > 1 {
+        for output in outputs.iter().take(6) {
+            let top = view.block(38.0);
+            let look = Look::Row {
+                symbol: "\u{E7F5}",
+                text: output.name.clone(),
+                note: String::new(),
+                selected: output.used,
+            };
+            let action = Action::UseOutput(output.id.clone());
+            view.add(area(EDGE, top, INNER, 38.0), look, Some(action));
+        }
+    }
     for app in apps.iter().take(6) {
         let top = view.card(56.0);
         let place = area(EDGE + 12.0, top + 14.0, 28.0, 28.0);
@@ -528,13 +602,24 @@ fn sound(view: &mut View, status: &Status, device: &str, apps: &[AppVolume]) {
     }
 }
 
-fn network(view: &mut View, status: &Status, networks: &Networks) {
-    let state = match status.connection {
-        Connection::Wifi => "Připojeno přes Wi-Fi",
-        Connection::Cable => "Připojeno kabelem",
-        Connection::Offline => "Odpojeno",
+/// Shown for a moment after a change of volume or brightness.
+fn level(symbol: &'static str, value: f32) -> View {
+    let mut view = View {
+        width: 250.0,
+        height: 52.0,
+        ..Default::default()
     };
-    view.title("Síť", state);
+    let style = (Font::Symbol, Align::Center);
+    view.text(area(10.0, 0.0, 36.0, 52.0), symbol, style, 1.0);
+    let place = area(54.0, 23.0, 140.0, 6.0);
+    view.add(place, Look::Progress(value), None);
+    let text = format!("{} %", (value * 100.0).round());
+    let place = area(196.0, 0.0, 40.0, 52.0);
+    view.text(place, &text, (Font::Strong, Align::Right), 1.0);
+    view
+}
+
+fn networks(view: &mut View, networks: &Networks) {
     match networks {
         Networks::Found(list) if list.is_empty() => view.message("Hledám sítě…"),
         Networks::Found(list) => {
@@ -553,10 +638,6 @@ fn network(view: &mut View, status: &Status, networks: &Networks) {
             )]);
         }
     }
-    view.buttons(&[
-        ("Nastavení sítě", Action::Open("ms-settings:network".into())),
-        ("Bluetooth", Action::Open("ms-settings:bluetooth".into())),
-    ]);
 }
 
 fn network_row(view: &mut View, network: &Network) {

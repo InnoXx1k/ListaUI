@@ -1,16 +1,17 @@
 //! Widgets on the desktop. As soon as a window opens on their screen they
 //! hide, and a hidden widget does no work at all.
 
+use crate::bar::{Animated, STRIP_HEIGHT};
 use crate::canvas::Canvas;
 use crate::graphics::Graphics;
 use crate::model::Model;
 use crate::screens::Screen;
-use crate::settings::{DesktopWidget, Placed};
+use crate::settings::{DesktopWidget, Placed, Side};
 use crate::views::Action;
 use crate::views::desktop::{self, Size, Sizes};
 use crate::{system, window, windows_list};
 use std::rc::Rc;
-use windows::Win32::Foundation::{HWND, POINT};
+use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{PCWSTR, Result};
@@ -19,9 +20,15 @@ pub struct Widget {
     pub hwnd: HWND,
     pub kind: DesktopWidget,
     pub screen: Screen,
+    /// None when the user chose the position by hand.
+    pub side: Option<Side>,
     canvas: Canvas,
     position: POINT,
+    /// Where it was when the user pressed the button of the mouse.
+    start: POINT,
     size: Size,
+    /// Edges on the screen while they move to the new size, in pixels.
+    edges: Option<[Animated; 4]>,
     visible: bool,
     moved: Option<window::Drag>,
     resized: Option<Resize>,
@@ -58,21 +65,31 @@ impl Widget {
         Ok(Some(Self {
             hwnd,
             kind: placed.kind,
+            side: placed.side,
             screen,
             canvas: Canvas::new(graphics, hwnd, screen)?,
             position,
+            start: position,
             size: sizes.limit(placed.size.unwrap_or(sizes.first)),
+            edges: None,
             visible: false,
             moved: None,
             resized: None,
         }))
     }
 
-    /// `windows` are all open windows.
-    pub fn update(&mut self, windows: &[HWND], model: &Model, changed: bool) -> Result<()> {
-        let covered = windows.iter().any(|&window| {
-            windows_list::covers_desktop(window) && self.screen.contains_window(window)
-        });
+    /// `windows` are all open windows. While `paused`, the widget stays hidden.
+    pub fn update(
+        &mut self,
+        windows: &[HWND],
+        model: &Model,
+        changed: bool,
+        paused: bool,
+    ) -> Result<()> {
+        let covered = paused
+            || windows.iter().any(|&window| {
+                windows_list::covers_desktop(window) && self.screen.contains_window(window)
+            });
         let appears = !covered && !self.visible;
         if covered && self.visible {
             let _ = unsafe { ShowWindow(self.hwnd, SW_HIDE) };
@@ -95,10 +112,91 @@ impl Widget {
     }
 
     pub fn animate(&mut self) -> Result<()> {
-        if self.visible && self.canvas.update()? {
-            self.canvas.show(Some(self.position), 1.0)?;
+        if !self.visible {
+            return Ok(());
+        }
+        let mut position = self.position;
+        if let Some(edges) = &mut self.edges {
+            let moves = edges
+                .iter_mut()
+                .fold(false, |moves, edge| edge.step() | moves);
+            let [left, top, right, bottom] = &*edges;
+            position = POINT {
+                x: left.value.round() as i32,
+                y: top.value.round() as i32,
+            };
+            let length =
+                |from: &Animated, to: &Animated| (to.value - from.value) / self.screen.scale;
+            let size = (length(left, right), length(top, bottom));
+            self.canvas.set_size(moves.then_some(size))?;
+            if !moves {
+                self.edges = None;
+            }
+        }
+        self.canvas.step();
+        if self.canvas.update()? {
+            self.canvas.show(Some(position), 1.0)?;
         }
         Ok(())
+    }
+
+    /// Width and height on the screen.
+    pub fn pixels(&self) -> (i32, i32) {
+        let (width, height) = self.size;
+        (self.screen.pixels(width), self.screen.pixels(height))
+    }
+
+    pub fn place(&self) -> Placement {
+        let (width, height) = self.pixels();
+        RECT {
+            left: self.position.x,
+            top: self.position.y,
+            right: self.position.x + width,
+            bottom: self.position.y + height,
+        }
+    }
+
+    /// What to save.
+    pub fn placed(&self) -> Placed {
+        Placed {
+            kind: self.kind,
+            position: Some((self.position.x, self.position.y)),
+            size: Some(self.size),
+            side: self.side,
+        }
+    }
+
+    pub fn move_to(&mut self, position: POINT, model: &Model) -> Result<()> {
+        if position == self.position {
+            return Ok(());
+        }
+        if !self.visible {
+            self.position = position;
+            return Ok(());
+        }
+        self.change(position, self.size, model)
+    }
+
+    /// The window and its content move smoothly to the new size.
+    fn change(&mut self, position: POINT, size: Size, model: &Model) -> Result<()> {
+        let corners = |position: POINT, (width, height): Size| {
+            let (left, top) = (position.x, position.y);
+            let right = left + self.screen.pixels(width);
+            let bottom = top + self.screen.pixels(height);
+            [left, top, right, bottom].map(|edge| edge as f32)
+        };
+        let start = corners(self.position, self.size).map(Animated::new);
+        let edges = self.edges.get_or_insert(start);
+        for (edge, target) in edges.iter_mut().zip(corners(position, size)) {
+            edge.target = target;
+        }
+        (self.position, self.size) = (position, size);
+        let view = desktop::build(self.kind, size, model);
+        self.canvas.change_view(view, model)
+    }
+
+    pub fn use_first_size(&mut self, model: &Model) -> Result<()> {
+        self.change(self.position, Sizes::of(self.kind).first, model)
     }
 
     pub fn refresh(&mut self) {
@@ -108,8 +206,8 @@ impl Widget {
     pub fn mouse_move(&mut self, point: (i32, i32), model: &Model) -> Result<()> {
         if let Some(resized) = &self.resized {
             if let Some(cursor) = system::cursor() {
-                (self.position, self.size) = resized.follow(cursor, self.kind, self.screen);
-                self.rebuild(model)?;
+                let (position, size) = resized.follow(cursor, self.kind, self.screen);
+                self.change(position, size, model)?;
             }
         } else if let Some(moved) = &self.moved {
             if let Some((x, y)) = moved.follow() {
@@ -128,6 +226,7 @@ impl Widget {
     /// The widget can be resized by its edges and moved by any other place
     /// that is not a button.
     pub fn mouse_down(&mut self, point: (i32, i32)) {
+        self.start = self.position;
         let edges = self.edges(point);
         if edges != (0, 0) {
             // Without a pointer there was no click.
@@ -146,14 +245,15 @@ impl Widget {
     }
 
     pub fn mouse_up(&mut self, point: (i32, i32)) -> Click {
-        if self.resized.take().is_some() || self.moved.take().is_some() {
+        let (resized, moved) = (self.resized.take(), self.moved.take());
+        if resized.is_some() || moved.is_some() {
+            // A widget moved by hand no longer holds on to a side.
+            if moved.is_some() && self.position != self.start {
+                self.side = None;
+            }
             // Fails only if Windows has already taken the pointer back.
             let _ = unsafe { ReleaseCapture() };
-            return Click::Placed(Placed {
-                kind: self.kind,
-                position: Some((self.position.x, self.position.y)),
-                size: Some(self.size),
-            });
+            return Click::Placed(self.placed());
         }
         Click::On(self.canvas.action_at(point))
     }
@@ -189,6 +289,47 @@ impl Widget {
             _ => IDC_SIZENESW,
         }
     }
+}
+
+/// Where a widget is on the screen, in pixels.
+pub type Placement = RECT;
+
+/// Corner of a widget of this size that holds on to a side of the screen.
+/// It moves away from the edge until it covers none of the others.
+pub fn aligned(
+    (horizontal, vertical): Side,
+    (width, height): (i32, i32),
+    screen: &Screen,
+    others: &[Placement],
+) -> POINT {
+    const MARGIN: f32 = 24.0;
+    const SPACE: f32 = 12.0;
+    let (margin, space) = (screen.pixels(MARGIN), screen.pixels(SPACE));
+    let rect = screen.rect;
+    let bottom = rect.bottom - screen.pixels(STRIP_HEIGHT);
+    let along = |side: i8, from: i32, to: i32, length: i32| match side {
+        -1 => from + margin,
+        0 => (from + to - length) / 2,
+        _ => to - margin - length,
+    };
+    let mut place = POINT {
+        x: along(horizontal, rect.left, rect.right, width),
+        y: along(vertical, rect.top, bottom, height),
+    };
+    // Each step passes one of the others, so none comes twice.
+    while let Some(other) = others.iter().find(|other| {
+        place.x < other.right + space
+            && place.x + width + space > other.left
+            && place.y < other.bottom + space
+            && place.y + height + space > other.top
+    }) {
+        place.y = if vertical == 1 {
+            other.top - space - height
+        } else {
+            other.bottom + space
+        };
+    }
+    place
 }
 
 /// Resizing in progress, with everything as it was at the start.
@@ -228,5 +369,37 @@ pub enum Click {
 impl Drop for Widget {
     fn drop(&mut self) {
         let _ = unsafe { DestroyWindow(self.hwnd) };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::Win32::Graphics::Gdi::HMONITOR;
+
+    #[test]
+    fn aligned_widgets_do_not_cover_each_other() {
+        let screen = Screen {
+            monitor: HMONITOR::default(),
+            rect: RECT {
+                left: 0,
+                top: 0,
+                right: 1920,
+                bottom: 1080,
+            },
+            scale: 1.0,
+        };
+        let first = aligned((0, -1), (200, 100), &screen, &[]);
+        assert_eq!((first.x, first.y), (860, 24));
+        let other = RECT {
+            left: first.x,
+            top: first.y,
+            right: first.x + 200,
+            bottom: first.y + 100,
+        };
+        let second = aligned((0, -1), (400, 100), &screen, &[other]);
+        assert_eq!((second.x, second.y), (760, 136));
+        let corner = aligned((1, 1), (200, 100), &screen, &[other]);
+        assert_eq!((corner.x, corner.y), (1696, 908));
     }
 }
