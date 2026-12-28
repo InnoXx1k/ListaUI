@@ -1,0 +1,50 @@
+#![windows_subsystem = "windows"]
+
+mod app;
+mod bar;
+mod calendar;
+mod graphics;
+mod media;
+mod network;
+mod panel;
+mod screens;
+mod sound;
+mod stats;
+mod status;
+mod system;
+mod views;
+mod window;
+mod windows_list;
+
+use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
+use windows::Win32::UI::WindowsAndMessaging::*;
+use windows::core::{HSTRING, Result, w};
+
+fn main() {
+    if window::already_running() {
+        return show_error("Lišta už běží.");
+    }
+
+    // The user must never be left without a taskbar, even after a crash.
+    std::panic::set_hook(Box::new(|info| {
+        system::show_taskbars();
+        show_error(&info.to_string());
+    }));
+
+    let result = run();
+    system::show_taskbars();
+    if let Err(error) = result {
+        show_error(&error.to_string());
+        std::process::exit(1);
+    }
+}
+
+fn show_error(text: &str) {
+    unsafe { MessageBoxW(None, &HSTRING::from(text), w!("Lišta"), MB_ICONERROR) };
+}
+
+fn run() -> Result<()> {
+    unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()? };
+    window::register_class()?;
+    app::App::new()?.run()
+}

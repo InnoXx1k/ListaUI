@@ -1,0 +1,172 @@
+//! Talking to the rest of Windows: taskbar, clock, keyboard shortcuts, screen.
+
+use crate::screens::Screen;
+use windows::Win32::Foundation::*;
+use windows::Win32::Globalization::*;
+use windows::Win32::UI::Input::KeyboardAndMouse::*;
+use windows::Win32::UI::Shell::*;
+use windows::Win32::UI::WindowsAndMessaging::*;
+use windows::core::{HSTRING, PCWSTR, w};
+
+fn taskbars() -> Vec<HWND> {
+    let mut found = Vec::new();
+    for class in [w!("Shell_TrayWnd"), w!("Shell_SecondaryTrayWnd")] {
+        let mut previous = None;
+        while let Ok(window) = unsafe { FindWindowExW(None, previous, class, None) } {
+            found.push(window);
+            previous = Some(window);
+        }
+    }
+    found
+}
+
+/// Explorer sometimes brings its taskbars back, so this is called repeatedly.
+pub fn hide_taskbars() {
+    for taskbar in taskbars() {
+        unsafe {
+            if IsWindowVisible(taskbar).as_bool() {
+                let _ = ShowWindow(taskbar, SW_HIDE);
+            }
+        }
+    }
+}
+
+pub fn show_taskbars() {
+    for taskbar in taskbars() {
+        unsafe {
+            let _ = ShowWindow(taskbar, SW_SHOWNA);
+        }
+    }
+}
+
+pub fn has_taskbar(screen: &Screen) -> bool {
+    taskbars()
+        .into_iter()
+        .any(|bar| screen.contains_window(bar))
+}
+
+/// Keeps maximized windows off the bottom of a screen without a Windows taskbar.
+pub fn reserve_space(bar: HWND, screen: &Screen, height: i32) {
+    let mut data = appbar(bar);
+    data.uEdge = ABE_BOTTOM;
+    data.rc = RECT {
+        top: screen.rect.bottom - height,
+        ..screen.rect
+    };
+    unsafe {
+        SHAppBarMessage(ABM_NEW, &mut data);
+        SHAppBarMessage(ABM_QUERYPOS, &mut data);
+        data.rc.top = data.rc.bottom - height;
+        SHAppBarMessage(ABM_SETPOS, &mut data);
+    }
+}
+
+pub fn release_space(bar: HWND) {
+    unsafe { SHAppBarMessage(ABM_REMOVE, &mut appbar(bar)) };
+}
+
+fn appbar(bar: HWND) -> APPBARDATA {
+    APPBARDATA {
+        cbSize: size_of::<APPBARDATA>() as u32,
+        hWnd: bar,
+        uCallbackMessage: WM_APP,
+        ..Default::default()
+    }
+}
+
+/// True when a game, video or similar covers the whole screen.
+pub fn is_covered(screen: &Screen) -> bool {
+    unsafe {
+        let window = GetForegroundWindow();
+        let mut rect = RECT::default();
+        if window.is_invalid() || GetWindowRect(window, &mut rect).is_err() {
+            return false;
+        }
+        rect == screen.rect && !is_desktop(window)
+    }
+}
+
+fn is_desktop(window: HWND) -> bool {
+    let mut buffer = [0u16; 64];
+    let length = unsafe { GetClassNameW(window, &mut buffer) } as usize;
+    let class = String::from_utf16_lossy(&buffer[..length]);
+    class == "Progman" || class == "WorkerW"
+}
+
+pub fn time_text() -> String {
+    format_with(|buffer| unsafe {
+        GetTimeFormatEx(
+            PCWSTR::null(),
+            TIME_NOSECONDS,
+            None,
+            PCWSTR::null(),
+            Some(buffer),
+        )
+    })
+}
+
+pub fn date_text() -> String {
+    format_with(|buffer| unsafe {
+        GetDateFormatEx(
+            PCWSTR::null(),
+            DATE_SHORTDATE,
+            None,
+            PCWSTR::null(),
+            Some(buffer),
+            PCWSTR::null(),
+        )
+    })
+}
+
+/// The Windows functions return the length including the closing zero.
+fn format_with(format: impl Fn(&mut [u16]) -> i32) -> String {
+    let mut buffer = [0u16; 80];
+    let length = format(&mut buffer) as usize;
+    assert!(length > 0, "Windows did not format the date or time");
+    String::from_utf16_lossy(&buffer[..length - 1])
+}
+
+pub fn open_start() {
+    press(&[VK_LWIN]);
+}
+
+/// Opens a settings page (`ms-settings:…`) or a program.
+pub fn open(target: &str) {
+    unsafe {
+        ShellExecuteW(
+            None,
+            w!("open"),
+            &HSTRING::from(target),
+            None,
+            None,
+            SW_SHOWNORMAL,
+        )
+    };
+}
+
+pub fn open_notifications() {
+    press(&[VK_LWIN, VK_N]);
+}
+
+fn press(keys: &[VIRTUAL_KEY]) {
+    let down = keys.iter().map(|&key| key_input(key, KEYBD_EVENT_FLAGS(0)));
+    let up = keys
+        .iter()
+        .rev()
+        .map(|&key| key_input(key, KEYEVENTF_KEYUP));
+    let inputs: Vec<INPUT> = down.chain(up).collect();
+    unsafe { SendInput(&inputs, size_of::<INPUT>() as i32) };
+}
+
+fn key_input(key: VIRTUAL_KEY, flags: KEYBD_EVENT_FLAGS) -> INPUT {
+    INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: key,
+                dwFlags: flags,
+                ..Default::default()
+            },
+        },
+    }
+}

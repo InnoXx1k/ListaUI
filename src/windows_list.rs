@@ -1,0 +1,140 @@
+//! Open application windows: listing, icons, switching.
+
+use windows::Win32::Foundation::*;
+use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
+use windows::Win32::Graphics::Gdi::HBITMAP;
+use windows::Win32::Storage::EnhancedStorage::PKEY_AppUserModel_ID;
+use windows::Win32::System::Com::CoTaskMemFree;
+use windows::Win32::System::Com::StructuredStorage::PropVariantToStringAlloc;
+use windows::Win32::System::Threading::*;
+use windows::Win32::UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow};
+use windows::Win32::UI::Shell::*;
+use windows::Win32::UI::WindowsAndMessaging::*;
+use windows::core::{BOOL, HSTRING, PWSTR, Result};
+
+pub fn open_windows() -> Result<Vec<HWND>> {
+    let mut windows: Vec<HWND> = Vec::new();
+    unsafe { EnumWindows(Some(collect), LPARAM(&raw mut windows as isize))? };
+    Ok(windows)
+}
+
+extern "system" fn collect(window: HWND, list: LPARAM) -> BOOL {
+    if belongs_on_bar(window) {
+        unsafe { (*(list.0 as *mut Vec<HWND>)).push(window) };
+    }
+    true.into()
+}
+
+/// Same rules as the Windows taskbar, plus skipping cloaked windows
+/// (suspended apps and other virtual desktops).
+fn belongs_on_bar(window: HWND) -> bool {
+    unsafe {
+        if !IsWindowVisible(window).as_bool() || is_cloaked(window) {
+            return false;
+        }
+        let style = WINDOW_EX_STYLE(GetWindowLongPtrW(window, GWL_EXSTYLE) as u32);
+        if style.contains(WS_EX_APPWINDOW) {
+            return true;
+        }
+        let has_owner = GetWindow(window, GW_OWNER).is_ok_and(|owner| !owner.is_invalid());
+        !has_owner && !style.contains(WS_EX_TOOLWINDOW) && !style.contains(WS_EX_NOACTIVATE)
+    }
+}
+
+fn is_cloaked(window: HWND) -> bool {
+    let mut cloaked = 0u32;
+    let result = unsafe {
+        DwmGetWindowAttribute(
+            window,
+            DWMWA_CLOAKED,
+            &raw mut cloaked as *mut _,
+            size_of::<u32>() as u32,
+        )
+    };
+    result.is_ok() && cloaked != 0
+}
+
+pub fn title(window: HWND) -> String {
+    let mut buffer = [0u16; 256];
+    let length = unsafe { GetWindowTextW(window, &mut buffer) } as usize;
+    String::from_utf16_lossy(&buffer[..length])
+}
+
+/// A minimized window can stay in the foreground, but it is not active.
+pub fn is_active(window: HWND) -> bool {
+    unsafe { window == GetForegroundWindow() && !IsIconic(window).as_bool() }
+}
+
+/// Clicking the active window minimizes it, any other window comes to front.
+pub fn toggle(window: HWND) {
+    unsafe {
+        if is_active(window) {
+            let _ = ShowWindowAsync(window, SW_MINIMIZE);
+            return;
+        }
+        if IsIconic(window).as_bool() {
+            let _ = ShowWindowAsync(window, SW_RESTORE);
+        }
+        let _ = SetForegroundWindow(window);
+    }
+}
+
+pub fn window_icon(window: HWND, size: i32) -> Result<HBITMAP> {
+    icon(&shell_path(window)?, size)
+}
+
+/// Icon of a program or Store app. The caller owns the returned bitmap.
+pub fn icon(path: &str, size: i32) -> Result<HBITMAP> {
+    unsafe {
+        let factory: IShellItemImageFactory =
+            SHCreateItemFromParsingName(&HSTRING::from(path), None)?;
+        factory.GetImage(SIZE { cx: size, cy: size }, SIIGBF_ICONONLY)
+    }
+}
+
+/// Store apps all share one host process, so they are found by their app id.
+fn shell_path(window: HWND) -> Result<String> {
+    let mut buffer = [0u16; 64];
+    let length = unsafe { GetClassNameW(window, &mut buffer) } as usize;
+    if String::from_utf16_lossy(&buffer[..length]) == "ApplicationFrameWindow" {
+        Ok(format!("shell:AppsFolder\\{}", app_id(window)?))
+    } else {
+        exe_path(window)
+    }
+}
+
+fn app_id(window: HWND) -> Result<String> {
+    unsafe {
+        let store: IPropertyStore = SHGetPropertyStoreForWindow(window)?;
+        let value = store.GetValue(&PKEY_AppUserModel_ID)?;
+        let text = PropVariantToStringAlloc(&value)?;
+        let id = text.to_string();
+        CoTaskMemFree(Some(text.0 as *const _));
+        Ok(id?)
+    }
+}
+
+fn exe_path(window: HWND) -> Result<String> {
+    unsafe {
+        let mut process_id = 0;
+        GetWindowThreadProcessId(window, Some(&mut process_id));
+        process_path(process_id)
+    }
+}
+
+pub fn process_path(process_id: u32) -> Result<String> {
+    unsafe {
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, process_id)?;
+        let mut buffer = [0u16; 1024];
+        let mut length = buffer.len() as u32;
+        let result = QueryFullProcessImageNameW(
+            process,
+            PROCESS_NAME_WIN32,
+            PWSTR(buffer.as_mut_ptr()),
+            &mut length,
+        );
+        CloseHandle(process)?;
+        result?;
+        Ok(String::from_utf16_lossy(&buffer[..length as usize]))
+    }
+}
