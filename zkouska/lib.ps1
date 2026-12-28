@@ -35,8 +35,8 @@ function Shot($name) {
   $g.CopyFromScreen($b.X, $b.Y, 0, 0, $i.Size)
   $i.Save("$PWD/obrazky/$name.png"); $g.Dispose(); $i.Dispose()
 }
-function Move($x, $y) { [U]::SetCursorPos($x - 1, $y) | Out-Null; Start-Sleep -m 60; [U]::SetCursorPos($x, $y) | Out-Null; [U]::mouse_event(1, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -m 700 }
-function Click($x, $y, [switch]$right) { Move $x $y; $d = 2; $u = 4; if ($right) { $d = 8; $u = 16 }; [U]::mouse_event($d, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -m 60; [U]::mouse_event($u, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -m 900 }
+function Point($x, $y) { [U]::SetCursorPos($x - 1, $y) | Out-Null; Start-Sleep -m 60; [U]::SetCursorPos($x, $y) | Out-Null; [U]::mouse_event(1, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -m 700 }
+function Click($x, $y, [switch]$right) { Point $x $y; $d = 2; $u = 4; if ($right) { $d = 8; $u = 16 }; [U]::mouse_event($d, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -m 60; [U]::mouse_event($u, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -m 900 }
 function Down($k) { [U]::keybd_event($k, 0, 0, [UIntPtr]::Zero); Start-Sleep -m 80 }
 function Up($k) { [U]::keybd_event($k, 0, 2, [UIntPtr]::Zero); Start-Sleep -m 80 }
 $w = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds.Width

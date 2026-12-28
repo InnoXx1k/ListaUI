@@ -4,7 +4,7 @@ on:
   push:
     branches: [zkouska]
 permissions:
-  contents: read
+  contents: write
 jobs:
   zkouska:
     runs-on: windows-latest
@@ -14,8 +14,12 @@ jobs:
       - run: ./zkouska/zkouska.ps1
         shell: pwsh
         timeout-minutes: 5
-      - uses: actions/upload-artifact@v7
+      - name: Keep pictures in their own branch
         if: always()
-        with:
-          name: obrazky
-          path: obrazky
+        shell: bash
+        run: |
+          cd obrazky
+          git init -q
+          git add .
+          git -c user.name=zkouska -c user.email=zkouska@localhost commit -qm "$GITHUB_SHA"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY" HEAD:zkouska-obrazky
