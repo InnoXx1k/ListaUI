@@ -20,6 +20,20 @@ pub struct Battery {
     pub minutes_left: Option<u32>,
 }
 
+/// Bytes received and sent, per second or in total.
+#[derive(Clone, Copy, PartialEq, Default)]
+pub struct Traffic {
+    pub down: u64,
+    pub up: u64,
+}
+
+impl Traffic {
+    pub fn texts(&self) -> [String; 2] {
+        [("↓", self.down), ("↑", self.up)]
+            .map(|(arrow, value)| format!("{arrow} {}/s", bytes(value as f32)))
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Default)]
 pub struct Load {
     pub processor: u8,
@@ -28,25 +42,24 @@ pub struct Load {
     pub graphics: Option<u8>,
     /// How full the system disk is.
     pub disk: u8,
-    /// Bytes per second.
-    pub download: u64,
+    pub traffic: Traffic,
 }
 
 impl Load {
-    /// Percent; downloading has none.
+    /// Percent; the network has none.
     pub fn percent(&self, meter: Meter) -> Option<u8> {
         match meter {
             Meter::Processor => Some(self.processor),
             Meter::Memory => Some(self.memory),
             Meter::Graphics => self.graphics,
             Meter::Disk => Some(self.disk),
-            Meter::Download => None,
+            Meter::Network => None,
         }
     }
 
     pub fn text(&self, meter: Meter) -> String {
         match (meter, self.percent(meter)) {
-            (Meter::Download, _) => format!("{}/s", bytes(self.download as f32)),
+            (Meter::Network, _) => self.traffic.texts().join("\n"),
             (_, Some(percent)) => format!("{percent} %"),
             (_, None) => "–".into(),
         }
@@ -68,8 +81,8 @@ pub fn bytes(value: f32) -> String {
 pub struct Loads {
     processor: Processor,
     gpu: Option<Gpu>,
-    /// Bytes received so far, None before the first reading.
-    received: Option<(u64, Instant)>,
+    /// Bytes so far, None before the first reading.
+    traffic: Option<(Traffic, Instant)>,
     /// Which programs use the graphics card.
     pub graphics_shares: Shares,
 }
@@ -79,7 +92,7 @@ impl Loads {
         Self {
             processor: Processor::default(),
             gpu: Gpu::open(),
-            received: None,
+            traffic: None,
             graphics_shares: Shares::default(),
         }
     }
@@ -93,23 +106,28 @@ impl Loads {
             memory: memory_percent()?,
             graphics,
             disk: disk_percent()?,
-            download: self.download()?,
+            traffic: self.traffic()?,
         })
     }
 
-    fn download(&mut self) -> Result<u64> {
-        let (received, now) = (received_bytes()?, Instant::now());
-        let before = self.received.replace((received, now));
-        Ok(before.map_or(0, |(bytes, time)| {
+    fn traffic(&mut self) -> Result<Traffic> {
+        let (total, now) = (total_traffic()?, Instant::now());
+        let before = self.traffic.replace((total, now));
+        Ok(before.map_or(Traffic::default(), |(old, time)| {
             // An unplugged adapter takes its bytes away.
-            let bytes = received.saturating_sub(bytes) as f32;
-            (bytes / (now - time).as_secs_f32()) as u64
+            let speed = |new: u64, old: u64| {
+                (new.saturating_sub(old) as f32 / (now - time).as_secs_f32()) as u64
+            };
+            Traffic {
+                down: speed(total.down, old.down),
+                up: speed(total.up, old.up),
+            }
         }))
     }
 }
 
-/// Received by all network cards since they were connected.
-fn received_bytes() -> Result<u64> {
+/// Of all network cards since they were connected.
+fn total_traffic() -> Result<Traffic> {
     const HARDWARE: u8 = 1;
     unsafe {
         let mut table = std::ptr::null_mut();
@@ -118,9 +136,13 @@ fn received_bytes() -> Result<u64> {
         let rows = std::slice::from_raw_parts((*table).Table.as_ptr(), count);
         let hardware =
             |row: &&MIB_IF_ROW2| row.InterfaceAndOperStatusFlags._bitfield & HARDWARE != 0;
-        let bytes = rows.iter().filter(hardware).map(|row| row.InOctets).sum();
+        let mut total = Traffic::default();
+        for row in rows.iter().filter(hardware) {
+            total.down += row.InOctets;
+            total.up += row.OutOctets;
+        }
         FreeMibTable(table as *const _);
-        Ok(bytes)
+        Ok(total)
     }
 }
 

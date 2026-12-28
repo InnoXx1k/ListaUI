@@ -9,7 +9,7 @@ use crate::{tray, windows_list};
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
-use windows::Win32::Foundation::{HWND, POINT, SIZE};
+use windows::Win32::Foundation::{HWND, POINT, RECT, SIZE};
 use windows::core::Result;
 
 const RADIUS: f32 = 20.0;
@@ -159,6 +159,20 @@ impl Canvas {
             .rev()
             .filter(|item| inside(&item.area))
             .find_map(|item| item.action.clone())
+    }
+
+    /// Pixels inside the window where the action is.
+    pub fn place_of(&self, action: &Action) -> Option<RECT> {
+        let mut items = self.view.items.iter();
+        let place = items
+            .find(|item| item.action.as_ref() == Some(action))?
+            .area;
+        Some(RECT {
+            left: self.screen.pixels(place.left),
+            top: self.screen.pixels(place.top),
+            right: self.screen.pixels(place.right),
+            bottom: self.screen.pixels(place.bottom),
+        })
     }
 
     fn draw(&self) -> Result<()> {

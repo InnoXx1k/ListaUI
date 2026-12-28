@@ -6,7 +6,8 @@ Plovoucí lišta pro Windows 11 v Rustu, která nahrazuje hlavní panel.
 - Start a hledání aplikací, souborů a webu, připínání aplikací na lištu;
   při prvním spuštění převezme aplikace připnuté na panelu Windows
 - pravý klik na aplikaci nabídne její vlastní položky (nové okno, nedávné soubory)
-- hudba, zvuk i po aplikacích, Wi-Fi, baterie, programy běžící na pozadí
+- hudba, zvuk i po aplikacích, Wi-Fi, baterie
+- programy běžící na pozadí pod šipkou; jejich živé ikony jdou připnout na lištu
 - baterie: výdrž, rychlost nabíjení, zdraví a počet nabití
 - vytížení počítače: co ukazuje, si vybereš, po kliknutí uvidíš, co bere nejvíc
 - historie schránky s hledáním a náhledem (Windows+V)

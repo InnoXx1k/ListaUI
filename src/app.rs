@@ -57,6 +57,8 @@ pub struct App {
     tray: Tray,
     /// The installer is running and will close the bar.
     update_offered: bool,
+    /// The button of the mouse is still down after a double click on an icon.
+    double_click: bool,
     polls: u32,
     screens: Vec<Screen>,
     bars: Vec<Bar>,
@@ -107,6 +109,7 @@ impl App {
             media,
             loads,
             update_offered: false,
+            double_click: false,
             polls: 0,
             screens: Vec::new(),
             bars: Vec::new(),
@@ -229,7 +232,7 @@ impl App {
     fn read_usage(&mut self) -> Result<()> {
         let state = self.panel.as_ref().map(|panel| &panel.state.details);
         if let Some(Details::Meter(meter)) = state
-            && *meter != Meter::Download
+            && *meter != Meter::Network
         {
             let shares = &self.loads.graphics_shares;
             self.model.usage = self.processes.top(*meter, shares)?;
@@ -325,11 +328,11 @@ impl App {
             let in_use = opened.any(|panel| panel.keeps_bar(&bar.screen));
             bar.animate(&self.model, in_use)?;
         }
-        if self.menu.as_ref().is_some_and(Panel::is_abandoned) {
+        if self.menu.as_mut().is_some_and(Panel::is_abandoned) {
             self.menu = None;
         }
         // Start stays open under its menu.
-        if self.menu.is_none() && self.panel.as_ref().is_some_and(Panel::is_abandoned) {
+        if self.menu.is_none() && self.panel.as_mut().is_some_and(Panel::is_abandoned) {
             self.panel = None;
         }
         for widget in &mut self.widgets {
@@ -396,6 +399,7 @@ impl App {
             return self.handle_menu(msg);
         }
         if msg.message == WM_LBUTTONDOWN {
+            self.double_click = false;
             self.menu = None;
         }
         if let Some(index) = self.bars.iter().position(|bar| bar.hwnd == msg.hwnd) {
@@ -412,6 +416,19 @@ impl App {
     fn handle_bar(&mut self, index: usize, msg: &MSG) -> Result<()> {
         let bar = &mut self.bars[index];
         let (x, _) = point(msg.lParam);
+        if let Some(kind @ Kind::Tray(key)) = bar.kind_at(x) {
+            let click = match msg.message {
+                WM_LBUTTONUP if std::mem::take(&mut self.double_click) => return Ok(()),
+                WM_LBUTTONUP => Some(Click::Left),
+                WM_LBUTTONDBLCLK => Some(Click::Double),
+                WM_RBUTTONUP => Some(Click::Right),
+                _ => None,
+            };
+            if let Some(click) = click {
+                self.double_click = click == Click::Double;
+                return tray::click(key, click, bar.place_of(kind));
+            }
+        }
         match msg.message {
             WM_MOUSEMOVE => bar.hover(Some(x)),
             WM_MOUSELEAVE => bar.hover(None),
@@ -422,6 +439,8 @@ impl App {
                         system::open(&app.path);
                     }
                 }
+                // Handled above.
+                Some(Kind::Tray(_)) => {}
                 Some(Kind::Widget(widget)) => {
                     let middle = bar.middle_of(Kind::Widget(widget));
                     self.toggle_panel(index, widget, middle)?;
@@ -523,9 +542,13 @@ impl App {
             WM_MOUSELEAVE => panel.mouse_leave(),
             WM_LBUTTONDOWN => panel.mouse_down(point(msg.lParam)),
             WM_LBUTTONDBLCLK => match panel.action_at(point(msg.lParam)) {
-                Some(Action::Tray(key)) => tray::click(key, Click::Double)?,
+                Some(Action::Tray(key)) => {
+                    self.double_click = true;
+                    self.click_in_panel(key, Click::Double)?;
+                }
                 _ => panel.mouse_down(point(msg.lParam)),
             },
+            WM_LBUTTONUP if std::mem::take(&mut self.double_click) => {}
             WM_LBUTTONUP => {
                 if let Some(action) = panel.mouse_up(point(msg.lParam)) {
                     self.perform(action)?;
@@ -536,7 +559,7 @@ impl App {
                 }
             }
             WM_RBUTTONUP => match panel.action_at(point(msg.lParam)) {
-                Some(Action::Tray(key)) => tray::click(key, Click::Right)?,
+                Some(Action::Tray(key)) => self.click_in_panel(key, Click::Right)?,
                 Some(Action::Launch(path)) => self.show_program_menu(&path)?,
                 _ => {}
             },
@@ -581,7 +604,16 @@ impl App {
             Action::Connect(profile) => network::connect(&profile),
             Action::Open(target) => system::open(&target),
             Action::Media(command) => self.media.send(command),
-            Action::Tray(key) => tray::click(key, Click::Left)?,
+            Action::Tray(key) => self.click_in_panel(key, Click::Left)?,
+            Action::PinTray(program) => {
+                let pins = &mut self.model.settings.tray_pins;
+                if pins.contains(&program) {
+                    pins.retain(|pinned| *pinned != program);
+                } else {
+                    pins.push(program);
+                }
+                self.model.settings.save()?;
+            }
             Action::Close => self.panel = None,
             Action::SetTheme(theme) => {
                 self.model.settings.theme = theme;
@@ -864,6 +896,14 @@ impl App {
     fn pinned(&self, number: u64) -> Option<&Program> {
         let mut pins = self.model.settings.bar_pins.iter();
         pins.find(|app| bar::pin_number(app) == number)
+    }
+
+    fn click_in_panel(&mut self, key: tray::Key, click: Click) -> Result<()> {
+        let Some(panel) = &mut self.panel else {
+            return Ok(());
+        };
+        panel.wait_for_program();
+        tray::click(key, click, panel.place_of(&Action::Tray(key)))
     }
 
     /// The menu of the bar or of a program on it.

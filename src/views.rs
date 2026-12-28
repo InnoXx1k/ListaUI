@@ -43,6 +43,9 @@ pub enum Action {
     Media(Command),
     ChangeMonth(i32),
     Tray(tray::Key),
+    /// Puts icons of the program on the bar or takes them away.
+    PinTray(String),
+    ChooseTray(bool),
     Close,
     Page(Page),
     SetTheme(Theme),
@@ -272,6 +275,7 @@ impl State {
             }
             (Details::Meter(meter), Action::ShowMeter(new)) => *meter = new,
             (Details::Page(page), Action::Page(new)) => *page = new,
+            (Details::Tray { choosing }, Action::ChooseTray(new)) => *choosing = new,
             (Details::Start { leaving }, Action::ShowLeaving(new)) => *leaving = new,
             (Details::Clipboard(filter), Action::Show(new)) => {
                 *filter = new;
@@ -308,6 +312,10 @@ pub enum Details {
     },
     Clipboard(Filter),
     Page(Page),
+    Tray {
+        /// Clicks choose icons for the bar.
+        choosing: bool,
+    },
     Notice(String),
     /// Version that can be installed.
     UpdateReady(String),
@@ -337,6 +345,7 @@ impl Details {
             }
             Widget::Settings => Details::Page(Page::Look),
             Widget::Start => Details::Start { leaving: false },
+            Widget::Tray => Details::Tray { choosing: false },
             Widget::Clipboard => Details::Clipboard(Filter::All),
             _ => Details::None,
         }
@@ -362,7 +371,7 @@ pub fn build(widget: Widget, model: &Model, state: &State) -> View {
         }
         (Widget::Weather, _) => weather::weather(&mut view, model, &state.input),
         (Widget::Music, _) => music(&mut view, status),
-        (Widget::Tray, _) => tray_icons(&mut view, &model.tray),
+        (Widget::Tray, Details::Tray { choosing }) => tray_icons(&mut view, model, *choosing),
         (Widget::Notice, Details::Notice(text)) => notice(&mut view, text),
         (Widget::Notice, Details::UpdateReady(version)) => update_ready(&mut view, version),
         (Widget::Start, Details::Start { leaving }) => return start::start(model, state, *leaving),
@@ -646,24 +655,38 @@ pub fn minutes(seconds: u32) -> String {
     format!("{}:{:02}", seconds / 60, seconds % 60)
 }
 
-fn tray_icons(view: &mut View, icons: &[tray::Icon]) {
+fn tray_icons(view: &mut View, model: &Model, choosing: bool) {
     const COLUMNS: usize = 6;
     const CELL: f32 = INNER / COLUMNS as f32;
+    let icons = &model.tray;
     view.title("Na pozadí", "");
     let rows = icons.len().div_ceil(COLUMNS);
     let top = view.card(rows as f32 * CELL);
     for (index, icon) in icons.iter().enumerate() {
         let left = EDGE + (index % COLUMNS) as f32 * CELL;
         let row = top + (index / COLUMNS) as f32 * CELL;
-        view.add(
-            area(left + 4.0, row + 4.0, CELL - 8.0, CELL - 8.0),
-            Look::TrayIcon(icon.key),
-            Some(Action::Tray(icon.key)),
-        );
+        let place = area(left + 4.0, row + 4.0, CELL - 8.0, CELL - 8.0);
+        let action = if choosing {
+            Action::PinTray(icon.program.clone())
+        } else {
+            Action::Tray(icon.key)
+        };
+        view.add(place, Look::TrayIcon(icon.key), Some(action));
+        if choosing && model.settings.tray_pins.contains(&icon.program) {
+            view.add(place, Look::Outline, None);
+        }
     }
-    let top = view.block(18.0);
-    let place = area(EDGE + 4.0, top, INNER - 8.0, 18.0);
-    view.add(place, Look::TrayHint, None);
+    let top = view.block(34.0);
+    let place = area(EDGE + 4.0, top, INNER - 48.0, 34.0);
+    if choosing {
+        let text = "Klikni, co má být na liště";
+        view.text(place, text, (Font::Small, Align::Left), 0.8);
+    } else {
+        view.add(place, Look::TrayHint, None);
+    }
+    let place = area(EDGE + INNER - 34.0, top, 34.0, 34.0);
+    let action = Action::ChooseTray(!choosing);
+    view.button(place, "\u{E718}", Font::Symbol, choosing, action);
 }
 
 fn update_ready(view: &mut View, version: &str) {

@@ -27,7 +27,7 @@ extern "system" fn collect(window: HWND, list: LPARAM) -> BOOL {
 
 /// Same rules as the Windows taskbar, plus skipping cloaked windows
 /// (suspended apps and other virtual desktops).
-fn belongs_on_bar(window: HWND) -> bool {
+pub fn belongs_on_bar(window: HWND) -> bool {
     unsafe {
         if !IsWindowVisible(window).as_bool() || is_cloaked(window) {
             return false;
@@ -81,11 +81,14 @@ pub fn toggle(window: HWND) {
 
 /// Our own windows, such as the settings, leave the desktop widgets in place.
 pub fn covers_desktop(window: HWND) -> bool {
+    process(window) != std::process::id() && !unsafe { IsIconic(window) }.as_bool()
+}
+
+/// Number of the process that the window belongs to.
+pub fn process(window: HWND) -> u32 {
     let mut process = 0;
-    unsafe {
-        GetWindowThreadProcessId(window, Some(&mut process));
-        process != std::process::id() && !IsIconic(window).as_bool()
-    }
+    unsafe { GetWindowThreadProcessId(window, Some(&mut process)) };
+    process
 }
 
 pub fn close(window: HWND) {
@@ -162,7 +165,7 @@ fn app_id(window: HWND) -> Result<String> {
     }
 }
 
-fn exe_path(window: HWND) -> Result<String> {
+pub fn exe_path(window: HWND) -> Result<String> {
     unsafe {
         let mut process_id = 0;
         GetWindowThreadProcessId(window, Some(&mut process_id));

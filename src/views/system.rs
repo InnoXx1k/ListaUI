@@ -44,11 +44,11 @@ pub fn meters(view: &mut View, model: &Model, opened: Meter) {
         Meter::Graphics => view.title("Co bere grafiku", "podíl z celku"),
         Meter::Disk => view.title("Co pracuje s diskem", "čtení a zápis"),
         // Windows tells the traffic of a program only to administrators.
-        Meter::Download => {
-            view.message("Stahování po programech ukáže Správce úloh");
+        Meter::Network => {
+            view.message("Provoz po programech ukáže Správce úloh");
         }
     }
-    if opened != Meter::Download {
+    if opened != Meter::Network {
         if model.usage.is_empty() {
             view.message("Teď nic");
         }

@@ -8,11 +8,11 @@ use crate::network::Connection;
 use crate::screens::Screen;
 use crate::settings::Meter;
 use crate::status::Status;
-use crate::{system, views, window, windows_list};
+use crate::{system, tray, views, window, windows_list};
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
-use windows::Win32::Foundation::{HWND, POINT, SIZE};
+use windows::Win32::Foundation::{HWND, POINT, RECT, SIZE};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::Result;
 
@@ -58,6 +58,8 @@ pub enum Kind {
     App(HWND),
     /// A pinned program that is not running; the number stands for its path.
     Pinned(u64),
+    /// Icon of a program running in the background.
+    Tray(tray::Key),
     Widget(Widget),
 }
 
@@ -69,6 +71,7 @@ impl Kind {
     fn width(self, meters: usize) -> f32 {
         match self {
             Kind::Widget(Widget::Start | Widget::Search) | Kind::App(_) | Kind::Pinned(_) => 40.0,
+            Kind::Tray(_) => 32.0,
             Kind::Widget(Widget::System) => meters as f32 * METER,
             Kind::Widget(Widget::Weather) => 62.0,
             Kind::Widget(Widget::Timer) => 58.0,
@@ -86,7 +89,7 @@ impl Kind {
             Kind::Widget(Widget::System) => 0,
             Kind::Widget(Widget::Music) => 1,
             Kind::Widget(Widget::Start | Widget::Search) | Kind::App(_) | Kind::Pinned(_) => 2,
-            Kind::Widget(_) => 3,
+            Kind::Widget(_) | Kind::Tray(_) => 3,
         }
     }
 }
@@ -172,6 +175,8 @@ struct Button {
     width: f32,
     icon: Option<Bitmap>,
     letter: String,
+    /// What the background program shows now; it can change any time.
+    picture: Option<Rc<tray::Picture>>,
     x: Animated,
     opacity: Animated,
     hover: Animated,
@@ -185,6 +190,7 @@ impl Button {
             width: 0.0,
             icon: None,
             letter: String::new(),
+            picture: None,
             x: Animated::new(0.0),
             opacity: Animated::new(0.0),
             hover: Animated::new(0.0),
@@ -329,6 +335,19 @@ impl Bar {
         Some(self.screen.rect.left + self.screen.pixels(x))
     }
 
+    /// Screen pixels of a button.
+    pub fn place_of(&self, kind: Kind) -> Option<RECT> {
+        let button = self.buttons.iter().find(|button| button.kind == kind)?;
+        let rect = self.screen.rect;
+        let left = rect.left + self.screen.pixels(self.center() + button.x.target);
+        Some(RECT {
+            left,
+            top: rect.bottom - self.screen.pixels(STRIP_HEIGHT),
+            right: left + self.screen.pixels(button.width),
+            bottom: rect.bottom,
+        })
+    }
+
     /// Whole-pixel middle keeps icons and text sharp.
     fn center(&self) -> f32 {
         let width = self.screen.rect.right - self.screen.rect.left;
@@ -368,6 +387,17 @@ impl Bar {
                 matches!(button.kind, Kind::App(window) if windows_list::is_active(window));
             button.active.target = if active { 1.0 } else { 0.0 };
             button.width = button.kind.width(model.settings.meters.len());
+            if let Kind::Tray(key) = button.kind {
+                let picture = model.tray.iter().find(|icon| icon.key == key);
+                let picture = picture.and_then(|icon| icon.picture.clone());
+                if button.picture.as_ref().map(Rc::as_ptr) != picture.as_ref().map(Rc::as_ptr) {
+                    // An icon that cannot be read is left out.
+                    button.icon = picture
+                        .as_ref()
+                        .and_then(|picture| self.surface.load_handle(picture.0).ok());
+                    button.picture = picture;
+                }
+            }
         }
         Ok(())
     }
@@ -437,6 +467,12 @@ impl Bar {
         if !model.tray.is_empty() {
             wanted.push(Kind::Widget(Widget::Tray));
         }
+        let pins = &settings.tray_pins;
+        let pinned = model
+            .tray
+            .iter()
+            .filter(|icon| pins.contains(&icon.program));
+        wanted.extend(pinned.map(|icon| Kind::Tray(icon.key)));
         if settings.show_clipboard {
             wanted.push(Kind::Widget(Widget::Clipboard));
         }
@@ -459,7 +495,7 @@ impl Bar {
                 let app = app.expect("only pinned programs have such a button");
                 (app.path.clone(), app.name.clone())
             }
-            Kind::Widget(_) => return Ok(button),
+            Kind::Widget(_) | Kind::Tray(_) => return Ok(button),
         };
         // Some programs have no readable icon; those show their first letter.
         match windows_list::icon(&path, self.screen.pixels(ICON)) {
@@ -545,6 +581,12 @@ impl Bar {
         match button.kind {
             Kind::Widget(Widget::Start) => self.draw_start(x + width / 2.0, opacity),
             Kind::App(_) | Kind::Pinned(_) => self.draw_app(button, x)?,
+            Kind::Tray(_) => {
+                if let Some(icon) = &button.icon {
+                    let place = area(x + width / 2.0 - 8.0, MIDDLE - 8.0, 16.0, 16.0);
+                    self.surface.picture(icon, place, opacity);
+                }
+            }
             Kind::Widget(Widget::System) => {
                 for (index, &meter) in model.settings.meters.iter().enumerate() {
                     self.draw_meter(meter, status, x + index as f32 * METER, opacity)?;
@@ -644,15 +686,20 @@ impl Bar {
     }
 
     fn draw_meter(&self, meter: Meter, status: &Status, x: f32, opacity: f32) -> Result<()> {
-        // Downloading has no maximum, so it has a symbol instead of a ring.
-        let text_left = match status.load.percent(meter) {
-            Some(percent) => {
-                let share = percent as f32 / 100.0;
-                self.surface.ring((x + 17.0, MIDDLE), 9.0, share, opacity)?;
-                32.0
+        if meter == Meter::Network {
+            for (text, top) in status.load.traffic.texts().iter().zip([8.0, 23.0]) {
+                let place = area(x + 6.0, top, METER - 6.0, 16.0);
+                self.text(text, (Font::Small, Align::Left), place, opacity)?;
             }
-            None => 8.0,
-        };
+            return Ok(());
+        }
+        let mut text_left = 8.0;
+        // A computer without a graphics driver has nothing to show in the ring.
+        if let Some(percent) = status.load.percent(meter) {
+            let share = percent as f32 / 100.0;
+            self.surface.ring((x + 17.0, MIDDLE), 9.0, share, opacity)?;
+            text_left = 32.0;
+        }
         let place = |top, height| area(x + text_left, top, METER - text_left, height);
         let style = (Font::Small, Align::Left);
         self.text(&status.load.text(meter), style, place(9.0, 16.0), opacity)?;

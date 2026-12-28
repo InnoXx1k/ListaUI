@@ -25,7 +25,9 @@ pub enum Meter {
     Memory,
     Graphics,
     Disk,
-    Download,
+    /// Called Download before version 0.0.5.
+    #[serde(alias = "Download")]
+    Network,
 }
 
 impl Meter {
@@ -34,7 +36,7 @@ impl Meter {
         Meter::Memory,
         Meter::Graphics,
         Meter::Disk,
-        Meter::Download,
+        Meter::Network,
     ];
 
     pub fn name(self) -> &'static str {
@@ -43,7 +45,7 @@ impl Meter {
             Meter::Memory => "Paměť",
             Meter::Graphics => "Grafika",
             Meter::Disk => "Disk",
-            Meter::Download => "Stahování",
+            Meter::Network => "Síť",
         }
     }
 
@@ -54,7 +56,7 @@ impl Meter {
             Meter::Memory => "RAM",
             Meter::Graphics => "GPU",
             Meter::Disk => "Disk",
-            Meter::Download => "Síť",
+            Meter::Network => "Síť",
         }
     }
 }
@@ -100,6 +102,8 @@ pub struct Settings {
     /// New versions install themselves.
     pub update: bool,
     pub desktop: Vec<Placed>,
+    /// Programs whose background icons are on the bar.
+    pub tray_pins: Vec<String>,
     /// Our wallpaper that is in use.
     pub motif: Option<Motif>,
     /// Random number that the wallpapers are made from.
@@ -127,6 +131,7 @@ impl Default for Settings {
             took_pins: false,
             update: true,
             desktop: Vec::new(),
+            tray_pins: Vec::new(),
             motif: None,
             variant: 1_888_712,
             original_wallpaper: None,
@@ -172,6 +177,12 @@ pub fn file(name: &str) -> Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn old_name_of_a_meter_still_works() {
+        let settings: Settings = serde_json::from_str(r#"{"meters":["Download"]}"#).unwrap();
+        assert_eq!(settings.meters, [Meter::Network]);
+    }
 
     #[test]
     fn missing_values_use_defaults() {

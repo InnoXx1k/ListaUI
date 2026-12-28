@@ -64,7 +64,7 @@ impl Processes {
                 }
                 Meter::Memory => process.memory as f32,
                 Meter::Graphics => graphics.get(&process.id).copied().unwrap_or(0.0),
-                Meter::Disk | Meter::Download => {
+                Meter::Disk | Meter::Network => {
                     (process.transferred - transferred).max(0) as f32 / seconds
                 }
             };

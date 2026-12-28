@@ -1,7 +1,4 @@
-- Pravý klik má nabídky v našem vzhledu a u aplikací i jejich vlastní položky, třeba nové okno.
-- Připnutá aplikace a její otevřené okno jsou jedna ikona.
-- Widgety na ploše mají nabídku a jdou zvětšit nebo zmenšit, obsah se přizpůsobí.
-- Čtyři nové tapety, které jdou náhodně zamíchat.
-- Vypnutí skrývání panelu ve Windows udělá z lišty stálý pás.
-- Aktualizace se nainstalují až po potvrzení.
-- Ikony aplikací jsou hladké.
+- Živé ikony programů na pozadí jdou připnout na lištu: šipka, špendlík a klik na ikonu.
+- Okno programu pod šipkou se otevře u jeho ikony.
+- Okno pod šipkou zůstane otevřené, dokud neklikneš jinam.
+- První ostrůvek umí rychlost stahování i odesílání.

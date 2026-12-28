@@ -7,9 +7,10 @@ use crate::graphics::Graphics;
 use crate::model::Model;
 use crate::screens::Screen;
 use crate::views::{self, Action, Details, Look, State};
-use crate::{clipboard, network, sound, system, window};
+use crate::{clipboard, network, sound, system, window, windows_list};
 use std::rc::Rc;
-use windows::Win32::Foundation::{HWND, POINT};
+use std::time::{Duration, Instant};
+use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::Result;
@@ -32,6 +33,13 @@ pub struct Panel {
     dragged: Option<Action>,
     moved: Option<window::Drag>,
     opening: Animated,
+    clicked: Option<Clicked>,
+}
+
+/// A program whose icon the user clicked. The panel waits for its window.
+struct Clicked {
+    at: Instant,
+    process: u32,
 }
 
 impl Panel {
@@ -68,6 +76,7 @@ impl Panel {
             dragged: None,
             moved: None,
             opening,
+            clicked: None,
         };
         if widget == Widget::Network {
             network::scan();
@@ -100,8 +109,36 @@ impl Panel {
     }
 
     /// The user went on to work elsewhere.
-    pub fn is_abandoned(&self) -> bool {
-        !self.is_window() && unsafe { GetForegroundWindow() != self.hwnd }
+    pub fn is_abandoned(&mut self) -> bool {
+        let active = unsafe { GetForegroundWindow() };
+        if self.is_window() || active == self.hwnd {
+            return false;
+        }
+        match &mut self.clicked {
+            Some(clicked) => clicked.is_over(active),
+            None => true,
+        }
+    }
+
+    /// Stays open as long as the user works with a window of the clicked program.
+    pub fn wait_for_program(&mut self) {
+        self.clicked = Some(Clicked {
+            at: Instant::now(),
+            process: 0,
+        });
+    }
+
+    /// Screen pixels where the action is.
+    pub fn place_of(&self, action: &Action) -> Option<RECT> {
+        let place = self.canvas.place_of(action)?;
+        let mut window = RECT::default();
+        unsafe { GetWindowRect(self.hwnd, &mut window) }.ok()?;
+        Some(RECT {
+            left: window.left + place.left,
+            top: window.top + place.top,
+            right: window.left + place.right,
+            bottom: window.top + place.bottom,
+        })
     }
 
     /// Reads the details again and rebuilds the content.
@@ -313,6 +350,24 @@ impl Panel {
                 self.canvas.dirty = true;
             }
         }
+    }
+}
+
+impl Clicked {
+    fn is_over(&mut self, active: HWND) -> bool {
+        const TIME_TO_OPEN: Duration = Duration::from_secs(2);
+        // No window is active for a moment while they change.
+        if active.is_invalid() {
+            return false;
+        }
+        let process = windows_list::process(active);
+        let pressed = unsafe { GetAsyncKeyState(VK_LBUTTON.0 as i32) } < 0;
+        if !pressed && self.at.elapsed() < TIME_TO_OPEN {
+            self.process = process;
+            return false;
+        }
+        // A click into the main window of the program means that the user went on.
+        process != self.process || pressed && windows_list::belongs_on_bar(active)
     }
 }
 

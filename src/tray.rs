@@ -4,7 +4,7 @@
 //! window of that class in front of the one from Explorer receives them first
 //! and passes them on, so Explorer has everything when the bar quits.
 
-use crate::system;
+use crate::{system, windows_list};
 use std::cell::RefCell;
 use std::rc::Rc;
 use windows::Win32::Foundation::*;
@@ -45,6 +45,10 @@ pub struct Icon {
     pub key: Key,
     pub tip: String,
     pub picture: Option<Rc<Picture>>,
+    /// Path of the program.
+    pub program: String,
+    /// Screen pixels where the user clicked on it last.
+    place: Option<RECT>,
     callback: u32,
     version: u32,
     hidden: bool,
@@ -85,6 +89,20 @@ struct Message {
     info_flags: u32,
     guid: GUID,
     balloon_icon: u32,
+}
+
+/// What `Shell_NotifyIconGetRect` sends.
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Question {
+    signature: u32,
+    /// 1 asks for the left upper corner, 2 for the right lower one.
+    corner: u32,
+    size: u32,
+    padding: u32,
+    window: u32,
+    number: u32,
+    guid: GUID,
 }
 
 const SIGNATURE: u32 = 0x3475_3423;
@@ -167,9 +185,12 @@ extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPA
     const REGISTERED_MESSAGES: u32 = 0xC000;
     match msg {
         WM_COPYDATA => {
+            if let Some(answer) = read_message(lparam, ASK_PLACE).and_then(answer) {
+                return answer;
+            }
             // Explorer first: no icon data may be borrowed while waiting for it.
             let result = forward(msg, wparam, lparam);
-            match read_message(lparam) {
+            match read_message(lparam, NOTIFY_ICON) {
                 Some(message) => {
                     ICONS.with_borrow_mut(|icons| apply(icons, &message));
                     LRESULT(1)
@@ -200,16 +221,40 @@ fn forward(msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     LRESULT(result as isize)
 }
 
-fn read_message(lparam: LPARAM) -> Option<Message> {
-    const NOTIFY_ICON: usize = 1;
+/// Kinds of messages for the taskbar.
+const NOTIFY_ICON: usize = 1;
+const ASK_PLACE: usize = 3;
+
+/// All messages about icons begin with the same signature.
+fn read_message<T: Copy>(lparam: LPARAM, kind: usize) -> Option<T> {
     unsafe {
         let data = (lparam.0 as *const COPYDATASTRUCT).as_ref()?;
-        if data.dwData != NOTIFY_ICON || (data.cbData as usize) < size_of::<Message>() {
+        if data.dwData != kind || (data.cbData as usize) < size_of::<T>() {
             return None;
         }
-        let message = (data.lpData as *const Message).read_unaligned();
-        (message.signature == SIGNATURE).then_some(message)
+        let signature = (data.lpData as *const u32).read_unaligned();
+        (signature == SIGNATURE).then(|| (data.lpData as *const T).read_unaligned())
     }
+}
+
+/// Programs open their windows next to their icon. Explorer would tell them
+/// where the icon is on its hidden taskbar.
+fn answer(question: Question) -> Option<LRESULT> {
+    let key = Key {
+        window: HWND(question.window as i32 as isize as _),
+        number: question.number,
+        guid: question.guid,
+    };
+    let place = ICONS.with_borrow(|icons| {
+        let icon = icons.iter().find(|icon| same(&icon.key, &key));
+        icon.and_then(|icon| icon.place)
+    })?;
+    let (x, y) = match question.corner {
+        1 => (place.left, place.top),
+        2 => (place.right, place.bottom),
+        _ => return None,
+    };
+    Some(LRESULT(pack(x as u32, y as u32) as i32 as isize))
 }
 
 fn apply(icons: &mut Vec<Icon>, message: &Message) {
@@ -239,6 +284,8 @@ fn apply(icons: &mut Vec<Icon>, message: &Message) {
             key,
             tip: String::new(),
             picture: None,
+            program: windows_list::exe_path(key.window).unwrap_or_default(),
+            place: None,
             callback: 0,
             version: 0,
             hidden: false,
@@ -276,9 +323,14 @@ fn same(a: &Key, b: &Key) -> bool {
     }
 }
 
-/// Tells the program about a click the same way Explorer does.
-pub fn click(key: Key, click: Click) -> Result<()> {
-    let icon = ICONS.with_borrow(|icons| icons.iter().find(|icon| icon.key == key).cloned());
+/// Tells the program about a click the same way Explorer does. `place` is
+/// where the icon is on the screen.
+pub fn click(key: Key, click: Click, place: Option<RECT>) -> Result<()> {
+    let icon = ICONS.with_borrow_mut(|icons| {
+        let icon = icons.iter_mut().find(|icon| icon.key == key)?;
+        icon.place = place.or(icon.place);
+        Some(icon.clone())
+    });
     let Some(icon) = icon.filter(|icon| icon.callback != 0) else {
         return Ok(());
     };
@@ -320,4 +372,45 @@ fn events(click: Click, version: u32) -> Vec<u32> {
 
 fn pack(low: u32, high: u32) -> u32 {
     (low & 0xFFFF) | (high << 16)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Windows itself asks, so this also checks what we know about the format.
+    #[test]
+    fn windows_learns_the_place_of_an_icon() {
+        let tray = Tray::new().unwrap();
+        let place = RECT {
+            left: -300,
+            top: 1000,
+            right: -260,
+            bottom: 1040,
+        };
+        let key = Key {
+            window: tray.0,
+            number: 7,
+            guid: GUID::zeroed(),
+        };
+        ICONS.with_borrow_mut(|icons| {
+            icons.push(Icon {
+                key,
+                tip: String::new(),
+                picture: None,
+                program: String::new(),
+                place: Some(place),
+                callback: 0,
+                version: 0,
+                hidden: false,
+            });
+        });
+        let icon = NOTIFYICONIDENTIFIER {
+            cbSize: size_of::<NOTIFYICONIDENTIFIER>() as u32,
+            hWnd: key.window,
+            uID: key.number,
+            guidItem: key.guid,
+        };
+        assert_eq!(unsafe { Shell_NotifyIconGetRect(&icon) }.unwrap(), place);
+    }
 }
