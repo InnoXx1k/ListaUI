@@ -1,0 +1,10 @@
+name: Proba
+on:
+  push:
+    branches: [zkouska]
+jobs:
+  proba:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo run --locked --example probe
