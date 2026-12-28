@@ -2,16 +2,15 @@
 
 use crate::bar::{Animated, STRIP_HEIGHT, Widget};
 use crate::calendar;
-use crate::graphics::{Align, Area, Bitmap, DARK, Font, Graphics, Surface, WHITE, area};
-use crate::media::Media;
+use crate::graphics::{Align, Area, Bitmap, Color, Font, Graphics, Surface, area};
+use crate::model::Model;
 use crate::screens::Screen;
-use crate::status::Status;
-use crate::views::{self, Action, Details, Look, View};
-use crate::{network, sound, stats, system, window, windows_list};
+use crate::views::{self, Action, Details, Look, Page, View};
+use crate::{network, sound, stats, tray, window, windows_list};
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
-use windows::Win32::Foundation::{HWND, POINT, SIZE};
+use windows::Win32::Foundation::{HWND, POINT, SIZE, WPARAM};
 use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::Result;
@@ -32,6 +31,7 @@ pub struct Panel {
     details: Details,
     view: View,
     icons: HashMap<String, Option<Bitmap>>,
+    tray: Vec<(tray::Icon, Option<Bitmap>)>,
     cover: Option<(Arc<Vec<u8>>, Option<Bitmap>)>,
     hovered: Option<Action>,
     dragged: Option<Action>,
@@ -45,9 +45,13 @@ impl Panel {
         screen: Screen,
         widget: Widget,
         middle: i32,
-        status: &Status,
+        model: &Model,
     ) -> Result<Self> {
-        let hwnd = window::create(WINDOW_EX_STYLE(0))?;
+        let hwnd = window::create(if widget == Widget::Settings {
+            WINDOW_EX_STYLE(0)
+        } else {
+            WS_EX_TOPMOST | WS_EX_TOOLWINDOW
+        })?;
         let mut opening = Animated::new(0.0);
         opening.target = 1.0;
         let mut panel = Self {
@@ -59,6 +63,7 @@ impl Panel {
             details: Details::None,
             view: View::default(),
             icons: HashMap::new(),
+            tray: Vec::new(),
             cover: None,
             hovered: None,
             dragged: None,
@@ -67,10 +72,11 @@ impl Panel {
         };
         match widget {
             Widget::Clock => panel.details = Details::Month(calendar::today().month),
+            Widget::Settings => panel.details = Details::Page(Page::Look),
             Widget::Network => network::scan(),
             _ => {}
         }
-        panel.reload(status)?;
+        panel.reload(model)?;
         panel.animate()?;
         unsafe {
             let _ = ShowWindow(hwnd, SW_SHOW);
@@ -83,13 +89,23 @@ impl Panel {
         self.middle
     }
 
+    /// The bar stays visible under a panel that belongs to it.
+    pub fn keeps_bar(&self, screen: &Screen) -> bool {
+        !self.is_window() && self.screen == *screen
+    }
+
+    /// Settings stay open like a normal window, other panels are only passing.
+    fn is_window(&self) -> bool {
+        self.widget == Widget::Settings
+    }
+
     /// The user went on to work elsewhere.
     pub fn is_abandoned(&self) -> bool {
-        unsafe { GetForegroundWindow() != self.hwnd }
+        !self.is_window() && unsafe { GetForegroundWindow() != self.hwnd }
     }
 
     /// Reads the details again and rebuilds the content.
-    pub fn reload(&mut self, status: &Status) -> Result<()> {
+    pub fn reload(&mut self, model: &Model) -> Result<()> {
         // A slider must not jump under the pointer.
         if self.dragged.is_some() {
             return Ok(());
@@ -102,19 +118,19 @@ impl Panel {
             },
             Widget::Network => Details::Network(network::networks()),
             Widget::System | Widget::Battery => Details::Disk(stats::disk_percent()?),
-            Widget::Clock | Widget::Music => self.details.clone(),
+            Widget::Clock | Widget::Music | Widget::Tray | Widget::Settings => self.details.clone(),
         };
-        self.load_pictures(status);
-        self.rebuild(status)
+        self.rebuild(model)
     }
 
-    pub fn rebuild(&mut self, status: &Status) -> Result<()> {
+    pub fn rebuild(&mut self, model: &Model) -> Result<()> {
         if self.dragged.is_some() {
             return Ok(());
         }
-        self.view = views::build(self.widget, status, &self.details);
+        self.load_pictures(model);
+        self.view = views::build(self.widget, model, &self.details);
         self.surface.resize(SIZE {
-            cx: self.screen.pixels(views::WIDTH),
+            cx: self.screen.pixels(self.view.width),
             cy: self.screen.pixels(self.view.height),
         })?;
         self.dirty = true;
@@ -122,7 +138,7 @@ impl Panel {
     }
 
     /// Pictures that cannot be read are remembered as None and left out.
-    fn load_pictures(&mut self, status: &Status) {
+    fn load_pictures(&mut self, model: &Model) {
         if let Details::Sound { apps, .. } = &self.details {
             let size = self.screen.pixels(28.0);
             for app in apps {
@@ -133,7 +149,25 @@ impl Panel {
                 }
             }
         }
-        let file = status.track.as_ref().and_then(|track| track.cover.clone());
+        if self.widget == Widget::Tray {
+            let old = std::mem::take(&mut self.tray);
+            for icon in &model.tray {
+                let known = old.iter().find(|(known, _)| known == icon);
+                let picture = match known {
+                    Some((_, picture)) => picture.clone(),
+                    None => icon
+                        .picture
+                        .as_ref()
+                        .and_then(|picture| self.surface.load_handle(picture.0).ok()),
+                };
+                self.tray.push((icon.clone(), picture));
+            }
+        }
+        let file = model
+            .status
+            .track
+            .as_ref()
+            .and_then(|track| track.cover.clone());
         if self.cover.as_ref().map(|(file, _)| file) != file.as_ref() {
             self.cover = file.map(|file| {
                 let picture = self.surface.load_picture(&file).ok();
@@ -151,20 +185,30 @@ impl Panel {
             return Ok(());
         }
         let opening = self.opening.value;
-        self.surface.show_at(self.position(1.0 - opening), opening)
+        // The user may have moved the settings window, so it is placed only once.
+        let position = (moving || !self.is_window()).then(|| self.position(1.0 - opening));
+        self.surface.show(position, opening)
     }
 
     /// `hidden` goes from 1 to 0 as the panel slides up into place.
     fn position(&self, hidden: f32) -> POINT {
         let rect = self.screen.rect;
         let margin = self.screen.pixels(8.0);
-        let width = self.screen.pixels(views::WIDTH);
+        let width = self.screen.pixels(self.view.width);
+        let slide = self.screen.pixels(SLIDE * hidden);
+        if self.is_window() {
+            let height = self.screen.pixels(self.view.height);
+            return POINT {
+                x: (rect.left + rect.right - width) / 2,
+                y: (rect.top + rect.bottom - height) / 2 + slide,
+            };
+        }
         let bottom = STRIP_HEIGHT + DISTANCE_FROM_BAR + self.view.height;
         POINT {
             x: (self.middle - width / 2)
                 .min(rect.right - width - margin)
                 .max(rect.left + margin),
-            y: rect.bottom - self.screen.pixels(bottom - SLIDE * hidden),
+            y: rect.bottom - self.screen.pixels(bottom) + slide,
         }
     }
 
@@ -183,42 +227,50 @@ impl Panel {
     }
 
     pub fn mouse_down(&mut self, point: (i32, i32)) {
-        let action = self.action_at(point);
-        if let Some(action @ (Action::Volume | Action::AppVolume(_))) = action {
-            unsafe { SetCapture(self.hwnd) };
-            self.slide(&action, point);
-            self.dragged = Some(action);
+        match self.action_at(point) {
+            Some(action @ (Action::Volume | Action::AppVolume(_))) => {
+                unsafe { SetCapture(self.hwnd) };
+                self.slide(&action, point);
+                self.dragged = Some(action);
+            }
+            None if self.is_window() => self.start_moving(),
+            _ => {}
         }
     }
 
-    /// Returns true when something changed and the panel should be reloaded.
-    pub fn mouse_up(&mut self, point: (i32, i32), media: &Media) -> bool {
+    /// Lets Windows move the window as if it was held by its title bar.
+    fn start_moving(&self) {
+        unsafe {
+            let _ = ReleaseCapture();
+            let title_bar = WPARAM(HTCAPTION as usize);
+            SendMessageW(self.hwnd, WM_NCLBUTTONDOWN, Some(title_bar), None);
+        }
+    }
+
+    /// Returns what the user clicked, for the app to do.
+    pub fn mouse_up(&mut self, point: (i32, i32)) -> Option<Action> {
         if self.dragged.take().is_some() {
             unsafe {
                 let _ = ReleaseCapture();
             }
-            return true;
+            return None;
         }
-        let Some(action) = self.action_at(point) else {
-            return false;
-        };
-        match action {
-            Action::Volume | Action::AppVolume(_) => {}
-            Action::ToggleMute => {
-                // Fails only if the device was unplugged just now.
-                let _ = sound::toggle_mute();
-            }
-            Action::Connect(profile) => network::connect(&profile),
-            Action::Open(target) => system::open(target),
-            Action::Notifications => system::open_notifications(),
-            Action::Media(command) => media.send(command),
-            Action::ChangeMonth(step) => {
-                if let Details::Month(month) = self.details {
-                    self.details = Details::Month(month.plus(step));
-                }
-            }
+        self.action_at(point)
+    }
+
+    pub fn change_month(&mut self, step: i32) {
+        if let Details::Month(month) = self.details {
+            self.details = Details::Month(month.plus(step));
         }
-        true
+    }
+
+    pub fn show_page(&mut self, page: Page) {
+        self.details = Details::Page(page);
+    }
+
+    /// Redraws the panel in the next frame.
+    pub fn refresh(&mut self) {
+        self.dirty = true;
     }
 
     /// Moves a slider to the pointer and applies its value.
@@ -240,20 +292,22 @@ impl Panel {
         }
     }
 
-    fn action_at(&self, (x, y): (i32, i32)) -> Option<Action> {
+    pub fn action_at(&self, (x, y): (i32, i32)) -> Option<Action> {
         let (x, y) = (x as f32 / self.screen.scale, y as f32 / self.screen.scale);
         let inside =
             |area: &Area| x >= area.left && x < area.right && y >= area.top && y < area.bottom;
+        // Later items are drawn on top of the earlier ones.
         self.view
             .items
             .iter()
+            .rev()
             .filter(|item| inside(&item.area))
             .find_map(|item| item.action.clone())
     }
 
     fn draw(&self) -> Result<()> {
-        self.surface.begin()?;
-        let all = area(0.0, 0.0, views::WIDTH, self.view.height);
+        self.surface.begin(0.0)?;
+        let all = area(0.0, 0.0, self.view.width, self.view.height);
         self.surface.glass(all, RADIUS, 1.0);
         for item in &self.view.items {
             let hovered = item.action.is_some() && item.action == self.hovered;
@@ -264,18 +318,18 @@ impl Panel {
 
     fn draw_item(&self, look: &Look, place: Area, hovered: bool) -> Result<()> {
         let surface = &self.surface;
-        let accent = surface.accent();
+        let palette = surface.palette();
         let (width, height) = (place.right - place.left, place.bottom - place.top);
         let button = if hovered { 0.16 } else { 0.08 };
         match look {
-            Look::Card => surface.fill(place, 14.0, WHITE, 0.06),
+            Look::Card => surface.shade(place, 14.0, if hovered { 0.10 } else { 0.06 }),
             Look::Text {
                 text,
                 font,
                 align,
                 opacity,
             } => {
-                surface.text(text, (*font, *align), place, WHITE, *opacity)?;
+                surface.text(text, (*font, *align), place, palette.text, *opacity)?;
             }
             Look::Button {
                 text,
@@ -302,7 +356,8 @@ impl Panel {
                     color,
                     0.9,
                 )?;
-                let text_place = at(44.0, width - 150.0);
+                let note_width = if note.is_empty() { 0.0 } else { 98.0 };
+                let text_place = at(44.0, width - 52.0 - note_width);
                 surface.text(text, (Font::Strong, Align::Left), text_place, color, 1.0)?;
                 let note_place = at(width - 102.0, 90.0);
                 surface.text(note, (Font::Small, Align::Right), note_place, color, 0.7)?;
@@ -311,62 +366,114 @@ impl Panel {
                 let radius = height / 2.0;
                 let width = width - NUMBER;
                 let track = area(place.left, place.top, width, height);
-                surface.fill(track, radius, WHITE, if hovered { 0.18 } else { 0.12 });
+                surface.shade(track, radius, if hovered { 0.18 } else { 0.12 });
                 // Never narrower than its round ends.
                 let filled = (width * value).max(height);
                 let part = area(place.left, place.top, filled, height);
-                surface.fill(part, radius, accent, 1.0);
+                surface.fill(part, radius, palette.accent, 1.0);
                 let symbol_place = area(place.left, place.top, height, height);
                 surface.text(
                     symbol,
                     (Font::Symbol, Align::Center),
                     symbol_place,
-                    DARK,
+                    palette.on_accent,
                     1.0,
                 )?;
                 let text = format!("{} %", (value * 100.0).round());
                 let text_place = area(place.right - NUMBER, place.top, NUMBER - 2.0, height);
-                surface.text(&text, (Font::Small, Align::Right), text_place, WHITE, 0.9)?;
+                surface.text(
+                    &text,
+                    (Font::Small, Align::Right),
+                    text_place,
+                    palette.text,
+                    0.9,
+                )?;
             }
             Look::Progress(value) => {
-                surface.fill(place, height / 2.0, WHITE, 0.15);
+                surface.shade(place, height / 2.0, 0.15);
                 let part = area(place.left, place.top, width * value, height);
-                surface.fill(part, height / 2.0, accent, 1.0);
+                surface.fill(part, height / 2.0, palette.accent, 1.0);
             }
             Look::Ring { value, text } => {
                 let center = (place.left + width / 2.0, place.top + height / 2.0);
                 surface.ring(center, width / 2.0 - 2.0, *value, 1.0)?;
-                surface.text(text, (Font::Strong, Align::Center), place, WHITE, 1.0)?;
+                surface.text(
+                    text,
+                    (Font::Strong, Align::Center),
+                    place,
+                    palette.text,
+                    1.0,
+                )?;
             }
             Look::AppIcon(path) => match self.icons.get(path) {
                 Some(Some(icon)) => surface.picture(icon, place, 1.0),
                 _ => {
                     let style = (Font::Symbol, Align::Center);
-                    surface.text("\u{E767}", style, place, WHITE, 0.8)?;
+                    surface.text("\u{E767}", style, place, palette.text, 0.8)?;
                 }
             },
+            Look::Switch(on) => {
+                let radius = height / 2.0;
+                let knob = height - 6.0;
+                let (left, color) = if *on {
+                    surface.fill(place, radius, palette.accent, 1.0);
+                    (place.right - knob - 3.0, palette.on_accent)
+                } else {
+                    surface.shade(place, radius, 0.2);
+                    (place.left + 3.0, palette.text)
+                };
+                let place = area(left, place.top + 3.0, knob, knob);
+                surface.fill(place, knob / 2.0, color, 1.0);
+            }
+            Look::TrayIcon(key) => {
+                if hovered {
+                    surface.shade(place, 10.0, 0.12);
+                }
+                match self.tray_icon(*key) {
+                    Some((_, Some(picture))) => {
+                        let size = 20.0;
+                        let left = place.left + (width - size) / 2.0;
+                        let top = place.top + (height - size) / 2.0;
+                        surface.picture(picture, area(left, top, size, size), 1.0);
+                    }
+                    Some((icon, None)) => {
+                        let letter: String = icon.tip.chars().take(1).collect();
+                        let style = (Font::Strong, Align::Center);
+                        surface.text(&letter, style, place, palette.text, 1.0)?;
+                    }
+                    None => {}
+                }
+            }
+            Look::TrayHint => {
+                if let Some(Action::Tray(key)) = &self.hovered
+                    && let Some((icon, _)) = self.tray_icon(*key)
+                {
+                    let line = icon.tip.lines().next().unwrap_or_default();
+                    let style = (Font::Small, Align::Center);
+                    surface.text(line, style, place, palette.text, 0.8)?;
+                }
+            }
             Look::Cover => match &self.cover {
                 Some((_, Some(picture))) => surface.picture(picture, place, 1.0),
-                _ => surface.fill(place, 10.0, WHITE, 0.08),
+                _ => surface.shade(place, 10.0, 0.08),
             },
         }
         Ok(())
     }
 
+    fn tray_icon(&self, key: tray::Key) -> Option<&(tray::Icon, Option<Bitmap>)> {
+        self.tray.iter().find(|(icon, _)| icon.key == key)
+    }
+
     /// Fills the background and returns the colour of text on top of it.
-    fn background(
-        &self,
-        place: Area,
-        radius: f32,
-        selected: bool,
-        opacity: f32,
-    ) -> crate::graphics::Color {
+    fn background(&self, place: Area, radius: f32, selected: bool, opacity: f32) -> Color {
+        let palette = self.surface.palette();
         if selected {
-            self.surface.fill(place, radius, self.surface.accent(), 1.0);
-            DARK
+            self.surface.fill(place, radius, palette.accent, 1.0);
+            palette.on_accent
         } else {
-            self.surface.fill(place, radius, WHITE, opacity);
-            WHITE
+            self.surface.shade(place, radius, opacity);
+            palette.text
         }
     }
 }

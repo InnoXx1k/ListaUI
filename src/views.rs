@@ -5,11 +5,14 @@ use crate::bar::{Widget, battery_symbol};
 use crate::calendar::{self, Month};
 use crate::graphics::{Align, Area, Font, area};
 use crate::media::Command;
+use crate::model::Model;
 use crate::network::{Connection, Network, Networks};
+use crate::settings::{Settings, Theme};
 use crate::sound::AppVolume;
 use crate::status::Status;
+use crate::tray;
 
-pub const WIDTH: f32 = 340.0;
+const WIDTH: f32 = 340.0;
 const EDGE: f32 = 12.0;
 const INNER: f32 = WIDTH - 2.0 * EDGE;
 const GAP: f32 = 8.0;
@@ -24,6 +27,37 @@ pub enum Action {
     Notifications,
     Media(Command),
     ChangeMonth(i32),
+    Tray(tray::Key),
+    Close,
+    Page(Page),
+    SetTheme(Theme),
+    Toggle(Switch),
+}
+
+/// Settings that are either on or off.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Switch {
+    Autohide,
+    ShowSystem,
+    ShowMusic,
+}
+
+impl Switch {
+    pub fn of(self, settings: &mut Settings) -> &mut bool {
+        match self {
+            Switch::Autohide => &mut settings.autohide,
+            Switch::ShowSystem => &mut settings.show_system,
+            Switch::ShowMusic => &mut settings.show_music,
+        }
+    }
+}
+
+/// Pages of the settings window.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Page {
+    Look,
+    Bar,
+    About,
 }
 
 pub enum Look {
@@ -60,6 +94,10 @@ pub enum Look {
     /// Icon of the program at this path.
     AppIcon(String),
     Cover,
+    Switch(bool),
+    TrayIcon(tray::Key),
+    /// Name of the background program under the pointer.
+    TrayHint,
 }
 
 pub struct Item {
@@ -71,6 +109,7 @@ pub struct Item {
 #[derive(Default)]
 pub struct View {
     pub items: Vec<Item>,
+    pub width: f32,
     pub height: f32,
 }
 
@@ -85,10 +124,13 @@ pub enum Details {
     Network(Networks),
     Disk(u8),
     Month(Month),
+    Page(Page),
 }
 
-pub fn build(widget: Widget, status: &Status, details: &Details) -> View {
+pub fn build(widget: Widget, model: &Model, details: &Details) -> View {
+    let status = &model.status;
     let mut view = View {
+        width: WIDTH,
         items: Vec::new(),
         height: EDGE,
     };
@@ -98,6 +140,8 @@ pub fn build(widget: Widget, status: &Status, details: &Details) -> View {
         (Widget::System | Widget::Battery, Details::Disk(disk)) => system(&mut view, status, *disk),
         (Widget::Clock, Details::Month(month)) => clock(&mut view, status, *month),
         (Widget::Music, _) => music(&mut view, status),
+        (Widget::Tray, _) => tray_icons(&mut view, &model.tray),
+        (Widget::Settings, Details::Page(page)) => return settings(&model.settings, *page),
         _ => unreachable!("{widget:?} got the details of another panel"),
     }
     view.height += EDGE;
@@ -430,4 +474,159 @@ fn music(view: &mut View, status: &Status) {
 
 fn minutes(seconds: u32) -> String {
     format!("{}:{:02}", seconds / 60, seconds % 60)
+}
+
+fn tray_icons(view: &mut View, icons: &[tray::Icon]) {
+    const COLUMNS: usize = 6;
+    const CELL: f32 = INNER / COLUMNS as f32;
+    view.title("Na pozadí", "");
+    let rows = icons.len().div_ceil(COLUMNS);
+    let top = view.card(rows as f32 * CELL);
+    for (index, icon) in icons.iter().enumerate() {
+        let left = EDGE + (index % COLUMNS) as f32 * CELL;
+        let row = top + (index / COLUMNS) as f32 * CELL;
+        view.add(
+            area(left + 4.0, row + 4.0, CELL - 8.0, CELL - 8.0),
+            Look::TrayIcon(icon.key),
+            Some(Action::Tray(icon.key)),
+        );
+    }
+    let top = view.block(18.0);
+    let place = area(EDGE + 4.0, top, INNER - 8.0, 18.0);
+    view.add(place, Look::TrayHint, None);
+}
+
+const SETTINGS_WIDTH: f32 = 640.0;
+const SIDEBAR: f32 = 170.0;
+
+fn settings(settings: &Settings, page: Page) -> View {
+    let mut view = View {
+        width: SETTINGS_WIDTH,
+        height: 420.0,
+        items: Vec::new(),
+    };
+    let place = area(EDGE + 8.0, 14.0, SIDEBAR, 30.0);
+    view.text(place, "Nastavení", (Font::Strong, Align::Left), 1.0);
+    let pages = [
+        (Page::Look, "\u{E790}", "Vzhled"),
+        (Page::Bar, "\u{E7C4}", "Lišta"),
+        (Page::About, "\u{E946}", "O aplikaci"),
+    ];
+    for (index, (target, symbol, name)) in pages.into_iter().enumerate() {
+        let look = Look::Row {
+            symbol,
+            text: name.into(),
+            note: String::new(),
+            selected: page == target,
+        };
+        let place = area(EDGE, 54.0 + index as f32 * 42.0, SIDEBAR, 36.0);
+        view.add(place, look, Some(Action::Page(target)));
+    }
+    let close = Look::Button {
+        text: "\u{E711}".into(),
+        font: Font::Symbol,
+        selected: false,
+    };
+    let place = area(SETTINGS_WIDTH - 44.0, 12.0, 32.0, 32.0);
+    view.add(place, close, Some(Action::Close));
+
+    let mut rows = Rows { view, top: 14.0 };
+    match page {
+        Page::Look => {
+            rows.heading("Vzhled");
+            rows.choices(
+                "Motiv",
+                &[
+                    ("Podle systému", Theme::System),
+                    ("Světlý", Theme::Light),
+                    ("Tmavý", Theme::Dark),
+                ]
+                .map(|(name, theme)| (name, Action::SetTheme(theme), settings.theme == theme)),
+            );
+            rows.note("Barvu zvýraznění lišta přebírá z nastavení Windows.");
+        }
+        Page::Bar => {
+            rows.heading("Lišta");
+            let note = "Vyjede po dotyku myší se spodním okrajem";
+            rows.switch("Skrývat lištu", note, Switch::Autohide, settings);
+            let note = "Vytížení počítače";
+            rows.switch("Procesor a paměť", note, Switch::ShowSystem, settings);
+            let note = "Jen když něco hraje";
+            rows.switch("Hudba", note, Switch::ShowMusic, settings);
+        }
+        Page::About => {
+            rows.heading("O aplikaci");
+            rows.note(concat!("ListaUI ", env!("CARGO_PKG_VERSION")));
+            rows.note("Napsaná v Rustu. Nic neodesílá a systémové soubory nemění.");
+        }
+    }
+    rows.view
+}
+
+/// Right side of the settings window, filled from the top.
+struct Rows {
+    view: View,
+    top: f32,
+}
+
+impl Rows {
+    const LEFT: f32 = EDGE + SIDEBAR + 16.0;
+    const WIDTH: f32 = SETTINGS_WIDTH - Self::LEFT - EDGE;
+
+    fn next(&mut self, height: f32) -> f32 {
+        let top = self.top;
+        self.top += height + GAP;
+        top
+    }
+
+    fn heading(&mut self, text: &str) {
+        let top = self.next(30.0);
+        let place = area(Self::LEFT, top, 300.0, 30.0);
+        self.view.text(place, text, (Font::Title, Align::Left), 1.0);
+    }
+
+    fn note(&mut self, text: &str) {
+        let top = self.next(20.0);
+        let place = area(Self::LEFT + 4.0, top, Self::WIDTH - 8.0, 20.0);
+        self.view
+            .text(place, text, (Font::Normal, Align::Left), 0.65);
+    }
+
+    fn switch(&mut self, name: &str, note: &str, switch: Switch, settings: &Settings) {
+        let top = self.next(54.0);
+        let action = Some(Action::Toggle(switch));
+        let card = area(Self::LEFT, top, Self::WIDTH, 54.0);
+        self.view.add(card, Look::Card, action.clone());
+        let width = Self::WIDTH - 80.0;
+        let place = area(Self::LEFT + 14.0, top + 8.0, width, 20.0);
+        self.view
+            .text(place, name, (Font::Strong, Align::Left), 1.0);
+        let place = area(Self::LEFT + 14.0, top + 28.0, width, 18.0);
+        self.view
+            .text(place, note, (Font::Small, Align::Left), 0.65);
+        let on = *switch.of(&mut settings.clone());
+        let place = area(Self::LEFT + Self::WIDTH - 54.0, top + 16.0, 40.0, 22.0);
+        self.view.add(place, Look::Switch(on), action);
+    }
+
+    fn choices(&mut self, name: &str, choices: &[(&str, Action, bool)]) {
+        let top = self.next(84.0);
+        let card = area(Self::LEFT, top, Self::WIDTH, 84.0);
+        self.view.add(card, Look::Card, None);
+        let place = area(Self::LEFT + 14.0, top + 8.0, 200.0, 20.0);
+        self.view
+            .text(place, name, (Font::Strong, Align::Left), 1.0);
+        let count = choices.len() as f32;
+        let width = (Self::WIDTH - 28.0 - GAP * (count - 1.0)) / count;
+        for (index, (text, action, selected)) in choices.iter().enumerate() {
+            let left = Self::LEFT + 14.0 + index as f32 * (width + GAP);
+            let look = Look::Button {
+                text: text.to_string(),
+                font: Font::Normal,
+                selected: *selected,
+            };
+            let place = area(left, top + 38.0, width, 34.0);
+            self.view.add(place, look, Some(action.clone()));
+        }
+    }
 }

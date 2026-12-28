@@ -16,6 +16,8 @@ pub fn register_class() -> Result<()> {
         let class = WNDCLASSW {
             lpfnWndProc: Some(window_proc),
             hInstance: GetModuleHandleW(None)?.into(),
+            // Tray icons need double clicks.
+            style: CS_DBLCLKS,
             hCursor: LoadCursorW(None, IDC_ARROW)?,
             lpszClassName: CLASS,
             ..Default::default()
@@ -27,13 +29,13 @@ pub fn register_class() -> Result<()> {
     }
 }
 
-/// A transparent topmost window. Its size and position come from its surface.
+/// A transparent window. Its size and position come from its surface.
 pub fn create(extra_style: WINDOW_EX_STYLE) -> Result<HWND> {
     unsafe {
         CreateWindowExW(
-            WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | extra_style,
+            WS_EX_LAYERED | extra_style,
             CLASS,
-            w!("Lišta"),
+            w!("ListaUI"),
             WS_POPUP,
             0,
             0,

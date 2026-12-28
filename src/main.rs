@@ -5,13 +5,16 @@ mod bar;
 mod calendar;
 mod graphics;
 mod media;
+mod model;
 mod network;
 mod panel;
 mod screens;
+mod settings;
 mod sound;
 mod stats;
 mod status;
 mod system;
+mod tray;
 mod views;
 mod window;
 mod windows_list;
@@ -22,17 +25,17 @@ use windows::core::{HSTRING, Result, w};
 
 fn main() {
     if window::already_running() {
-        return show_error("Lišta už běží.");
+        return show_error("ListaUI už běží.");
     }
 
     // The user must never be left without a taskbar, even after a crash.
     std::panic::set_hook(Box::new(|info| {
-        system::show_taskbars();
+        system::restore_taskbars();
         show_error(&info.to_string());
     }));
 
     let result = run();
-    system::show_taskbars();
+    system::restore_taskbars();
     if let Err(error) = result {
         show_error(&error.to_string());
         std::process::exit(1);
@@ -40,7 +43,7 @@ fn main() {
 }
 
 fn show_error(text: &str) {
-    unsafe { MessageBoxW(None, &HSTRING::from(text), w!("Lišta"), MB_ICONERROR) };
+    unsafe { MessageBoxW(None, &HSTRING::from(text), w!("ListaUI"), MB_ICONERROR) };
 }
 
 fn run() -> Result<()> {

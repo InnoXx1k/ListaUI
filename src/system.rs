@@ -1,23 +1,38 @@
 //! Talking to the rest of Windows: taskbar, clock, keyboard shortcuts, screen.
 
 use crate::screens::Screen;
+use crate::settings::Settings;
 use windows::Win32::Foundation::*;
 use windows::Win32::Globalization::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
-use windows::core::{HSTRING, PCWSTR, w};
+use windows::core::{HSTRING, PCWSTR, Result, w};
 
 fn taskbars() -> Vec<HWND> {
     let mut found = Vec::new();
     for class in [w!("Shell_TrayWnd"), w!("Shell_SecondaryTrayWnd")] {
         let mut previous = None;
         while let Ok(window) = unsafe { FindWindowExW(None, previous, class, None) } {
-            found.push(window);
+            if !is_ours(window) {
+                found.push(window);
+            }
             previous = Some(window);
         }
     }
     found
+}
+
+/// The bar has its own hidden window of the same class.
+fn is_ours(window: HWND) -> bool {
+    let mut process = 0;
+    unsafe { GetWindowThreadProcessId(window, Some(&mut process)) };
+    process == std::process::id()
+}
+
+/// The taskbar of Explorer on the main screen; None while Explorer restarts.
+pub fn main_taskbar() -> Option<HWND> {
+    taskbars().first().copied()
 }
 
 /// Explorer sometimes brings its taskbars back, so this is called repeatedly.
@@ -31,7 +46,46 @@ pub fn hide_taskbars() {
     }
 }
 
-pub fn show_taskbars() {
+/// A taskbar set to hide itself leaves its space to windows and to the bar.
+/// The original state is saved first, so that even a killed bar can restore it.
+pub fn free_taskbar_space(settings: &mut Settings) -> Result<()> {
+    if settings.taskbar_autohide.is_none() {
+        settings.taskbar_autohide = Some(taskbar_autohides());
+        settings.save()?;
+    }
+    if !taskbar_autohides() {
+        set_taskbar_autohide(true);
+    }
+    Ok(())
+}
+
+pub fn restore_taskbars() {
+    // Without readable settings there is nothing to go back to.
+    if let Ok(mut settings) = Settings::load()
+        && let Some(autohide) = settings.taskbar_autohide.take()
+    {
+        set_taskbar_autohide(autohide);
+        let _ = settings.save();
+    }
+    show_taskbars();
+}
+
+fn taskbar_autohides() -> bool {
+    let mut data = appbar(HWND::default());
+    unsafe { SHAppBarMessage(ABM_GETSTATE, &mut data) as u32 & ABS_AUTOHIDE != 0 }
+}
+
+fn set_taskbar_autohide(autohide: bool) {
+    let mut data = appbar(main_taskbar().unwrap_or_default());
+    data.lParam = LPARAM(if autohide {
+        ABS_AUTOHIDE
+    } else {
+        ABS_ALWAYSONTOP
+    } as isize);
+    unsafe { SHAppBarMessage(ABM_SETSTATE, &mut data) };
+}
+
+fn show_taskbars() {
     for taskbar in taskbars() {
         unsafe {
             let _ = ShowWindow(taskbar, SW_SHOWNA);
@@ -39,13 +93,7 @@ pub fn show_taskbars() {
     }
 }
 
-pub fn has_taskbar(screen: &Screen) -> bool {
-    taskbars()
-        .into_iter()
-        .any(|bar| screen.contains_window(bar))
-}
-
-/// Keeps maximized windows off the bottom of a screen without a Windows taskbar.
+/// Keeps maximized windows off the part of the screen where the bar is.
 pub fn reserve_space(bar: HWND, screen: &Screen, height: i32) {
     let mut data = appbar(bar);
     data.uEdge = ABE_BOTTOM;
@@ -91,6 +139,12 @@ fn is_desktop(window: HWND) -> bool {
     let length = unsafe { GetClassNameW(window, &mut buffer) } as usize;
     let class = String::from_utf16_lossy(&buffer[..length]);
     class == "Progman" || class == "WorkerW"
+}
+
+pub fn cursor() -> Option<POINT> {
+    let mut cursor = POINT::default();
+    // Fails while Windows shows the lock screen or a permission prompt.
+    unsafe { GetCursorPos(&mut cursor) }.ok().map(|()| cursor)
 }
 
 pub fn time_text() -> String {

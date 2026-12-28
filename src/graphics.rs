@@ -1,5 +1,7 @@
 //! Drawing: Direct2D paints into a bitmap that becomes a transparent window.
 
+use crate::settings::Theme;
+use std::cell::Cell;
 use std::ffi::c_void;
 use std::rc::Rc;
 use windows::UI::ViewManagement::{UIColorType, UISettings};
@@ -14,17 +16,68 @@ use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use windows::Win32::UI::Shell::SHCreateMemStream;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{Error, PCWSTR, Result, w};
-use windows_numerics::Vector2;
+use windows_numerics::{Matrix3x2, Vector2};
 
 pub type Color = D2D1_COLOR_F;
 pub type Area = D2D_RECT_F;
 pub type Bitmap = ID2D1Bitmap;
 
-pub const BACKGROUND: Color = rgba(0x17171D, 0.93);
-pub const BORDER: Color = rgba(0xFFFFFF, 0.13);
-pub const WHITE: Color = rgba(0xFFFFFF, 1.0);
-/// Text on top of the accent colour.
-pub const DARK: Color = rgba(0x101014, 1.0);
+const WHITE: Color = rgba(0xFFFFFF, 1.0);
+const DARK: Color = rgba(0x14141A, 1.0);
+
+/// Colours of the light or dark look.
+#[derive(Clone, Copy, PartialEq)]
+pub struct Palette {
+    pub background: Color,
+    pub border: Color,
+    pub text: Color,
+    /// Buttons and cards are the text colour with low opacity.
+    pub shade: f32,
+    pub accent: Color,
+    pub on_accent: Color,
+}
+
+impl Palette {
+    pub fn read(theme: Theme) -> Result<Self> {
+        let windows = UISettings::new()?;
+        let light = match theme {
+            Theme::Light => true,
+            Theme::Dark => false,
+            // Windows reports a white background in its light mode.
+            Theme::System => windows.GetColorValue(UIColorType::Background)?.R > 128,
+        };
+        // The shades that Windows itself uses on light and dark surfaces.
+        let accent = |kind| Ok::<_, Error>(from_windows(windows.GetColorValue(kind)?));
+        Ok(if light {
+            Self {
+                background: rgba(0xF4F2F8, 0.95),
+                border: rgba(0x000000, 0.10),
+                text: DARK,
+                shade: 0.75,
+                accent: accent(UIColorType::AccentDark1)?,
+                on_accent: WHITE,
+            }
+        } else {
+            Self {
+                background: rgba(0x17171D, 0.93),
+                border: rgba(0xFFFFFF, 0.13),
+                text: WHITE,
+                shade: 1.0,
+                accent: accent(UIColorType::AccentLight2)?,
+                on_accent: DARK,
+            }
+        })
+    }
+}
+
+fn from_windows(color: windows::UI::Color) -> Color {
+    Color {
+        r: color.R as f32 / 255.0,
+        g: color.G as f32 / 255.0,
+        b: color.B as f32 / 255.0,
+        a: 1.0,
+    }
+}
 
 const fn rgba(rgb: u32, a: f32) -> Color {
     Color {
@@ -49,6 +102,7 @@ pub enum Font {
     Small,
     Normal,
     Strong,
+    Title,
     Huge,
     Symbol,
 }
@@ -64,13 +118,13 @@ pub enum Align {
 pub struct Graphics {
     factory: ID2D1Factory,
     imaging: IWICImagingFactory,
-    fonts: [IDWriteTextFormat; 5],
+    fonts: [IDWriteTextFormat; 6],
     round_ends: ID2D1StrokeStyle,
-    pub accent: Color,
+    pub palette: Cell<Palette>,
 }
 
 impl Graphics {
-    pub fn new() -> Result<Self> {
+    pub fn new(palette: Palette) -> Result<Self> {
         unsafe {
             let factory: ID2D1Factory = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
             let write: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
@@ -91,24 +145,14 @@ impl Graphics {
                     font(&write, text, 11.0, DWRITE_FONT_WEIGHT_NORMAL)?,
                     font(&write, text, 13.0, DWRITE_FONT_WEIGHT_NORMAL)?,
                     font(&write, text, 13.0, DWRITE_FONT_WEIGHT_SEMI_BOLD)?,
+                    font(&write, display, 20.0, DWRITE_FONT_WEIGHT_SEMI_BOLD)?,
                     font(&write, display, 34.0, DWRITE_FONT_WEIGHT_SEMI_BOLD)?,
                     font(&write, symbols, 16.0, DWRITE_FONT_WEIGHT_NORMAL)?,
                 ],
-                accent: windows_accent()?,
+                palette: Cell::new(palette),
             })
         }
     }
-}
-
-/// The lighter shade that Windows itself uses on dark surfaces.
-fn windows_accent() -> Result<Color> {
-    let color = UISettings::new()?.GetColorValue(UIColorType::AccentLight2)?;
-    Ok(Color {
-        r: color.R as f32 / 255.0,
-        g: color.G as f32 / 255.0,
-        b: color.B as f32 / 255.0,
-        a: 1.0,
-    })
 }
 
 fn font(
@@ -177,8 +221,8 @@ impl Surface {
         }
     }
 
-    pub fn accent(&self) -> Color {
-        self.graphics.accent
+    pub fn palette(&self) -> Palette {
+        self.graphics.palette.get()
     }
 
     /// Size in pixels.
@@ -208,7 +252,8 @@ impl Surface {
         Ok(())
     }
 
-    pub fn begin(&self) -> Result<()> {
+    /// Everything drawn next is moved down by `shift` DIPs.
+    pub fn begin(&self, shift: f32) -> Result<()> {
         let all = RECT {
             left: 0,
             top: 0,
@@ -219,6 +264,8 @@ impl Surface {
             self.target.BindDC(self.dc, &all)?;
             self.target.BeginDraw();
             self.target.Clear(None);
+            self.target
+                .SetTransform(&Matrix3x2::translation(0.0, shift));
         }
         Ok(())
     }
@@ -229,6 +276,11 @@ impl Surface {
 
     /// Puts the last drawn picture on the screen.
     pub fn show_at(&self, position: POINT, opacity: f32) -> Result<()> {
+        self.show(Some(position), opacity)
+    }
+
+    /// Without a position the window stays where it is.
+    pub fn show(&self, position: Option<POINT>, opacity: f32) -> Result<()> {
         let blend = BLENDFUNCTION {
             BlendOp: AC_SRC_OVER as u8,
             SourceConstantAlpha: (opacity * 255.0) as u8,
@@ -239,7 +291,7 @@ impl Surface {
             UpdateLayeredWindow(
                 self.hwnd,
                 None,
-                Some(&position),
+                position.as_ref().map(std::ptr::from_ref),
                 Some(&self.size),
                 Some(self.dc),
                 Some(&POINT::default()),
@@ -258,16 +310,22 @@ impl Surface {
         };
     }
 
-    /// Dark surface with a thin light edge: an island or a panel.
+    /// Slightly lighter or darker than what is under it.
+    pub fn shade(&self, area: Area, radius: f32, opacity: f32) {
+        let palette = self.palette();
+        self.fill(area, radius, palette.text, opacity * palette.shade);
+    }
+
+    /// Surface with a thin edge: an island or a panel.
     pub fn glass(&self, area: Area, radius: f32, opacity: f32) {
-        self.fill(area, radius, BACKGROUND, opacity);
+        self.fill(area, radius, self.palette().background, opacity);
         let edge = Area {
             left: area.left + 0.5,
             top: area.top + 0.5,
             right: area.right - 0.5,
             bottom: area.bottom - 0.5,
         };
-        self.set_color(BORDER, opacity);
+        self.set_color(self.palette().border, opacity);
         unsafe {
             self.target
                 .DrawRoundedRectangle(&rounded(edge, radius), &self.brush, 1.0, None)
@@ -324,7 +382,7 @@ impl Surface {
             }
         };
         unsafe {
-            self.set_color(WHITE, opacity * 0.18);
+            self.set_color(self.palette().text, opacity * 0.18);
             self.target.DrawEllipse(&circle, &self.brush, WIDTH, None);
 
             let path = self.graphics.factory.CreatePathGeometry()?;
@@ -335,7 +393,7 @@ impl Surface {
             }
             sink.EndFigure(D2D1_FIGURE_END_OPEN);
             sink.Close()?;
-            self.set_color(self.accent(), opacity);
+            self.set_color(self.palette().accent, opacity);
             self.target
                 .DrawGeometry(&path, &self.brush, WIDTH, &self.graphics.round_ends);
         }
@@ -373,6 +431,11 @@ impl Surface {
             let _ = DeleteObject(icon.into());
             self.load(&source?.into())
         }
+    }
+
+    /// Small icon given as a handle, which stays with the caller.
+    pub fn load_handle(&self, icon: HICON) -> Result<Bitmap> {
+        unsafe { self.load(&self.graphics.imaging.CreateBitmapFromHICON(icon)?.into()) }
     }
 
     /// Decodes a picture file, such as an album cover.

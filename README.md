@@ -1,4 +1,4 @@
-# Lišta (pracovní název)
+# ListaUI
 
 Plovoucí lišta pro Windows 11 v Rustu, která nahrazuje hlavní panel.
 
@@ -7,13 +7,15 @@ Plovoucí lišta pro Windows 11 v Rustu, která nahrazuje hlavní panel.
 - vlastní vyskakovací okna: hlasitost i po aplikacích, Wi-Fi sítě, kalendář,
   přehrávač, vytížení systému
 - kolečko myši nad ikonou zvuku mění hlasitost
+- lišta se sama skrývá a vyjede po dotyku spodního okraje (jde vypnout)
+- šipka vedle hodin ukáže programy běžící na pozadí
+- světlý a tmavý vzhled podle systému nebo podle volby
 - při celoobrazovkové aplikaci se lišta na daném monitoru schová
-- pravý klik → **Ukončit lištu** vrátí původní hlavní panel
+- pravý klik → **Ukončit ListaUI** vrátí původní hlavní panel
 
 Seznam Wi-Fi sítí dává Windows 11 (od 24H2) jen programům s povolenou polohou.
 
-Kdyby proces někdo násilně ukončil, původní panel vrátí restart Průzkumníka
-ve Správci úloh.
+Kdyby proces někdo násilně ukončil, spusť ListaUI znovu a ukonči ji z nabídky.
 
 ## Sestavení
 
