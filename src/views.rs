@@ -4,6 +4,7 @@
 mod clipboard;
 pub mod desktop;
 mod home;
+pub mod menu;
 mod settings;
 mod start;
 mod system;
@@ -22,7 +23,7 @@ use crate::sound::AppVolume;
 use crate::status::Status;
 use crate::system::Leave;
 use crate::tray;
-use crate::wallpaper::Wallpaper;
+use crate::wallpaper::{Motif, Wallpaper};
 use crate::weather::{City, Sky};
 use std::sync::Arc;
 use windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY;
@@ -47,10 +48,12 @@ pub enum Action {
     SetTheme(Theme),
     Toggle(Switch),
     ToggleAutostart,
+    InstallUpdate,
     ToggleMeter(Meter),
     ToggleDesktop(DesktopWidget),
     /// None goes back to the original picture.
-    SetWallpaper(Option<Wallpaper>),
+    SetWallpaper(Option<Motif>),
+    ShuffleWallpapers,
     ShowMeter(Meter),
     ShowTab(Tab),
     ShowDay(Date),
@@ -70,6 +73,7 @@ pub enum Action {
     ShowLeaving(bool),
     Leave(Leave),
     OpenSettings,
+    Choose(menu::Choice),
     Show(Filter),
     Select(usize),
     Paste(u64),
@@ -179,6 +183,11 @@ pub enum Look {
     AppIcon {
         path: String,
         name: String,
+    },
+    /// Icon with this number in a file.
+    FileIcon {
+        file: String,
+        index: i32,
     },
     /// Copied picture, whole or filling the area.
     Thumbnail {
@@ -300,6 +309,9 @@ pub enum Details {
     Clipboard(Filter),
     Page(Page),
     Notice(String),
+    /// Version that can be installed.
+    UpdateReady(String),
+    Menu(Vec<menu::Row>),
 }
 
 impl Details {
@@ -352,7 +364,9 @@ pub fn build(widget: Widget, model: &Model, state: &State) -> View {
         (Widget::Music, _) => music(&mut view, status),
         (Widget::Tray, _) => tray_icons(&mut view, &model.tray),
         (Widget::Notice, Details::Notice(text)) => notice(&mut view, text),
+        (Widget::Notice, Details::UpdateReady(version)) => update_ready(&mut view, version),
         (Widget::Start, Details::Start { leaving }) => return start::start(model, state, *leaving),
+        (Widget::Menu, Details::Menu(rows)) => return menu::menu(rows, state),
         (Widget::Search, _) => return start::search_only(model, state),
         (Widget::Clipboard, Details::Clipboard(filter)) => {
             return clipboard::clipboard(model, state, *filter);
@@ -650,6 +664,18 @@ fn tray_icons(view: &mut View, icons: &[tray::Icon]) {
     let top = view.block(18.0);
     let place = area(EDGE + 4.0, top, INNER - 8.0, 18.0);
     view.add(place, Look::TrayHint, None);
+}
+
+fn update_ready(view: &mut View, version: &str) {
+    let text = format!("ListaUI {version} je připravená");
+    view.title(&text, "");
+    let top = view.block(36.0);
+    let width = (INNER - GAP) / 2.0;
+    let action = Action::InstallUpdate;
+    let place = area(EDGE, top, width, 36.0);
+    view.button(place, "Nainstalovat", Font::Normal, true, action);
+    let place = area(EDGE + width + GAP, top, width, 36.0);
+    view.button(place, "Později", Font::Normal, false, Action::Close);
 }
 
 fn notice(view: &mut View, text: &str) {

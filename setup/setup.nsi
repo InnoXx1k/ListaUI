@@ -1,5 +1,5 @@
 ; Installer of ListaUI for one user, without administrator rights.
-; Build: makensis -DVERSION=0.4.0 -DEXE=path\to\ListaUI.exe setup.nsi
+; Build: makensis -DVERSION=0.0.4 -DEXE=path\to\ListaUI.exe setup.nsi
 ; The bar runs it with /S to update itself.
 
 Target amd64-unicode

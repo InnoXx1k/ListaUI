@@ -1,7 +1,7 @@
 //! What the user chose, kept in `%APPDATA%\ListaUI\settings.json`.
 
 use crate::apps::App;
-use crate::wallpaper::Wallpaper;
+use crate::wallpaper::Motif;
 use crate::weather::City;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -72,6 +72,8 @@ pub struct Placed {
     pub kind: DesktopWidget,
     /// Pixels of the whole desktop; None until the user moves it.
     pub position: Option<(i32, i32)>,
+    /// None until the user changes it.
+    pub size: Option<(f32, f32)>,
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -99,7 +101,9 @@ pub struct Settings {
     pub update: bool,
     pub desktop: Vec<Placed>,
     /// Our wallpaper that is in use.
-    pub wallpaper: Option<Wallpaper>,
+    pub motif: Option<Motif>,
+    /// Random number that the wallpapers are made from.
+    pub variant: u32,
     /// Picture to go back to.
     pub original_wallpaper: Option<String>,
     /// How the Windows taskbar was set before the bar changed it.
@@ -123,7 +127,8 @@ impl Default for Settings {
             took_pins: false,
             update: true,
             desktop: Vec::new(),
-            wallpaper: None,
+            motif: None,
+            variant: 1_888_712,
             original_wallpaper: None,
             taskbar_autohide: None,
         }

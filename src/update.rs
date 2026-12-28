@@ -7,24 +7,34 @@ use crate::http;
 use serde::Deserialize;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use windows::Win32::Foundation::E_FAIL;
 use windows::Win32::Security::Cryptography::{BCRYPT_SHA256_ALG_HANDLE, BCryptHash};
 use windows::core::{Error, Result};
 
 const LATEST: &str = "https://api.github.com/repos/InnoXx1k/ListaUI/releases/latest";
 const INSTALLER: &str = "ListaUI-setup.exe";
-const BETWEEN_CHECKS: Duration = Duration::from_secs(6 * 60 * 60);
+const BETWEEN_CHECKS: Duration = Duration::from_secs(24 * 60 * 60);
+/// Right after signing in, the computer is often still offline.
+const AFTER_FAILURE: Duration = Duration::from_secs(10 * 60);
 
 #[derive(Clone, PartialEq, Debug)]
 pub enum Update {
+    /// Nobody asked for new versions yet.
+    Unknown,
     Checking,
     UpToDate,
     Failed(String),
-    /// The installer is downloaded and can be started.
-    Ready(PathBuf),
+    Ready(Download),
     /// Only an installed bar can be replaced.
     NotInstalled,
+}
+
+/// The installer of a new version, which waits for the user.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Download {
+    pub version: String,
+    installer: PathBuf,
 }
 
 #[derive(Deserialize)]
@@ -41,28 +51,40 @@ struct Asset {
     digest: String,
 }
 
-pub struct Updates(Arc<Mutex<Update>>);
+pub struct Updates {
+    update: Arc<Mutex<Update>>,
+    checked: Option<Instant>,
+}
 
 impl Updates {
-    pub fn start() -> Self {
-        let update = Arc::new(Mutex::new(Update::Checking));
-        let shared = update.clone();
+    pub fn new() -> Self {
+        Self {
+            update: Arc::new(Mutex::new(Update::Unknown)),
+            checked: None,
+        }
+    }
+
+    /// Looks for a new version when it is time to.
+    pub fn check(&mut self) {
+        let wait = match self.get() {
+            Update::Checking | Update::Ready(_) | Update::NotInstalled => return,
+            Update::Failed(_) => AFTER_FAILURE,
+            Update::Unknown | Update::UpToDate => BETWEEN_CHECKS,
+        };
+        if self.checked.is_some_and(|checked| checked.elapsed() < wait) {
+            return;
+        }
+        self.checked = Some(Instant::now());
+        *self.update.lock().unwrap() = Update::Checking;
+        let shared = self.update.clone();
         std::thread::spawn(move || {
-            loop {
-                let found = find().unwrap_or_else(|error| Update::Failed(error.message()));
-                let finished = matches!(found, Update::Ready(_) | Update::NotInstalled);
-                *shared.lock().unwrap() = found;
-                if finished {
-                    return;
-                }
-                std::thread::sleep(BETWEEN_CHECKS);
-            }
+            let found = find().unwrap_or_else(|error| Update::Failed(error.message()));
+            *shared.lock().unwrap() = found;
         });
-        Self(update)
     }
 
     pub fn get(&self) -> Update {
-        self.0.lock().unwrap().clone()
+        self.update.lock().unwrap().clone()
     }
 }
 
@@ -85,12 +107,19 @@ fn find() -> Result<Update> {
     }
     let path = std::env::temp_dir().join(INSTALLER);
     std::fs::write(&path, installer)?;
-    Ok(Update::Ready(path))
+    Ok(Update::Ready(Download {
+        version: release.tag_name.trim_start_matches('v').to_string(),
+        installer: path,
+    }))
 }
 
-pub fn install(installer: &PathBuf) -> Result<()> {
-    std::process::Command::new(installer).arg("/S").spawn()?;
-    Ok(())
+impl Download {
+    pub fn install(&self) -> Result<()> {
+        std::process::Command::new(&self.installer)
+            .arg("/S")
+            .spawn()?;
+        Ok(())
+    }
 }
 
 fn fail(text: String) -> Error {
@@ -116,7 +145,7 @@ mod tests {
     #[test]
     fn compares_versions_as_numbers() {
         assert!(version("v0.10.0") > version("0.9.3"));
-        assert!(version("v0.4.0") <= version("0.4.0"));
+        assert!(version("v0.0.4") <= version("0.0.4"));
     }
 
     #[test]

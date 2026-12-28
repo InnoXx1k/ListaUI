@@ -5,7 +5,7 @@ use crate::graphics::{Align, Font, area};
 use crate::model::Model;
 use crate::settings::{DesktopWidget, Meter, Settings, Theme};
 use crate::update::Update;
-use crate::wallpaper::Wallpaper;
+use crate::wallpaper::{Motif, Wallpaper};
 
 const SETTINGS_WIDTH: f32 = 640.0;
 const SIDEBAR: f32 = 170.0;
@@ -80,7 +80,7 @@ pub fn settings(model: &Model, page: Page) -> View {
         Page::Desktop => {
             rows.heading("Plocha");
             rows.note("Widgety se schovají a zastaví, když otevřeš okno.");
-            rows.note("Přetáhneš je myší, kam chceš.");
+            rows.note("Přetáhneš je myší a velikost změníš za okraj.");
             for (kind, name, note) in [
                 (DesktopWidget::Calendar, "Kalendář", "Aktuální měsíc"),
                 (
@@ -100,14 +100,20 @@ pub fn settings(model: &Model, page: Page) -> View {
             let note = "Lišta naběhne sama po přihlášení";
             let on = model.autostart;
             rows.switch_row("Spouštět s Windows", note, on, Action::ToggleAutostart);
-            let note = match &model.update {
-                Update::Checking => "Hledám novou verzi…".into(),
-                Update::UpToDate => "Máš nejnovější verzi".into(),
-                Update::Ready(_) => "Nová verze je stažená".into(),
-                Update::NotInstalled => "Fungují jen po instalaci přes setup".into(),
-                Update::Failed(error) => format!("Kontrola se nepovedla: {error}"),
-            };
-            rows.switch("Automatické aktualizace", &note, Switch::Update, settings);
+            let note = "Po spuštění a pak jednou denně, instalace až po potvrzení";
+            let name = "Hledat aktualizace automaticky";
+            rows.switch(name, note, Switch::Update, settings);
+            match &model.update {
+                Update::Unknown => {}
+                Update::Checking => rows.note("Hledám novou verzi…"),
+                Update::UpToDate => rows.note("Máš nejnovější verzi."),
+                Update::Ready(download) => {
+                    let text = format!("Nainstalovat verzi {}", download.version);
+                    rows.buttons(vec![(text, Action::InstallUpdate, true)]);
+                }
+                Update::NotInstalled => rows.note("Aktualizace jdou jen po instalaci přes setup."),
+                Update::Failed(error) => rows.note(&format!("Hledání se nepovedlo: {error}")),
+            }
             rows.note("Otevřený program v Rustu s licencí GPLv3.");
             rows.note("Připojuje se jen na Open-Meteo kvůli počasí a na GitHub.");
         }
@@ -169,27 +175,41 @@ impl Rows {
     fn wallpapers(&mut self, settings: &Settings) {
         const HEIGHT: f32 = 106.0;
         let width = (Self::WIDTH - GAP) / 2.0;
-        for pair in Wallpaper::ALL.chunks(2) {
+        for pair in Motif::ALL.chunks(2) {
             let top = self.next(HEIGHT + 20.0);
-            for (index, &wallpaper) in pair.iter().enumerate() {
+            for (index, &motif) in pair.iter().enumerate() {
                 let left = Self::LEFT + index as f32 * (width + GAP);
                 let place = area(left, top, width, HEIGHT);
-                let set = Some(Action::SetWallpaper(Some(wallpaper)));
+                let wallpaper = Wallpaper {
+                    motif,
+                    variant: settings.variant,
+                };
+                let set = Some(Action::SetWallpaper(Some(motif)));
                 self.view.add(place, Look::Wallpaper(wallpaper), set);
-                if settings.wallpaper == Some(wallpaper) {
+                if settings.motif == Some(motif) {
                     self.view.add(place, Look::Outline, None);
                 }
                 let label = area(left + 4.0, top + HEIGHT + 2.0, width, 18.0);
                 let style = (Font::Small, Align::Left);
-                self.view.text(label, wallpaper.name(), style, 0.8);
+                self.view.text(label, motif.name(), style, 0.8);
             }
         }
-        if settings.wallpaper.is_some() {
-            let top = self.next(32.0);
-            let place = area(Self::LEFT, top, Self::WIDTH, 32.0);
-            let back = Action::SetWallpaper(None);
+        let mut buttons = vec![("Zamíchat tapety".into(), Action::ShuffleWallpapers, false)];
+        if settings.original_wallpaper.is_some() {
+            buttons.push(("Vrátit původní".into(), Action::SetWallpaper(None), false));
+        }
+        self.buttons(buttons);
+    }
+
+    /// Two buttons fit next to each other.
+    fn buttons(&mut self, buttons: Vec<(String, Action, bool)>) {
+        let width = (Self::WIDTH - GAP) / 2.0;
+        let top = self.next(34.0);
+        for (index, (text, action, selected)) in buttons.into_iter().enumerate() {
+            let left = Self::LEFT + index as f32 * (width + GAP);
+            let place = area(left, top, width, 34.0);
             self.view
-                .button(place, "Vrátit původní tapetu", Font::Normal, false, back);
+                .button(place, &text, Font::Normal, selected, action);
         }
     }
 

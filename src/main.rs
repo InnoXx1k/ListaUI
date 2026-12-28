@@ -12,6 +12,7 @@ mod desktop;
 mod gpu;
 mod graphics;
 mod http;
+mod jump_list;
 mod keys;
 mod media;
 mod model;

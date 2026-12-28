@@ -101,6 +101,11 @@ impl Canvas {
                         .and_then(|icon| self.surface.load_icon(icon));
                     self.icons.insert(path.clone(), icon.ok());
                 }
+                Look::FileIcon { file, index } if !self.icons.contains_key(&key(file, *index)) => {
+                    let icon = windows_list::icon_in_file(file, *index, width)
+                        .and_then(|icon| self.surface.load_handle(icon.0));
+                    self.icons.insert(key(file, *index), icon.ok());
+                }
                 Look::Thumbnail { id, bmp, .. } if !self.thumbnails.contains_key(id) => {
                     let picture = self.surface.load_thumbnail(bmp.bytes());
                     self.thumbnails.insert(*id, picture.ok());
@@ -108,8 +113,10 @@ impl Canvas {
                 Look::Wallpaper(one) if !self.wallpapers.contains_key(one) => {
                     let height = self.screen.pixels(item.area.bottom - item.area.top);
                     let bmp = one.render(width as usize, height as usize);
-                    self.wallpapers
-                        .insert(*one, self.surface.load_picture(&bmp)?);
+                    let picture = self.surface.load_picture(&bmp)?;
+                    // Another variant replaces the previous one.
+                    self.wallpapers.retain(|old, _| old.motif != one.motif);
+                    self.wallpapers.insert(*one, picture);
                 }
                 _ => continue,
             }
@@ -265,6 +272,11 @@ impl Canvas {
                     surface.text(&letter, style, place, palette.text, 0.8)?;
                 }
             },
+            Look::FileIcon { file, index } => {
+                if let Some(Some(icon)) = self.icons.get(&key(file, *index)) {
+                    surface.picture(icon, place, 1.0);
+                }
+            }
             Look::Thumbnail { id, whole, .. } => {
                 if let Some(Some(picture)) = self.thumbnails.get(id) {
                     if *whole {
@@ -372,4 +384,9 @@ impl Canvas {
             palette.text
         }
     }
+}
+
+/// Name of an icon from a file among the others.
+fn key(file: &str, index: i32) -> String {
+    format!("{file},{index}")
 }

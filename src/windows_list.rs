@@ -1,16 +1,16 @@
 //! Open application windows: listing, icons, switching.
 
+use crate::apps::{APPS_FOLDER, Owner, text};
+use crate::tray;
+use std::ffi::c_void;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows::Win32::Graphics::Gdi::HBITMAP;
-use windows::Win32::Storage::EnhancedStorage::PKEY_AppUserModel_ID;
-use windows::Win32::System::Com::CoTaskMemFree;
-use windows::Win32::System::Com::StructuredStorage::PropVariantToStringAlloc;
+use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use windows::Win32::System::Threading::*;
-use windows::Win32::UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow};
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
-use windows::core::{BOOL, HSTRING, PWSTR, Result};
+use windows::core::{BOOL, Error, GUID, HRESULT, HSTRING, IUnknown, PWSTR, Result, interface};
 
 pub fn open_windows() -> Result<Vec<HWND>> {
     let mut windows: Vec<HWND> = Vec::new();
@@ -102,25 +102,63 @@ pub fn icon(path: &str, size: i32) -> Result<HBITMAP> {
     }
 }
 
-/// Store apps all share one host process, so they are found by their app id.
-pub fn shell_path(window: HWND) -> Result<String> {
-    let mut buffer = [0u16; 64];
-    let length = unsafe { GetClassNameW(window, &mut buffer) } as usize;
-    if String::from_utf16_lossy(&buffer[..length]) == "ApplicationFrameWindow" {
-        Ok(format!("shell:AppsFolder\\{}", app_id(window)?))
-    } else {
-        exe_path(window)
+/// Icon with this number in a program or a library.
+pub fn icon_in_file(file: &str, index: i32, size: i32) -> Result<tray::Picture> {
+    let mut icon = HICON::default();
+    unsafe {
+        let file = HSTRING::from(file);
+        SHDefExtractIconW(&file, index, 0, Some(&mut icon), None, size as u32).ok()?;
     }
+    if icon.is_invalid() {
+        return Err(Error::from(E_FAIL));
+    }
+    Ok(tray::Picture(icon))
 }
 
+/// Finds out whose window it is, the same way as the Windows taskbar.
+pub fn owner(window: HWND) -> Owner {
+    // Empty for a program that Windows does not know.
+    let id = app_id(window).unwrap_or_default();
+    let mut buffer = [0u16; 64];
+    let length = unsafe { GetClassNameW(window, &mut buffer) } as usize;
+    // Store apps share one host process, so its file would say nothing.
+    let path = if String::from_utf16_lossy(&buffer[..length]) == "ApplicationFrameWindow" {
+        format!("{APPS_FOLDER}{id}")
+    } else {
+        // Empty for a program that hides its path; it still has its button.
+        exe_path(window).unwrap_or_default()
+    };
+    Owner { path, id }
+}
+
+/// Not documented, but Explorer groups windows by it. Only the methods up to
+/// the one we need are declared.
+#[interface("DE25675A-72DE-44B4-9373-05170450C140")]
+unsafe trait IApplicationResolver: IUnknown {
+    fn id_for_shortcut(&self) -> HRESULT;
+    fn id_for_shortcut_object(&self) -> HRESULT;
+    fn id_for_window(
+        &self,
+        window: HWND,
+        id: *mut PWSTR,
+        pinning_prevented: *mut c_void,
+        explicit: *mut c_void,
+        embedded: *mut c_void,
+    ) -> HRESULT;
+}
+
+const RESOLVER: GUID = GUID::from_u128(0x660B90C8_73A9_4B58_8CAE_355B7F55341B);
+
 fn app_id(window: HWND) -> Result<String> {
+    let none = std::ptr::null_mut();
     unsafe {
-        let store: IPropertyStore = SHGetPropertyStoreForWindow(window)?;
-        let value = store.GetValue(&PKEY_AppUserModel_ID)?;
-        let text = PropVariantToStringAlloc(&value)?;
-        let id = text.to_string();
-        CoTaskMemFree(Some(text.0 as *const _));
-        Ok(id?)
+        let resolver: IApplicationResolver =
+            CoCreateInstance(&RESOLVER, None, CLSCTX_INPROC_SERVER)?;
+        let mut id = PWSTR::null();
+        resolver
+            .id_for_window(window, &mut id, none, none, none)
+            .ok()?;
+        text(id)
     }
 }
 

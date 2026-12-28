@@ -20,12 +20,33 @@ pub struct App {
 }
 
 impl App {
-    /// Whether a window with this path belongs to the program.
-    pub fn owns(&self, window_path: &str) -> bool {
-        [&self.path, &self.exe]
-            .iter()
-            .any(|path| path.eq_ignore_ascii_case(window_path))
+    /// AppUserModelID, by which Windows tells programs apart.
+    pub fn id(&self) -> Option<&str> {
+        self.path.strip_prefix(APPS_FOLDER)
     }
+
+    /// Whether a window of this owner belongs to the program.
+    pub fn owns(&self, owner: &Owner, installed: &[App]) -> bool {
+        let has_id = |app: &App| {
+            app.id()
+                .is_some_and(|id| id.eq_ignore_ascii_case(&owner.id))
+        };
+        has_id(self)
+            || self.path.eq_ignore_ascii_case(&owner.path)
+            // Several programs can share one file, such as apps made from web pages.
+            || self.exe.eq_ignore_ascii_case(&owner.path) && !installed.iter().any(has_id)
+    }
+}
+
+pub const APPS_FOLDER: &str = "shell:AppsFolder\\";
+
+/// Who a window belongs to.
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct Owner {
+    /// File of the program, or its place in the folder of apps.
+    pub path: String,
+    /// AppUserModelID; empty when Windows does not know it.
+    pub id: String,
 }
 
 #[derive(Clone, PartialEq, Default)]
@@ -83,7 +104,7 @@ fn installed() -> Result<Vec<App>> {
             };
             apps.push(App {
                 name: text(item.GetDisplayName(SIGDN_NORMALDISPLAY)?)?,
-                path: format!("shell:AppsFolder\\{id}"),
+                path: format!("{APPS_FOLDER}{id}"),
                 exe,
             });
         }

@@ -5,15 +5,17 @@ Plovoucí lišta pro Windows 11 v Rustu, která nahrazuje hlavní panel.
 - běží na každém monitoru a ukazuje okna, která jsou na něm
 - Start a hledání aplikací, souborů a webu, připínání aplikací na lištu;
   při prvním spuštění převezme aplikace připnuté na panelu Windows
+- pravý klik na aplikaci nabídne její vlastní položky (nové okno, nedávné soubory)
 - hudba, zvuk i po aplikacích, Wi-Fi, baterie, programy běžící na pozadí
 - baterie: výdrž, rychlost nabíjení, zdraví a počet nabití
 - vytížení počítače: co ukazuje, si vybereš, po kliknutí uvidíš, co bere nejvíc
 - historie schránky s hledáním a náhledem (Windows+V)
 - počasí, kalendář s událostmi, úkoly, časovač a oznámení z Windows
-- widgety na ploše, které se schovají a zastaví, když otevřeš okno
-- světlý a tmavý vzhled, čtyři vlastní tapety, okno nastavení
+- widgety na ploše: tažením za okraj změníš velikost a podle ní se upraví obsah;
+  když otevřeš okno, schovají se a zastaví
+- světlý a tmavý vzhled, čtyři vlastní tapety, které jdou náhodně zamíchat
 - lišta se sama skrývá a vyjede po dotyku spodního okraje;
-  kdo ji chce vidět pořád, má místo ní pás přes celou šířku
+  kdo ji chce vidět pořád, vypne skrývání tady nebo ve Windows a má pás přes celou šířku
 
 ## Instalace
 
@@ -21,8 +23,8 @@ Stáhni `ListaUI-setup.exe` z [Releases](https://github.com/InnoXx1k/ListaUI/rel
 a proklikej ho. Nepotřebuje práva správce. Soubor není podepsaný, takže Windows
 může při prvním spuštění varovat.
 
-Nové verze si program stahuje sám z Releases (jde vypnout). Před instalací ověří
-otisk SHA-256, který uvádí GitHub.
+Nové verze program hledá po spuštění a pak jednou denně (jde vypnout). Stáhne je,
+ověří otisk SHA-256, který uvádí GitHub, a nainstaluje je až po potvrzení.
 
 Pravý klik na lištu → **Ukončit ListaUI** vrátí původní hlavní panel. Kdyby proces
 někdo násilně ukončil, spusť ListaUI znovu a ukonči ji z nabídky.
@@ -44,7 +46,12 @@ Z Linuxu (potřebuje mingw-w64):
 `cargo build --release --target x86_64-pc-windows-gnu`
 
 Instalátor (potřebuje [NSIS](https://nsis.sourceforge.io/)):
-`makensis -DVERSION=0.4.0 -DEXE=<cesta k ListaUI.exe> setup/setup.nsi`
+`makensis -DVERSION=0.0.4 -DEXE=<cesta k ListaUI.exe> setup/setup.nsi`
+
+## Vydání
+
+Zvyš verzi v `Cargo.toml`, napiš změny do `setup/novinky.md` a pošli to do `main`.
+GitHub Actions projdou testy na Windows a vydají novou verzi samy.
 
 ## Kód
 
@@ -55,9 +62,9 @@ Instalátor (potřebuje [NSIS](https://nsis.sourceforge.io/)):
 | `model.rs`, `settings.rs` | data pro lišty a okna, uložené nastavení |
 | `bar.rs` | lišta na jednom monitoru |
 | `panel.rs`, `views.rs`, `views/` | vyskakovací okna a jejich obsah |
-| `desktop.rs`, `wallpaper.rs` | widgety na ploše a tapety |
+| `desktop.rs`, `wallpaper.rs`, `wallpaper/` | widgety na ploše a tapety |
 | `canvas.rs`, `graphics.rs` | kreslení přes Direct2D |
-| `apps.rs`, `taskbar_pins.rs`, `windows_list.rs` | aplikace, připnuté na panelu Windows, otevřená okna |
+| `apps.rs`, `taskbar_pins.rs`, `windows_list.rs`, `jump_list.rs` | aplikace, připnuté na panelu Windows, otevřená okna, jejich nabídky |
 | `status.rs`, `stats.rs`, `battery.rs`, `gpu.rs`, `processes.rs` | stav počítače a využití programů |
 | `sound.rs`, `network.rs`, `media.rs` | zvuk, síť, přehrávače |
 | `clipboard.rs`, `notifications.rs`, `tray.rs` | schránka, oznámení, programy na pozadí |

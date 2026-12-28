@@ -1,6 +1,6 @@
 //! Reads what the user has pinned on the Windows taskbar. Changes nothing there.
 
-use crate::apps::{App, text};
+use crate::apps::{APPS_FOLDER, App, text};
 use windows::Win32::Storage::EnhancedStorage::{PKEY_AppUserModel_ID, PKEY_Link_TargetParsingPath};
 use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
 use windows::Win32::UI::Shell::*;
@@ -45,7 +45,7 @@ pub fn read(installed: &[App]) -> Result<Vec<App>> {
 /// The installed program behind a pin, or the file it opens. None for a pin
 /// that leads nowhere, for example to an uninstalled program.
 fn program(installed: &[App], name: String, id: &str, target: &str) -> Option<App> {
-    let path = format!("shell:AppsFolder\\{id}");
+    let path = format!("{APPS_FOLDER}{id}");
     let by_id = installed
         .iter()
         .find(|app| app.path.eq_ignore_ascii_case(&path));

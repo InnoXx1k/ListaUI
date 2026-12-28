@@ -1,0 +1,49 @@
+# Publishes the version from Cargo.toml, unless it is already published.
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo test --locked
+
+  release:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TARGET: x86_64-pc-windows-gnu
+    steps:
+      - uses: actions/checkout@v7
+      - name: Find the version
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          tags=$(gh release list --json tagName --jq '.[].tagName')
+          if ! grep -qxF "v$version" <<< "$tags"; then
+            echo "NEW=true" >> "$GITHUB_ENV"
+          fi
+      - name: Build
+        if: env.NEW
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mingw-w64 nsis
+          rustup target add "$TARGET"
+          cargo build --release --locked --target "$TARGET"
+          makensis -V2 -DVERSION="$VERSION" -DEXE="$PWD/target/$TARGET/release/ListaUI.exe" setup/setup.nsi
+          zip -j PanelUI.zip setup/ListaUI-setup.exe
+      - name: Publish
+        if: env.NEW
+        run: |
+          gh release create "v$VERSION" setup/ListaUI-setup.exe PanelUI.zip \
+            --target "$GITHUB_SHA" --title "ListaUI v$VERSION" --notes-file setup/novinky.md

@@ -75,12 +75,12 @@ pub fn restore_taskbars() {
     show_taskbars();
 }
 
-fn taskbar_autohides() -> bool {
+pub fn taskbar_autohides() -> bool {
     let mut data = appbar(HWND::default());
     unsafe { SHAppBarMessage(ABM_GETSTATE, &mut data) as u32 & ABS_AUTOHIDE != 0 }
 }
 
-fn set_taskbar_autohide(autohide: bool) {
+pub fn set_taskbar_autohide(autohide: bool) {
     let mut data = appbar(main_taskbar().unwrap_or_default());
     data.lParam = LPARAM(if autohide {
         ABS_AUTOHIDE

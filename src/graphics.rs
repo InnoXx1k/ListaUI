@@ -202,6 +202,7 @@ fn wrapped(format: IDWriteTextFormat) -> Result<IDWriteTextFormat> {
 pub struct Surface {
     graphics: Rc<Graphics>,
     hwnd: HWND,
+    scale: f32,
     target: ID2D1DCRenderTarget,
     brush: ID2D1SolidColorBrush,
     dc: HDC,
@@ -228,6 +229,7 @@ impl Surface {
             Ok(Self {
                 graphics,
                 hwnd,
+                scale,
                 brush: target.CreateSolidColorBrush(&WHITE, None)?,
                 target,
                 dc: CreateCompatibleDC(None),
@@ -558,6 +560,14 @@ impl Surface {
                 side,
                 side,
             );
+            // Between pixels the picture would be blurred.
+            let snap = |dips: f32| (dips * self.scale).round() / self.scale;
+            let area = self::area(
+                snap(area.left),
+                snap(area.top),
+                snap(area.right - area.left),
+                snap(area.bottom - area.top),
+            );
             self.target.DrawBitmap(
                 picture,
                 Some(&area),
@@ -568,13 +578,20 @@ impl Surface {
         }
     }
 
+    /// Icon from the shell. Takes over the bitmap.
     pub fn load_icon(&self, icon: HBITMAP) -> Result<Bitmap> {
         unsafe {
-            let source = self.graphics.imaging.CreateBitmapFromHBITMAP(
-                icon,
-                HPALETTE::default(),
-                WICBitmapUsePremultipliedAlpha,
-            );
+            let read = |alpha| {
+                let imaging = &self.graphics.imaging;
+                imaging.CreateBitmapFromHBITMAP(icon, HPALETTE::default(), alpha)
+            };
+            let mut source = read(WICBitmapUsePremultipliedAlpha);
+            // Windows returns either kind and does not say which one it is.
+            if let Ok(bitmap) = &source
+                && !is_premultiplied(bitmap)?
+            {
+                source = read(WICBitmapUseAlpha);
+            }
             let _ = DeleteObject(icon.into());
             self.load(&source?.into())
         }
@@ -674,5 +691,20 @@ fn rounded(rect: Area, radius: f32) -> D2D1_ROUNDED_RECT {
         rect,
         radiusX: radius,
         radiusY: radius,
+    }
+}
+
+/// Colours multiplied by alpha are never brighter than the alpha itself.
+fn is_premultiplied(bitmap: &IWICBitmap) -> Result<bool> {
+    let (mut width, mut height) = (0, 0);
+    unsafe {
+        bitmap.GetSize(&mut width, &mut height)?;
+        let mut pixels = vec![0; (width * height * 4) as usize];
+        bitmap.CopyPixels(std::ptr::null(), width * 4, &mut pixels)?;
+        Ok(pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .all(|pixel| pixel[..3].iter().all(|color| *color <= pixel[3])))
     }
 }

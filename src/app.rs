@@ -1,6 +1,6 @@
 //! Ties it together: one bar per screen, at most one open panel, and the main loop.
 
-use crate::apps::{self, App as Program, Apps};
+use crate::apps::{self, APPS_FOLDER, App as Program, Apps, Owner};
 use crate::bar::{self, Bar, Kind, Widget};
 use crate::clipboard::{self, Clipboard};
 use crate::desktop;
@@ -17,11 +17,12 @@ use crate::stats::Loads;
 use crate::status::Status;
 use crate::taskbar_pins;
 use crate::tray::{self, Click, Tray};
-use crate::update::{self, Update, Updates};
-use crate::views::{Action, Details, State, Tab};
-use crate::wallpaper::{self, Wallpaper};
+use crate::update::{Update, Updates};
+use crate::views::menu::{Choice, Row};
+use crate::views::{Action, Details, Page, State, Tab};
+use crate::wallpaper::{self, Motif, Wallpaper};
 use crate::weather::Forecast;
-use crate::{autostart, keys, network, sound, system, windows_list};
+use crate::{autostart, jump_list, keys, network, sound, system, views, window, windows_list};
 use std::rc::Rc;
 use windows::Win32::Foundation::*;
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
@@ -29,7 +30,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VIRTUAL_KEY,
 };
 use windows::Win32::UI::WindowsAndMessaging::*;
-use windows::core::{HSTRING, Result};
+use windows::core::Result;
 
 const FRAME_MS: u32 = 16;
 const POLL_MS: u32 = 200;
@@ -37,6 +38,8 @@ const POLL_MS: u32 = 200;
 const POLLS_PER_READING: u32 = 5;
 /// How long a notice stays: 10 seconds.
 const NOTICE_POLLS: u32 = 50;
+/// An offer of a new version stays for a minute.
+const OFFER_POLLS: u32 = 300;
 /// How long to wait for the window to paste into: half a second.
 const PASTE_FRAMES: u32 = 30;
 
@@ -53,12 +56,13 @@ pub struct App {
     model: Model,
     tray: Tray,
     /// The installer is running and will close the bar.
-    updating: bool,
+    update_offered: bool,
     polls: u32,
     screens: Vec<Screen>,
     bars: Vec<Bar>,
     widgets: Vec<desktop::Widget>,
     panel: Option<Panel>,
+    menu: Option<Panel>,
     /// A notice and the polls until it goes away.
     notice: Option<(Panel, u32)>,
     /// Window to paste into once it is active, and the frames left for that.
@@ -91,23 +95,24 @@ impl App {
                 installed: apps.get(),
                 recent: Vec::new(),
                 autostart: autostart::is_on(),
-                update: Update::Checking,
+                update: Update::Unknown,
                 usage: Vec::new(),
             },
             clipboard,
             center: Center::start(),
             apps,
-            updates: Updates::start(),
+            updates: Updates::new(),
             processes: Processes::default(),
             tray: Tray::new()?,
             media,
             loads,
-            updating: false,
+            update_offered: false,
             polls: 0,
             screens: Vec::new(),
             bars: Vec::new(),
             widgets: Vec::new(),
             panel: None,
+            menu: None,
             notice: None,
             paste: None,
         })
@@ -150,6 +155,7 @@ impl App {
             self.model.status = Status::read(&mut self.loads, &self.media)?;
             self.read_usage()?;
             self.follow_colors()?;
+            self.follow_taskbar()?;
         } else {
             self.model.status.refresh_quick(&self.media);
         }
@@ -202,6 +208,23 @@ impl App {
         Ok(())
     }
 
+    /// Whoever turns off hiding in the settings of Windows wants to see the bar
+    /// all the time. The space must belong to our bar, not to the hidden one.
+    fn follow_taskbar(&mut self) -> Result<()> {
+        if system::main_taskbar().is_none() || system::taskbar_autohides() {
+            return Ok(());
+        }
+        system::set_taskbar_autohide(true);
+        let settings = &mut self.model.settings;
+        settings.taskbar_autohide = Some(false);
+        let changed = std::mem::replace(&mut settings.autohide, false);
+        settings.save()?;
+        if changed {
+            self.rebuild_bars()?;
+        }
+        Ok(())
+    }
+
     /// Finds out which programs are behind the opened meter.
     fn read_usage(&mut self) -> Result<()> {
         let state = self.panel.as_ref().map(|panel| &panel.state.details);
@@ -214,18 +237,19 @@ impl App {
         Ok(())
     }
 
-    /// Waits until the user is not in the middle of something.
+    /// A new version is offered once, then it waits in the settings.
     fn follow_updates(&mut self) -> Result<()> {
+        if self.model.settings.update {
+            self.updates.check();
+        }
         self.model.update = self.updates.get();
-        if let Update::Ready(installer) = &self.model.update
+        if let Update::Ready(download) = &self.model.update
             && self.model.settings.update
-            && !self.updating
-            && self.panel.is_none()
+            && !self.update_offered
+            && self.notice.is_none()
         {
-            self.updating = true;
-            if let Err(error) = update::install(installer) {
-                self.notify(format!("Aktualizace se nespustila: {error}"))?;
-            }
+            self.update_offered = true;
+            self.show_notice(Details::UpdateReady(download.version.clone()), OFFER_POLLS)?;
         }
         Ok(())
     }
@@ -250,15 +274,18 @@ impl App {
     }
 
     fn notify(&mut self, text: String) -> Result<()> {
+        self.show_notice(Details::Notice(text), NOTICE_POLLS)
+    }
+
+    fn show_notice(&mut self, details: Details, polls: u32) -> Result<()> {
         // Without a screen there is nobody to tell.
         if let Some(&screen) = self.screens.first() {
             system::sound_alert();
             let middle = (screen.rect.left + screen.rect.right) / 2;
-            let details = Details::Notice(text);
             let graphics = self.graphics.clone();
             let widget = Widget::Notice;
             let panel = Panel::open(graphics, screen, widget, middle, details, &self.model)?;
-            self.notice = Some((panel, NOTICE_POLLS));
+            self.notice = Some((panel, polls));
         }
         Ok(())
     }
@@ -272,6 +299,9 @@ impl App {
             if let Some(panel) = &mut self.panel {
                 panel.refresh();
             }
+            if let Some(menu) = &mut self.menu {
+                menu.refresh();
+            }
         }
         Ok(())
     }
@@ -281,6 +311,7 @@ impl App {
         let screens = screens::all();
         if screens != self.screens {
             self.panel = None;
+            self.menu = None;
             self.screens = screens;
             self.rebuild_bars()?;
             self.rebuild_widgets()?;
@@ -290,13 +321,15 @@ impl App {
 
     fn animate(&mut self) -> Result<()> {
         for bar in &mut self.bars {
-            let in_use = self
-                .panel
-                .as_ref()
-                .is_some_and(|panel| panel.keeps_bar(&bar.screen));
+            let mut opened = self.panel.iter().chain(&self.menu);
+            let in_use = opened.any(|panel| panel.keeps_bar(&bar.screen));
             bar.animate(&self.model, in_use)?;
         }
-        if self.panel.as_ref().is_some_and(Panel::is_abandoned) {
+        if self.menu.as_ref().is_some_and(Panel::is_abandoned) {
+            self.menu = None;
+        }
+        // Start stays open under its menu.
+        if self.menu.is_none() && self.panel.as_ref().is_some_and(Panel::is_abandoned) {
             self.panel = None;
         }
         for widget in &mut self.widgets {
@@ -305,6 +338,9 @@ impl App {
         self.paste_when_ready();
         if let Some((notice, _)) = &mut self.notice {
             notice.animate()?;
+        }
+        if let Some(menu) = &mut self.menu {
+            menu.animate()?;
         }
         match &mut self.panel {
             Some(panel) => panel.animate(),
@@ -327,6 +363,9 @@ impl App {
     fn handle(&mut self, msg: &MSG) -> Result<()> {
         if msg.message == WM_MOUSEMOVE {
             track_mouse_leave(msg.hwnd);
+            let widget = self.widgets.iter().find(|widget| widget.hwnd == msg.hwnd);
+            let shape = widget.map(|widget| widget.pointer(point(msg.lParam)));
+            window::point_with(shape.unwrap_or(IDC_ARROW));
         }
         if msg.hwnd.is_invalid() {
             return match msg.message {
@@ -335,14 +374,29 @@ impl App {
                 _ => Ok(()),
             };
         }
-        if let Some((notice, _)) = &self.notice
+        if let Some((notice, _)) = &mut self.notice
             && notice.hwnd == msg.hwnd
         {
-            // Its only button closes it, so a click anywhere does the same.
-            if msg.message == WM_LBUTTONUP {
-                self.notice = None;
+            match msg.message {
+                WM_MOUSEMOVE => notice.mouse_move(point(msg.lParam)),
+                WM_MOUSELEAVE => notice.mouse_leave(),
+                WM_LBUTTONUP => {
+                    // Everything except the offer only closes it.
+                    let action = notice.action_at(point(msg.lParam));
+                    self.notice = None;
+                    if action == Some(Action::InstallUpdate) {
+                        self.perform(Action::InstallUpdate)?;
+                    }
+                }
+                _ => {}
             }
             return Ok(());
+        }
+        if self.menu.as_ref().is_some_and(|menu| menu.hwnd == msg.hwnd) {
+            return self.handle_menu(msg);
+        }
+        if msg.message == WM_LBUTTONDOWN {
+            self.menu = None;
         }
         if let Some(index) = self.bars.iter().position(|bar| bar.hwnd == msg.hwnd) {
             self.handle_bar(index, msg)
@@ -394,24 +448,70 @@ impl App {
         let widget = &mut self.widgets[index];
         let point = point(msg.lParam);
         match msg.message {
-            WM_MOUSEMOVE => widget.mouse_move(point),
+            WM_MOUSEMOVE => {
+                widget.mouse_move(point, &self.model)?;
+            }
             WM_MOUSELEAVE => widget.mouse_leave(),
             WM_LBUTTONDOWN => widget.mouse_down(point),
             WM_LBUTTONUP => match widget.mouse_up(point) {
-                desktop::Click::Moved(position) => {
-                    let kind = widget.kind;
+                desktop::Click::Placed(new) => {
                     let mut desktop = self.model.settings.desktop.iter_mut();
-                    if let Some(placed) = desktop.find(|placed| placed.kind == kind) {
-                        placed.position = Some(position);
+                    if let Some(placed) = desktop.find(|placed| placed.kind == new.kind) {
+                        *placed = new;
                     }
                     self.model.settings.save()?;
                 }
                 desktop::Click::On(Some(action)) => self.perform(action)?,
                 desktop::Click::On(None) => {}
             },
+            WM_RBUTTONUP => {
+                let (screen, rows) = (widget.screen, views::desktop::menu(widget.kind));
+                self.panel.take_if(|panel| !panel.is_window());
+                self.open_menu(screen, rows)?;
+            }
             _ => {}
         }
         Ok(())
+    }
+
+    fn handle_menu(&mut self, msg: &MSG) -> Result<()> {
+        let Some(menu) = &mut self.menu else {
+            return Ok(());
+        };
+        let action = match msg.message {
+            WM_MOUSEMOVE => {
+                menu.mouse_move(point(msg.lParam));
+                None
+            }
+            WM_MOUSELEAVE => {
+                menu.mouse_leave();
+                None
+            }
+            WM_LBUTTONUP => menu.mouse_up(point(msg.lParam)),
+            WM_KEYDOWN => {
+                let action = menu.key_down(VIRTUAL_KEY(msg.wParam.0 as u16));
+                menu.rebuild(&self.model)?;
+                action
+            }
+            _ => None,
+        };
+        let Some(action) = action else {
+            return Ok(());
+        };
+        let screen = menu.screen;
+        // While the menu is still active, Windows lets us activate the panel.
+        if let Some(panel) = &self.panel
+            && !panel.is_window()
+        {
+            system::bring_to_front(panel.hwnd);
+        }
+        self.menu = None;
+        if let Action::Choose(choice) = action
+            && let Err(error) = self.choose(choice, screen)
+        {
+            self.notify(format!("Nepovedlo se: {error}"))?;
+        }
+        self.rebuild_panel()
     }
 
     fn handle_panel(&mut self, msg: &MSG) -> Result<()> {
@@ -495,6 +595,11 @@ impl App {
                 keys::enable(self.model.settings.take_keys);
                 self.rebuild_bars()?;
             }
+            Action::InstallUpdate => {
+                if let Update::Ready(download) = &self.model.update {
+                    download.install()?;
+                }
+            }
             Action::ToggleAutostart => {
                 autostart::set(!self.model.autostart)?;
                 self.model.autostart = autostart::is_on();
@@ -517,13 +622,24 @@ impl App {
                 let count = desktop.len();
                 desktop.retain(|placed| placed.kind != kind);
                 if desktop.len() == count {
-                    let position = None;
-                    desktop.push(Placed { kind, position });
+                    desktop.push(Placed {
+                        kind,
+                        position: None,
+                        size: None,
+                    });
                 }
                 self.model.settings.save()?;
                 self.rebuild_widgets()?;
             }
-            Action::SetWallpaper(wallpaper) => self.set_wallpaper(wallpaper)?,
+            Action::SetWallpaper(motif) => self.set_wallpaper(motif)?,
+            Action::ShuffleWallpapers => {
+                self.model.settings.variant = wallpaper::random_variant();
+                match self.model.settings.motif {
+                    // The desktop changes too.
+                    Some(motif) => self.set_wallpaper(Some(motif))?,
+                    None => self.model.settings.save()?,
+                }
+            }
             Action::StartTimer => {
                 if let Some(Details::Home { minutes, .. }) = self.details() {
                     self.model.timer = Some(Timer::start(*minutes as u64));
@@ -658,11 +774,11 @@ impl App {
         Ok(())
     }
 
-    fn set_wallpaper(&mut self, chosen: Option<Wallpaper>) -> Result<()> {
+    fn set_wallpaper(&mut self, chosen: Option<Motif>) -> Result<()> {
         let settings = &mut self.model.settings;
         match chosen {
-            Some(chosen) => {
-                if settings.wallpaper.is_none() {
+            Some(motif) => {
+                if settings.original_wallpaper.is_none() {
                     settings.original_wallpaper = Some(wallpaper::current()?);
                 }
                 // The largest screen decides, smaller ones scale the picture.
@@ -671,7 +787,9 @@ impl App {
                     (rect.right - rect.left, rect.bottom - rect.top)
                 });
                 if let Some((width, height)) = sizes.max_by_key(|(width, _)| *width) {
-                    chosen.use_on_desktop(width as usize, height as usize);
+                    let variant = settings.variant;
+                    let wallpaper = Wallpaper { motif, variant };
+                    wallpaper.use_on_desktop(width as usize, height as usize);
                 }
             }
             None => {
@@ -680,7 +798,7 @@ impl App {
                 }
             }
         }
-        settings.wallpaper = chosen;
+        settings.motif = chosen;
         settings.save()
     }
 
@@ -748,89 +866,155 @@ impl App {
         pins.find(|app| bar::pin_number(app) == number)
     }
 
+    /// The menu of the bar or of a program on it.
     fn show_menu(&mut self, index: usize, kind: Option<Kind>) -> Result<()> {
         let bar = &self.bars[index];
-        let (hwnd, screen) = (bar.hwnd, bar.screen);
-        let mut entries = Vec::new();
-        let app = match kind {
+        let screen = bar.screen;
+        let rows = match kind {
             Some(Kind::App(window)) => {
-                entries.push((Choice::CloseWindow(window), "Zavřít okno"));
-                Some(self.program(bar.path_of(window)))
+                let owner = bar.owner_of(window);
+                let mut rows = self.program_rows(self.program(&owner), &owner.id);
+                rows.push(Row::Choice(Choice::CloseWindow(window)));
+                rows
             }
-            Some(Kind::Pinned(number)) => self.pinned(number).cloned(),
-            _ => None,
+            Some(Kind::Pinned(number)) => {
+                let Some(app) = self.pinned(number).cloned() else {
+                    return Ok(());
+                };
+                let id = app.id().unwrap_or_default().to_string();
+                self.program_rows(app, &id)
+            }
+            _ => [Choice::Settings, Choice::Quit].map(Row::Choice).into(),
         };
-        if let Some(app) = app.filter(|app| !app.path.is_empty()) {
-            let pinned = self.model.settings.bar_pins.contains(&app);
-            let name = if pinned {
-                "Odepnout z lišty"
-            } else {
-                "Připnout na lištu"
-            };
-            entries.insert(0, (Choice::PinToBar(app), name));
+        self.panel.take_if(|panel| !panel.is_window());
+        self.open_menu(screen, rows)
+    }
+
+    /// What the program offers, as on the Windows taskbar.
+    fn program_rows(&self, app: Program, id: &str) -> Vec<Row> {
+        let mut rows = Vec::new();
+        if !id.is_empty() {
+            match jump_list::read(id) {
+                Ok(sections) => {
+                    for section in sections {
+                        rows.push(Row::Heading(section.name));
+                        let entries = section.entries.into_iter().map(Choice::Open);
+                        rows.extend(entries.map(Row::Choice));
+                    }
+                }
+                Err(error) => {
+                    let text = format!("Nabídka se nenačetla: {}", error.message());
+                    rows.push(Row::Heading(text));
+                }
+            }
+            if !rows.is_empty() {
+                rows.push(Row::Line);
+            }
         }
-        entries.push((Choice::Settings, "Nastavení"));
-        entries.push((Choice::Quit, "Ukončit ListaUI"));
-        match choose_from_menu(hwnd, entries)? {
-            Some(Choice::Settings) => self.open_panel(screen, Widget::Settings, 0)?,
-            Some(choice) => self.choose(choice)?,
-            None => {}
+        // Nothing can be done with a program that hides its file.
+        if !app.path.is_empty() {
+            rows.push(Row::Choice(Choice::Launch(app.clone())));
+            rows.push(Row::Choice(self.pin_to_bar(app)));
         }
-        Ok(())
+        rows
     }
 
     /// The menu of a program in Start.
     fn show_program_menu(&mut self, path: &str) -> Result<()> {
-        let Some(hwnd) = self.panel.as_ref().map(|panel| panel.hwnd) else {
+        let Some(screen) = self.panel.as_ref().map(|panel| panel.screen) else {
             return Ok(());
         };
-        let app = self.program(path);
-        let settings = &self.model.settings;
-        let in_start = if settings.pinned.contains(&app) {
-            "Odepnout ze Startu"
+        let id = path.strip_prefix(APPS_FOLDER).unwrap_or_default().into();
+        let path = path.to_string();
+        let app = self.program(&Owner { path, id });
+        let in_start = if self.model.settings.pinned.contains(&app) {
+            Choice::UnpinFromStart(app.clone())
         } else {
-            "Připnout do Startu"
+            Choice::PinToStart(app.clone())
         };
-        let on_bar = if settings.bar_pins.contains(&app) {
-            "Odepnout z lišty"
-        } else {
-            "Připnout na lištu"
-        };
-        let entries = vec![
-            (Choice::PinToStart(app.clone()), in_start),
-            (Choice::PinToBar(app), on_bar),
-        ];
-        if let Some(choice) = choose_from_menu(hwnd, entries)? {
-            self.choose(choice)?;
-        }
-        self.rebuild_panel()
+        let choices = [in_start, self.pin_to_bar(app)];
+        self.open_menu(screen, choices.map(Row::Choice).into())
     }
 
-    fn choose(&mut self, choice: Choice) -> Result<()> {
+    fn pin_to_bar(&self, app: Program) -> Choice {
+        if self.model.settings.bar_pins.contains(&app) {
+            Choice::UnpinFromBar(app)
+        } else {
+            Choice::PinToBar(app)
+        }
+    }
+
+    fn open_menu(&mut self, screen: Screen, rows: Vec<Row>) -> Result<()> {
+        // Without a pointer there was no click.
+        if let Some(cursor) = system::cursor() {
+            let details = Details::Menu(rows);
+            let graphics = self.graphics.clone();
+            let widget = Widget::Menu;
+            let menu = Panel::open(graphics, screen, widget, cursor.x, details, &self.model)?;
+            self.menu = Some(menu);
+        }
+        Ok(())
+    }
+
+    fn choose(&mut self, choice: Choice, screen: Screen) -> Result<()> {
         let settings = &mut self.model.settings;
         match choice {
-            Choice::PinToBar(app) => toggle(&mut settings.bar_pins, app),
-            Choice::PinToStart(app) => toggle(&mut settings.pinned, app),
+            Choice::Open(entry) => {
+                self.panel = None;
+                entry.open()?;
+            }
+            Choice::Launch(app) => {
+                self.panel = None;
+                system::open(&app.path);
+            }
+            Choice::PinToBar(app) => settings.bar_pins.push(app),
+            Choice::UnpinFromBar(app) => settings.bar_pins.retain(|pinned| *pinned != app),
+            Choice::PinToStart(app) => settings.pinned.push(app),
+            Choice::UnpinFromStart(app) => settings.pinned.retain(|pinned| *pinned != app),
             Choice::CloseWindow(window) => windows_list::close(window),
+            Choice::City => {
+                let middle = (screen.rect.left + screen.rect.right) / 2;
+                return self.open_panel(screen, Widget::Weather, middle);
+            }
+            Choice::FirstSize(kind) => {
+                let mut desktop = settings.desktop.iter_mut();
+                if let Some(placed) = desktop.find(|placed| placed.kind == kind) {
+                    placed.size = None;
+                }
+                self.rebuild_widgets()?;
+            }
+            Choice::WidgetSettings => {
+                self.open_panel(screen, Widget::Settings, 0)?;
+                if let Some(panel) = &mut self.panel {
+                    panel.state.details = Details::Page(Page::Desktop);
+                    panel.rebuild(&self.model)?;
+                }
+                return Ok(());
+            }
+            Choice::HideWidget(kind) => {
+                return self.try_to_perform(Action::ToggleDesktop(kind));
+            }
+            Choice::Settings => return self.open_panel(screen, Widget::Settings, 0),
             Choice::Quit => unsafe { PostQuitMessage(0) },
-            Choice::Settings => {}
         }
         self.model.settings.save()
     }
 
-    /// The program behind a path of its window or its entry in Start.
-    fn program(&self, path: &str) -> Program {
+    /// The program that the window belongs to.
+    fn program(&self, owner: &Owner) -> Program {
         let settings = &self.model.settings;
+        let installed = &self.model.installed.apps;
         let known = settings.bar_pins.iter().chain(&settings.pinned);
-        let mut all = known.chain(self.model.installed.apps.iter());
-        if let Some(app) = all.find(|app| app.owns(path)) {
+        let mut all = known.chain(installed.iter());
+        if let Some(app) = all.find(|app| app.owns(owner, installed)) {
             return app.clone();
         }
+        let path = &owner.path;
         let name = path.rsplit('\\').next().unwrap_or(path);
         Program {
             name: name.trim_end_matches(".exe").to_string(),
-            path: path.to_string(),
-            exe: path.to_string(),
+            path: path.clone(),
+            exe: path.clone(),
         }
     }
 
@@ -857,41 +1041,4 @@ fn track_mouse_leave(hwnd: HWND) {
     };
     // Fails only for a window closed just now.
     let _ = unsafe { TrackMouseEvent(&mut event) };
-}
-
-fn toggle(pins: &mut Vec<Program>, app: Program) {
-    match pins.iter().position(|pinned| *pinned == app) {
-        Some(index) => {
-            pins.remove(index);
-        }
-        None => pins.push(app),
-    }
-}
-
-/// What the menus offer.
-enum Choice {
-    PinToBar(Program),
-    PinToStart(Program),
-    CloseWindow(HWND),
-    Settings,
-    Quit,
-}
-
-/// Returns None when the user chose nothing.
-fn choose_from_menu(hwnd: HWND, mut entries: Vec<(Choice, &str)>) -> Result<Option<Choice>> {
-    unsafe {
-        let menu = CreatePopupMenu()?;
-        for (index, (_, name)) in entries.iter().enumerate() {
-            AppendMenuW(menu, MF_STRING, index + 1, &HSTRING::from(*name))?;
-        }
-        let mut cursor = POINT::default();
-        GetCursorPos(&mut cursor)?;
-        // Without this the menu would not close when clicking elsewhere.
-        system::bring_to_front(hwnd);
-        let flags = TPM_RETURNCMD | TPM_NONOTIFY | TPM_BOTTOMALIGN;
-        let choice = TrackPopupMenu(menu, flags, cursor.x, cursor.y, None, hwnd, None);
-        DestroyMenu(menu)?;
-        // Zero means nothing.
-        Ok((choice.0 > 0).then(|| entries.swap_remove(choice.0 as usize - 1).0))
-    }
 }

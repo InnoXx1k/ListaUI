@@ -1,7 +1,7 @@
 //! The bar on one screen: islands with buttons, and how they move.
 //! Positions are in DIPs from the middle of the screen.
 
-use crate::apps::App;
+use crate::apps::{App, Owner};
 use crate::graphics::{Align, Area, Bitmap, Font, Graphics, Surface, area};
 use crate::model::Model;
 use crate::network::Connection;
@@ -49,6 +49,8 @@ pub enum Widget {
     Settings,
     /// Appears by itself, for example when the timer ends.
     Notice,
+    /// Opens after a right click.
+    Menu,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -72,7 +74,7 @@ impl Kind {
             Kind::Widget(Widget::Timer) => 58.0,
             Kind::Widget(Widget::Music) => 180.0,
             Kind::Widget(Widget::Network | Widget::Sound | Widget::Clipboard) => 34.0,
-            Kind::Widget(Widget::Tray | Widget::Settings | Widget::Notice) => 30.0,
+            Kind::Widget(Widget::Tray | Widget::Settings | Widget::Notice | Widget::Menu) => 30.0,
             Kind::Widget(Widget::Battery) => 62.0,
             Kind::Widget(Widget::Clock) => 80.0,
         }
@@ -200,8 +202,8 @@ pub struct Bar {
     pub screen: Screen,
     surface: Surface,
     buttons: Vec<Button>,
-    /// Paths of the programs behind the windows on this screen.
-    paths: HashMap<isize, String>,
+    /// Whose windows are on this screen, and how many times it was checked.
+    owners: HashMap<isize, (Owner, u32)>,
     /// The bar slides away when it is not used; otherwise its space is reserved.
     autohide: bool,
     /// 0 when the bar is in place, 1 when it is below the edge of the screen.
@@ -229,7 +231,7 @@ impl Bar {
             screen,
             surface,
             buttons: Vec::new(),
-            paths: HashMap::new(),
+            owners: HashMap::new(),
             autohide,
             hiding: Animated::new(0.0),
             unused_frames: 0,
@@ -352,7 +354,7 @@ impl Bar {
         let here: Vec<HWND> = on_screen
             .filter(|&window| self.screen.contains_window(window))
             .collect();
-        self.find_paths(&here);
+        self.find_owners(&here);
         for kind in self.wanted(&old, &here, model) {
             let button = match old.iter().position(|button| button.kind == kind) {
                 Some(index) => old.remove(index),
@@ -371,20 +373,23 @@ impl Bar {
     }
 
     /// Remembers whose windows are on this screen.
-    fn find_paths(&mut self, windows: &[HWND]) {
-        self.paths
+    fn find_owners(&mut self, windows: &[HWND]) {
+        // Some programs introduce themselves a moment after opening a window.
+        const CHECKS: u32 = 15;
+        self.owners
             .retain(|&window, _| windows.iter().any(|known| known.0 as isize == window));
         for &window in windows {
-            let path = self.paths.entry(window.0 as isize);
-            // Empty for a program that hides its path; it still has its button.
-            path.or_insert_with(|| windows_list::shell_path(window).unwrap_or_default());
+            let (owner, checks) = self.owners.entry(window.0 as isize).or_default();
+            if *checks < CHECKS {
+                *checks += 1;
+                *owner = windows_list::owner(window);
+            }
         }
     }
 
-    pub fn path_of(&self, window: HWND) -> &str {
-        self.paths
-            .get(&(window.0 as isize))
-            .map_or("", String::as_str)
+    pub fn owner_of(&self, window: HWND) -> Owner {
+        let owner = self.owners.get(&(window.0 as isize));
+        owner.map(|(owner, _)| owner.clone()).unwrap_or_default()
     }
 
     /// Pinned programs go first. Windows already on the bar keep their order,
@@ -412,7 +417,10 @@ impl Bar {
             .copied()
             .collect();
         for app in &settings.bar_pins {
-            let owns = |kind: &mut Kind| matches!(kind, Kind::App(window) if app.owns(self.path_of(*window)));
+            let owns = |kind: &mut Kind| {
+                matches!(kind, Kind::App(window)
+                    if app.owns(&self.owner_of(*window), &model.installed.apps))
+            };
             let mut running: Vec<Kind> = windows.extract_if(.., owns).collect();
             if running.is_empty() {
                 running.push(Kind::Pinned(pin_number(app)));
@@ -444,10 +452,7 @@ impl Bar {
     fn new_button(&self, kind: Kind, model: &Model) -> Result<Button> {
         let mut button = Button::new(kind);
         let (path, name) = match kind {
-            Kind::App(window) => (
-                self.path_of(window).to_string(),
-                windows_list::title(window),
-            ),
+            Kind::App(window) => (self.owner_of(window).path, windows_list::title(window)),
             Kind::Pinned(number) => {
                 let mut pins = model.settings.bar_pins.iter();
                 let app = pins.find(|app| pin_number(app) == number);
@@ -570,7 +575,7 @@ impl Bar {
             }
             Kind::Widget(Widget::Search) => self.symbol("\u{E721}", x, width, opacity)?,
             Kind::Widget(Widget::Clipboard) => self.symbol("\u{E77F}", x, width, opacity)?,
-            Kind::Widget(Widget::Notice) => {}
+            Kind::Widget(Widget::Notice | Widget::Menu) => {}
             Kind::Widget(Widget::Tray) => self.symbol("\u{E70E}", x, width, opacity)?,
             Kind::Widget(Widget::Settings) => self.symbol("\u{E713}", x, width, opacity)?,
             Kind::Widget(Widget::Sound) => {

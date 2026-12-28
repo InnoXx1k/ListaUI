@@ -82,12 +82,22 @@ impl Drop for Drag {
     }
 }
 
+/// Changes the look of the pointer over our windows.
+pub fn point_with(shape: PCWSTR) {
+    // Fails only for a shape that Windows does not have.
+    if let Ok(cursor) = unsafe { LoadCursorW(None, shape) } {
+        unsafe { SetCursor(Some(cursor)) };
+    }
+}
+
 /// Input arrives as posted messages and is handled in the main loop.
 extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     unsafe {
         match msg {
             // Clicking the bar must leave the current window active.
             WM_MOUSEACTIVATE if stays_inactive(hwnd) => LRESULT(MA_NOACTIVATE as isize),
+            // The main loop chooses the pointer, see `point_with`.
+            WM_SETCURSOR if lparam.0 as u32 & 0xFFFF == HTCLIENT => LRESULT(1),
             WM_CLOSE => {
                 PostQuitMessage(0);
                 LRESULT(0)

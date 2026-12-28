@@ -27,6 +27,8 @@ pub struct Panel {
     canvas: Canvas,
     /// Screen pixel above which the panel is centered.
     middle: i32,
+    /// Lowest screen pixel that the panel may cover.
+    bottom: i32,
     dragged: Option<Action>,
     moved: Option<window::Drag>,
     opening: Animated,
@@ -46,6 +48,12 @@ impl Panel {
             Widget::Notice => WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
             _ => WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
         })?;
+        let over_bar = screen.rect.bottom - screen.pixels(STRIP_HEIGHT + DISTANCE_FROM_BAR);
+        // A menu starts at the pointer, which can be inside Start.
+        let bottom = match system::cursor() {
+            Some(cursor) if widget == Widget::Menu => cursor.y.min(over_bar),
+            _ => over_bar,
+        };
         let mut opening = Animated::new(0.0);
         opening.target = 1.0;
         let mut panel = Self {
@@ -56,6 +64,7 @@ impl Panel {
             screen,
             canvas: Canvas::new(graphics, hwnd, screen)?,
             middle,
+            bottom,
             dragged: None,
             moved: None,
             opening,
@@ -86,7 +95,7 @@ impl Panel {
     }
 
     /// Settings stay open like a normal window, other panels are only passing.
-    fn is_window(&self) -> bool {
+    pub fn is_window(&self) -> bool {
         self.widget == Widget::Settings
     }
 
@@ -143,20 +152,30 @@ impl Panel {
         let rect = self.screen.rect;
         let margin = self.screen.pixels(8.0);
         let width = self.screen.pixels(self.canvas.view.width);
-        let height = self.canvas.view.height;
+        let height = self.screen.pixels(self.canvas.view.height);
         let slide = self.screen.pixels(SLIDE * hidden);
         if self.is_window() {
             return POINT {
                 x: (rect.left + rect.right - width) / 2,
-                y: (rect.top + rect.bottom - self.screen.pixels(height)) / 2 + slide,
+                y: (rect.top + rect.bottom - height) / 2 + slide,
             };
         }
-        let bottom = STRIP_HEIGHT + DISTANCE_FROM_BAR + height;
+        let above = self.bottom - height;
+        let top = rect.top + margin;
         POINT {
             x: (self.middle - width / 2)
                 .min(rect.right - width - margin)
                 .max(rect.left + margin),
-            y: rect.bottom - self.screen.pixels(bottom) + slide,
+            // A menu without space above the pointer opens under it.
+            y: slide
+                + if self.widget == Widget::Menu
+                    && above < top
+                    && self.bottom + height < rect.bottom
+                {
+                    self.bottom
+                } else {
+                    above.max(top)
+                },
         }
     }
 
