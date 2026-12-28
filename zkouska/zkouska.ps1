@@ -12,7 +12,7 @@ $d=[U]::FindWindowExW([IntPtr]::Zero,[IntPtr]::Zero,"#32770","System Properties"
 Click 917 744; Start-Sleep 2; Shot 02-nastaveni
 Click 950 684; Shot 03-pripinani
 Tap 27; Start-Sleep -m 400
-Tap 0x5B; Start-Sleep 1; Click 624 683; Shot 04-vypnout; Tap 27; Tap 27; Start-Sleep -m 400
+Tap 0x5B; Start-Sleep 1; Click 648 683; Shot 04-a; Click 624 683; Shot 04-vypnout; Tap 27; Tap 27; Start-Sleep -m 400
 Click 120 120 -right; Shot 05-nabidka-widgetu
 Click 137 169; Shot 06-zarovnano
 Click 200 300 -right; Shot 07-nabidka-hudby
@@ -23,8 +23,8 @@ Drag 640 360 560 200 10-mensi
 Click 700 744 -right; Click 700 614; Shot 11-hrani
 function Cpu($t) { $p.Refresh(); $a=$p.TotalProcessorTime.TotalMilliseconds; Start-Sleep 6; $p.Refresh(); Write-Host "$t CPU ms/s $([int](($p.TotalProcessorTime.TotalMilliseconds-$a)/6))" }
 Cpu 'normal'
-$f = Start-Process pwsh -PassThru -ArgumentList '-Command','Add-Type -AssemblyName System.Windows.Forms; $f=New-Object Windows.Forms.Form; $f.FormBorderStyle="None"; $f.StartPosition="Manual"; $f.SetBounds(0,0,1024,768); $f.BackColor="DarkGreen"; $f.Add_Shown({$f.Activate()}); [Windows.Forms.Application]::Run($f)'
-Start-Sleep 6; Click 500 400; Shot 12-hra; Cpu 'game'
+$f = Start-Process pwsh -PassThru -ArgumentList '-File',"$PSScriptRoot/hra.ps1"
+Start-Sleep 6; Click 500 400; Shot 12-hra; Write-Host "fg $([U]::GetForegroundWindow())"; Cpu 'game'
 Stop-Process -Id $f.Id; Start-Sleep 2; Shot 13-po-hre
 Click 700 744 -right; Click 700 657; Start-Sleep 2; Shot 14-okno
 Click 800 90; Start-Sleep -m 500
