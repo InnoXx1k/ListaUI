@@ -35,6 +35,17 @@ fn is_ours(window: HWND) -> bool {
     process == std::process::id()
 }
 
+fn own_taskbar() -> Option<HWND> {
+    let mut previous = None;
+    while let Ok(window) = unsafe { FindWindowExW(None, previous, w!("Shell_TrayWnd"), None) } {
+        if is_ours(window) {
+            return Some(window);
+        }
+        previous = Some(window);
+    }
+    None
+}
+
 /// The taskbar of Explorer on the main screen; None while Explorer restarts.
 pub fn main_taskbar() -> Option<HWND> {
     taskbars().first().copied()
@@ -77,7 +88,7 @@ pub fn restore_taskbars() {
 
 pub fn taskbar_autohides() -> bool {
     let mut data = appbar(HWND::default());
-    unsafe { SHAppBarMessage(ABM_GETSTATE, &mut data) as u32 & ABS_AUTOHIDE != 0 }
+    unsafe { appbar_message(ABM_GETSTATE, &mut data) as u32 & ABS_AUTOHIDE != 0 }
 }
 
 pub fn set_taskbar_autohide(autohide: bool) {
@@ -87,7 +98,7 @@ pub fn set_taskbar_autohide(autohide: bool) {
     } else {
         ABS_ALWAYSONTOP
     } as isize);
-    unsafe { SHAppBarMessage(ABM_SETSTATE, &mut data) };
+    unsafe { appbar_message(ABM_SETSTATE, &mut data) };
 }
 
 fn show_taskbars() {
@@ -107,15 +118,34 @@ pub fn reserve_space(bar: HWND, screen: &Screen, height: i32) {
         ..screen.rect
     };
     unsafe {
-        SHAppBarMessage(ABM_NEW, &mut data);
-        SHAppBarMessage(ABM_QUERYPOS, &mut data);
+        appbar_message(ABM_NEW, &mut data);
+        appbar_message(ABM_QUERYPOS, &mut data);
         data.rc.top = data.rc.bottom - height;
-        SHAppBarMessage(ABM_SETPOS, &mut data);
+        appbar_message(ABM_SETPOS, &mut data);
     }
 }
 
 pub fn release_space(bar: HWND) {
-    unsafe { SHAppBarMessage(ABM_REMOVE, &mut appbar(bar)) };
+    unsafe { appbar_message(ABM_REMOVE, &mut appbar(bar)) };
+}
+
+/// Windows sends these messages to the first taskbar it finds and shares memory
+/// with its process. Ours is in front because of the icons, but only Explorer
+/// understands them, so ours steps back for a moment.
+unsafe fn appbar_message(message: u32, data: &mut APPBARDATA) -> usize {
+    let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+    let ours = own_taskbar();
+    unsafe {
+        // Fails only if the window has just been closed.
+        if let Some(ours) = ours {
+            let _ = SetWindowPos(ours, Some(HWND_BOTTOM), 0, 0, 0, 0, flags);
+        }
+        let result = SHAppBarMessage(message, data);
+        if let Some(ours) = ours {
+            let _ = SetWindowPos(ours, Some(HWND_TOPMOST), 0, 0, 0, 0, flags);
+        }
+        result
+    }
 }
 
 fn appbar(bar: HWND) -> APPBARDATA {

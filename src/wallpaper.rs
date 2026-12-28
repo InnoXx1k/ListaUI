@@ -19,21 +19,41 @@ use windows::core::{HSTRING, PCWSTR, Result};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum Motif {
-    Cabin,
-    Village,
+    Tree,
+    Ornaments,
+    Window,
+    Train,
     Lanterns,
     Meadow,
+    Balloons,
+    Lighthouse,
+    City,
 }
 
 impl Motif {
-    pub const ALL: [Motif; 4] = [Motif::Cabin, Motif::Village, Motif::Lanterns, Motif::Meadow];
+    pub const ALL: [Motif; 9] = [
+        Motif::Tree,
+        Motif::Ornaments,
+        Motif::Window,
+        Motif::Train,
+        Motif::Lanterns,
+        Motif::Meadow,
+        Motif::Balloons,
+        Motif::Lighthouse,
+        Motif::City,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
-            Motif::Cabin => "Chata u jezera",
-            Motif::Village => "Zasněžená vesnice",
+            Motif::Tree => "Stromeček v lese",
+            Motif::Ornaments => "Vánoční ozdoby",
+            Motif::Window => "Okno do zimy",
+            Motif::Train => "Noční vlak",
             Motif::Lanterns => "Lampiony",
-            Motif::Meadow => "Louka se světluškami",
+            Motif::Meadow => "Světlušky",
+            Motif::Balloons => "Balony",
+            Motif::Lighthouse => "Maják",
+            Motif::City => "Večerní město",
         }
     }
 }
