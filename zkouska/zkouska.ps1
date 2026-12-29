@@ -23,16 +23,25 @@ function Toast($title,$text) { powershell.exe -NoProfile -File C:\toast.ps1 $tit
 Shut "Performance Options"; Shut "System Properties"
 $k='HKCU:\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\userNotificationListener'
 New-Item -Force $k | Out-Null; Set-ItemProperty $k Value Allow
-$n="$env:LOCALAPPDATA/Microsoft/Windows/Notifications"
-function Probe($t) {
-  $r=(Get-ItemProperty 'HKCU:/Software/Microsoft/Windows/CurrentVersion/Notifications/Settings' -EA 0)
-  $f=Get-ChildItem $n -File -EA 0 | % { try { $h=[IO.File]::Open($_.FullName,'Open','Read','ReadWrite,Delete'); $q="$($_.Name)=$($h.Length)@$([IO.File]::GetLastWriteTime($_.FullName).ToString('HH:mm:ss.f'))"; $h.Close(); $q } catch { "$($_.Name) $($_.Exception.Message)" } }
-  Write-Host "$t $(Get-Date -f HH:mm:ss.f) last=$($r.LastNotificationAddedTime) toasts=$($r.NOC_GLOBAL_SETTING_TOASTS_ENABLED) | $($f -join ' ')"
+Add-Type @"
+using System; using System.Runtime.InteropServices;
+[ComImport, Guid("6bff4732-81ec-4ffb-ae67-b6c1bc29631f"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IQ { void Get([MarshalAs(UnmanagedType.LPWStr)] out string p); void Set([MarshalAs(UnmanagedType.LPWStr)] string p); }
+[ComImport, Guid("F53321FA-34F8-4B7F-B9A3-361877CB94CF")] class Q {}
+public static class F {
+  public static string Get() { try { string p; ((IQ)new Q()).Get(out p); return p; } catch (Exception e) { return e.Message; } }
+  public static string Set(string p) { try { ((IQ)new Q()).Set(p); return "ok"; } catch (Exception e) { return e.Message; } }
 }
-function Svc($t) { $x=Get-CimInstance Win32_Service -Filter "Name like 'WpnUserService%' or Name='WpnService'"; Write-Host "$t $(Get-Date -f HH:mm:ss.f) $(($x|%{"$($_.Name) $($_.State) $($_.ProcessId)"}) -join ' | ')" }
+"@
+function Svc { $x=Get-CimInstance Win32_Service -Filter "Name like 'WpnUserService%'"; "$($x.State) $($x.ProcessId)" }
 $since=Get-Date
-$json='{"theme":"Dark","language":"Czech","took_pins":true,"guide_seen":true,"version":"0.0.7","autohide":false'
-Svc "0"; Toast "W" "jedna"; Svc "toast"
-Start-Bar "$json,`"own_banners`":false}"; Start-Sleep 5; Svc "bar without banners"; Toast "W" "dva"; Stop-Bar; Svc "quit"; Toast "W" "tri"; Svc "toast"
-Start-Bar "$json}"; Start-Sleep 7; State "bar"; Svc "bar with banners"; Toast "W" "ctyri"; Svc "toast"; Stop-Bar; Svc "quit"; Toast "W" "pet"; Start-Sleep 3; Svc "3 s"; Toast "W" "sest"; Shot 01
-Get-WinEvent -FilterHashtable @{LogName='Application','System';StartTime=$since;Level=1,2,3} -EA 0 | % { Write-Host "$($_.TimeCreated.ToString('HH:mm:ss')) $($_.ProviderName) $($_.Message.Substring(0,[Math]::Min(500,$_.Message.Length)))" }
+Get-Process | ? { $_.MainWindowHandle -ne 0 -and $_.Id -ne $PID } | % { [U]::ShowWindow($_.MainWindowHandle, 6)|Out-Null }
+Write-Host "0 $([F]::Get()) $(Svc)"; Toast "W" "bez rusitelu"; Start-Sleep 3; Shot 01-zacatek
+$i=2
+foreach ($m in 'PriorityOnly','Unrestricted','AlarmsOnly','Unrestricted') {
+  $r=[F]::Set("Microsoft.QuietHoursProfile.$m"); Start-Sleep 1; $a=Svc; Start-Sleep 5; Write-Host "$m set=$r $a -> $(Svc) now $([F]::Get())"
+  Toast "W" $m; Start-Sleep 3; Shot "0$i-$m"; $i++
+}
+Write-Host ([U]::All("Windows.UI.Core.CoreWindow"))
+Get-WinEvent -FilterHashtable @{LogName='Application';StartTime=$since;Level=1,2,3} -EA 0 | % { Write-Host "$($_.TimeCreated.ToString('HH:mm:ss')) $($_.ProviderName) $($_.Message.Substring(0,[Math]::Min(200,$_.Message.Length)))" }
+Get-AppxPackage *ShellExperienceHost* | % { Write-Host "$($_.PackageFullName) $($_.Status)" }; Test-Path "$env:LOCALAPPDATA/Packages/Microsoft.Windows.ShellExperienceHost_cw5n1h2txyewy"
