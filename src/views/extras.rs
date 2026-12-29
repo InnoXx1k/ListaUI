@@ -4,7 +4,7 @@ use super::home::{delete_button, month_grid, write};
 use super::{Action, EDGE, INNER, Look, State, View};
 use crate::bar::Widget;
 use crate::calendar::{self, Month};
-use crate::graphics::{Align, Font, area, rgba};
+use crate::graphics::{Align, FOX, Font, area};
 use crate::lang::{fill, t};
 use crate::model::Model;
 use crate::settings::{Edge, Language};
@@ -150,77 +150,39 @@ pub fn edges(used: Edge) -> [(String, Action, bool); 4] {
     .map(|(edge, name)| (name.to_string(), Action::SetEdge(edge), used == edge))
 }
 
-/// Only for version 0.0.7: a stick figure turns, raises its hand and fires,
-/// without a sound. `frame` counts from the moment when the window opened.
-pub fn updated(frame: u32) -> View {
-    let mut view = View {
-        width: 330.0,
-        height: 124.0,
-        ..Default::default()
-    };
-    let text = fill(t("Aktualizováno na {}"), &[&env!("CARGO_PKG_VERSION")]);
-    let place = area(20.0, 12.0, 250.0, 22.0);
-    view.text(place, &text, (Font::Strong, Align::Left), 1.0);
-    let place = area(290.0, 10.0, 28.0, 28.0);
-    view.button(place, "\u{E711}", Font::SmallSymbol, false, Action::Close);
+/// Fox on the left, text next to it.
+fn news(view: &mut View, title: &str, text: &str) {
+    let top = view.block(48.0);
+    let place = area(EDGE, top, 48.0, 48.0);
+    view.text(place, FOX, (Font::BigSymbol, Align::Center), 1.0);
+    let line = |offset| area(EDGE + 60.0, top + offset, INNER - 94.0, 22.0);
+    view.text(line(3.0), title, (Font::Strong, Align::Left), 1.0);
+    view.text(line(24.0), text, (Font::Small, Align::Left), 0.7);
+    delete_button(view, top, 32.0, Action::Close);
+}
 
-    let progress = |from: u32, frames: u32| {
-        (frame.saturating_sub(from) as f32 / frames as f32).clamp(0.0, 1.0)
-    };
-    // Walks in, stops, raises the hand and fires twice.
-    let walk = progress(20, 70);
-    let raised = progress(100, 14);
-    let shots = [128, 176];
-    let since = shots.iter().rev().find(|shot| frame >= **shot);
-    let since = since.map(|shot| frame - shot);
-    let kick = since.map_or(0.0, |since| (1.0 - since as f32 / 10.0).max(0.0));
+/// The first start of a new version.
+pub fn updated(view: &mut View) {
+    const VERSION: &str = env!("CARGO_PKG_VERSION");
+    let title = fill(t("Aktualizováno na {}"), &[&VERSION]);
+    news(view, &title, t("Podívej se, co přibylo"));
+    let page = format!("https://github.com/InnoXx1k/ListaUI/releases/tag/v{VERSION}");
+    view.buttons(&[
+        (t("Co je nového"), Action::Open(page)),
+        (t("Průvodce"), Action::ShowGuide),
+    ]);
+}
 
-    let x = 30.0 + 70.0 * walk;
-    let (head, hips, ground) = (50.0, 86.0, 112.0);
-    let mut line = |from: (f32, f32), to: (f32, f32), width: f32| {
-        let place = area(
-            from.0.min(to.0),
-            from.1.min(to.1),
-            (to.0 - from.0).abs(),
-            (to.1 - from.1).abs(),
-        );
-        let down = (to.0 - from.0) * (to.1 - from.1) >= 0.0;
-        view.add(place, Look::Line { down, width }, None);
-    };
-    let step = if walk < 1.0 {
-        (walk * 22.0).sin() * 9.0
-    } else {
-        7.0
-    };
-    line((x, head + 6.0), (x, hips), 3.0);
-    line((x, hips), (x + step, ground), 3.0);
-    line((x, hips), (x - step, ground), 3.0);
-    // The other hand rests on the hip.
-    line((x, head + 13.0), (x - 9.0, head + 23.0), 3.0);
-    line((x - 9.0, head + 23.0), (x - 1.0, hips - 5.0), 3.0);
-    let hand = (
-        x + 6.0 + 18.0 * raised - 4.0 * kick,
-        head + 32.0 - 20.0 * raised - 5.0 * kick,
+pub fn crashed(view: &mut View) {
+    news(
+        view,
+        t("ListaUI spadla"),
+        t("Už zase běží. Nahlášení pomůže chybu opravit."),
     );
-    line((x, head + 13.0), hand, 3.0);
-    if raised > 0.2 {
-        let muzzle = (hand.0 + 12.0, hand.1 - 3.0 - 4.0 * kick);
-        line((hand.0, hand.1 - 3.0), muzzle, 4.0);
-        line((hand.0, hand.1 - 3.0), (hand.0 - 1.0, hand.1 + 2.0), 3.0);
-        if let Some(since) = since.filter(|since| *since < 26) {
-            let flight = since as f32 * 9.0;
-            let bullet = muzzle.0 + 6.0 + flight;
-            if bullet < 312.0 {
-                line((bullet, muzzle.1), (bullet + 7.0, muzzle.1), 2.5);
-            }
-            if since < 5 {
-                let flash = area(muzzle.0 + 1.0, muzzle.1 - 5.0, 10.0, 10.0);
-                view.add(flash, Look::Swatch(rgba(0xFFC44D, 1.0)), None);
-            }
-        }
-    }
-    view.add(area(x - 7.0, head - 8.0, 14.0, 14.0), Look::Circle, None);
-    view
+    view.buttons(&[
+        (t("Nahlásit chybu"), Action::ReportBug),
+        (t("Zavřít"), Action::Close),
+    ]);
 }
 
 /// The panel that belongs to a widget, if it has one.

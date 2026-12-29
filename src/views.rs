@@ -6,10 +6,12 @@ pub mod desktop;
 pub mod extras;
 mod home;
 pub mod menu;
+pub mod notifications;
 pub mod quick;
-mod settings;
+pub mod settings;
 mod start;
 mod system;
+pub mod tips;
 mod weather;
 mod windows;
 
@@ -24,8 +26,9 @@ use crate::lang::{fill, t};
 use crate::media::Command;
 use crate::model::Model;
 use crate::network::Networks;
+use crate::notifications::Notification;
 use crate::quick::Part;
-use crate::settings::{DesktopWidget, Edge, Language, Live, Meter, Settings, Theme, Tile};
+use crate::settings::{DesktopWidget, Dock, Edge, Language, Live, Meter, Settings, Theme, Tile};
 use crate::sound::{AppVolume, Output};
 use crate::status::Status;
 use crate::system::Leave;
@@ -41,10 +44,12 @@ const WIDTH: f32 = 340.0;
 const EDGE: f32 = 12.0;
 const INNER: f32 = WIDTH - 2.0 * EDGE;
 const GAP: f32 = 8.0;
+const PERCENT: (f32, f32) = (0.0, 100.0);
 
 #[derive(Clone, PartialEq)]
 pub enum Action {
     Volume,
+    BarSize,
     AppVolume(String),
     /// Plays through another device.
     UseOutput(String),
@@ -113,6 +118,21 @@ pub enum Action {
     DeleteTodo(usize),
     DeleteEvent(usize),
     DismissNotifications(Vec<u32>),
+    /// Opens the program that sent it; the notification is then done.
+    OpenNotification(u32),
+    /// The banner goes away, the notification stays in the list.
+    HideBanner(u32),
+    /// Shows all notifications of the program or only the last one.
+    ShowApp(String),
+    /// For how long nothing should pop up.
+    ShowPauses,
+    ToggleQuiet,
+    /// Notifications of the silenced program pop up again.
+    AllowApp(String),
+    /// Takes the last change of the settings back.
+    Undo,
+    ResetSettings,
+    ReportBug,
     /// Uses the text that the user wrote.
     Submit,
     ChooseCity(City),
@@ -153,6 +173,11 @@ pub enum Switch {
     OwnIndicator,
     OwnSwitcher,
     GameMode,
+    GroupWindows,
+    Tips,
+    ShowRecent,
+    OwnBanners,
+    BannerSound,
 }
 
 impl Switch {
@@ -173,6 +198,11 @@ impl Switch {
             Switch::OwnIndicator => &mut settings.own_indicator,
             Switch::OwnSwitcher => &mut settings.own_switcher,
             Switch::GameMode => &mut settings.game_mode,
+            Switch::GroupWindows => &mut settings.group_windows,
+            Switch::Tips => &mut settings.tips,
+            Switch::ShowRecent => &mut settings.show_recent,
+            Switch::OwnBanners => &mut settings.own_banners,
+            Switch::BannerSound => &mut settings.banner_sound,
         }
     }
 }
@@ -183,6 +213,7 @@ pub enum Page {
     Look,
     Wallpapers,
     Bar,
+    Notifications,
     Desktop,
     Profiles,
     System,
@@ -241,6 +272,13 @@ pub enum Look {
     Slider {
         symbol: &'static str,
         value: f32,
+        /// Percents at both ends.
+        range: (f32, f32),
+    },
+    /// Small screen with the bar, to show what a choice means.
+    MiniScreen {
+        dock: Dock,
+        autohide: bool,
     },
     Progress(f32),
     /// Part of a line, both ends are 0 to 1.
@@ -271,12 +309,6 @@ pub enum Look {
     /// Live picture of an open window.
     Window(HWND),
     Swatch(Color),
-    /// Line between two corners of the area; true goes down to the right.
-    Line {
-        down: bool,
-        width: f32,
-    },
-    Circle,
     /// Bars from the bottom, 0 to 1.
     Bars(Vec<f32>),
     /// Picture from the disk, fills the area.
@@ -321,6 +353,8 @@ pub struct View {
     pub count: usize,
     pub visible: usize,
     pub takes_text: bool,
+    /// Where the tiles of the quick settings are, for moving them.
+    pub tiles: Vec<(Tile, Area)>,
 }
 
 /// What the user has done in an open panel so far.
@@ -352,13 +386,21 @@ impl State {
             (Details::Home { minutes, .. }, Action::ChangeMinutes(step)) => {
                 *minutes = minutes.saturating_add_signed(step).clamp(5, 180);
             }
+            (Details::Home { app, .. }, Action::ShowApp(new)) => {
+                *app = (app.as_ref() != Some(&new)).then_some(new);
+                self.scroll = 0;
+            }
             (Details::Home { tab, .. }, Action::ShowTab(new)) => {
                 *tab = new;
                 self.input.clear();
                 self.scroll = 0;
             }
             (Details::Meter(meter), Action::ShowMeter(new)) => *meter = new,
-            (Details::Page(page), Action::Page(new)) => *page = new,
+            (Details::Page(page), Action::Page(new)) => {
+                *page = new;
+                self.input.clear();
+                self.scroll = 0;
+            }
             (Details::Quick(mode), Action::ChooseTiles(new)) => *mode = new,
             (Details::Guide(step), Action::GuideStep(new)) => *step = new,
             (Details::Countdown { month, .. }, Action::ChangeMonth(step)) => {
@@ -391,8 +433,17 @@ pub enum Details {
     Color([u8; 3]),
     /// Page of the guide.
     Guide(usize),
-    /// The bar has just been updated. Holds the frames since then.
-    Updated(u32),
+    /// The bar has just been updated.
+    Updated,
+    /// It has crashed and started again.
+    Crashed,
+    /// Notifications that have just come, the newest first.
+    Banners(Vec<Notification>),
+    /// What the button under the pointer does, and the size of the text.
+    Tip {
+        text: String,
+        size: (f32, f32),
+    },
     /// Or why they could not be read.
     Battery(Result<battery::Details, String>),
     /// The opened meter of the system panel.
@@ -403,6 +454,10 @@ pub enum Details {
         day: Date,
         /// Length of the timer to start.
         minutes: u32,
+        /// Program whose notifications are all shown.
+        app: Option<String>,
+        /// Notifications that came later are new.
+        seen: u64,
     },
     Clipboard(Filter),
     Page(Page),
@@ -419,7 +474,11 @@ pub enum Details {
         symbol: &'static str,
         value: f32,
     },
-    Preview(Window),
+    /// Windows of one button and the size of the screen.
+    Preview {
+        windows: Vec<Window>,
+        space: (f32, f32),
+    },
     Switcher {
         windows: Vec<Window>,
         /// Size of the screen.
@@ -431,14 +490,17 @@ impl Details {
     /// What a panel shows when it opens.
     pub fn first(widget: Widget, model: &Model) -> Self {
         match widget {
-            Widget::Clock | Widget::Timer => {
+            Widget::Clock | Widget::Timer | Widget::Notifications => {
                 let day = calendar::today();
+                let news = widget == Widget::Clock && model.unread() > 0;
                 Details::Home {
-                    tab: if model.notifications.list.is_empty() {
-                        Tab::Calendar
-                    } else {
+                    tab: if news || widget == Widget::Notifications {
                         Tab::Notifications
+                    } else {
+                        Tab::Calendar
                     },
+                    app: None,
+                    seen: model.settings.seen_until,
                     month: day.month,
                     day,
                     minutes: 25,
@@ -488,12 +550,15 @@ pub fn build(widget: Widget, model: &Model, state: &State) -> View {
             extras::countdown(&mut view, model, *month, &state.input);
         }
         (Widget::Guide, Details::Guide(step)) => return extras::guide(model, *step),
-        (Widget::Notice, Details::Updated(frame)) => return extras::updated(*frame),
+        (Widget::Notice, Details::Updated) => extras::updated(&mut view),
+        (Widget::Notice, Details::Crashed) => extras::crashed(&mut view),
+        (Widget::Banner, Details::Banners(list)) => notifications::banners(&mut view, list),
+        (Widget::Tip, Details::Tip { text, size }) => return tips::tip(text, *size),
         (Widget::System, Details::Meter(meter)) => system::meters(&mut view, model, *meter),
         (Widget::Battery, Details::Battery(details)) => {
             system::battery(&mut view, status, details);
         }
-        (Widget::Clock | Widget::Timer, Details::Home { .. }) => {
+        (Widget::Clock | Widget::Timer | Widget::Notifications, Details::Home { .. }) => {
             home::home(&mut view, model, state)
         }
         (Widget::Weather, _) => weather::weather(&mut view, model, &state.input),
@@ -502,7 +567,9 @@ pub fn build(widget: Widget, model: &Model, state: &State) -> View {
         (Widget::Notice, Details::Notice(text)) => notice(&mut view, text),
         (Widget::Notice, Details::UpdateReady(version)) => update_ready(&mut view, version),
         (Widget::Indicator, Details::Level { symbol, value }) => return level(symbol, *value),
-        (Widget::Preview, Details::Preview(window)) => return windows::preview(window),
+        (Widget::Preview, Details::Preview { windows, space }) => {
+            return windows::preview(windows, *space);
+        }
         (Widget::Switcher, Details::Switcher { windows, space }) => {
             return windows::switcher(windows, state, *space);
         }
@@ -513,7 +580,7 @@ pub fn build(widget: Widget, model: &Model, state: &State) -> View {
             return clipboard::clipboard(model, state, *filter);
         }
         (Widget::Settings, Details::Page(page)) => {
-            return settings::settings(model, *page, &state.input);
+            return settings::settings(model, *page, state);
         }
         _ => unreachable!("{widget:?} got the details of another panel"),
     }
@@ -630,6 +697,7 @@ fn sound(view: &mut View, status: &Status, outputs: &[Output], apps: &[AppVolume
             let look = Look::Slider {
                 symbol: if volume.muted { "\u{E74F}" } else { "\u{E767}" },
                 value: volume.level,
+                range: PERCENT,
             };
             view.add(area(EDGE, top, INNER, 38.0), look, Some(Action::Volume));
             let mute = if volume.muted {
@@ -665,6 +733,7 @@ fn sound(view: &mut View, status: &Status, outputs: &[Output], apps: &[AppVolume
         let look = Look::Slider {
             symbol: "",
             value: app.level,
+            range: PERCENT,
         };
         let action = Action::AppVolume(app.name.clone());
         view.add(area(left, top + 28.0, width, 18.0), look, Some(action));

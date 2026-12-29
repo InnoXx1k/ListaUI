@@ -456,8 +456,6 @@ Odpojeno
 Disconnected
 Klikni, co má být tady v nastavení
 Click what should be here in the panel
-Tužkou přidáš další dlaždice
-The pencil adds more tiles
 Hledám sítě…
 Looking for networks…
 Počítač nemá Wi-Fi
@@ -558,48 +556,20 @@ Světlý
 Light
 Tmavý
 Dark
-Jinak se drží barvy zvolené ve Windows
-Otherwise it keeps the colour chosen in Windows
 Barvy podle tapety
 Colours from the wallpaper
 Jazyk
 Language
-Vzhled si můžeš uložit do souboru a poslat ho kamarádům.
-You can save your look to a file and send it to friends.
-Nejsou v něm tvoje aplikace, soubory, poznámky ani město.
-It does not contain your apps, files, notes or city.
-Pohyb na ploše, zastaví se pod otevřeným oknem
-Motion on the desktop, stops under an open window
 Nic
 Nothing
 Sníh
 Snow
 Světlušky
 Fireflies
-Kde je
-Position
-Vyjede po dotyku myší s okrajem
-Slides out when the mouse touches the edge
-Teď je z ní stálý pás, okna končí vedle něj
-Now it is a fixed strip, windows end next to it
-Skrývat lištu
-Hide the bar
 Co ukazují statistiky
 What the statistics show
 Další tlačítka připneš v rychlém nastavení špendlíkem.
 Pin more buttons with the pin in quick settings.
-Widgety se schovají a zastaví, když otevřeš okno.
-Widgets hide and stop when you open a window.
-Přetáhneš je myší a velikost změníš za okraj.
-Drag them with the mouse, resize them by an edge.
-Zarovnání a nastavení je v nabídce po pravém kliku.
-Alignment and settings are in the right-click menu.
-Každý má své ikony, widgety a první ostrůvek.
-Each has its own icons, widgets and first island.
-Přepneš je i pravým klikem na lištu.
-You can also switch them with a right click on the bar.
-Po vypnutí i po ukončení ListaUI platí zase to z Windows.
-Once turned off, or after ListaUI quits, Windows does it again.
 Klávesa Windows otevře náš Start a Windows+V naši schránku
 The Windows key opens our Start and Windows+V our clipboard
 Klávesové zkratky
@@ -618,8 +588,6 @@ Lišta naběhne sama po přihlášení
 The bar starts by itself after you sign in
 Spouštět s Windows
 Start with Windows
-Po spuštění a pak jednou denně, instalace až po potvrzení
-After start and then once a day, installs only when you agree
 Hledat aktualizace automaticky
 Check for updates automatically
 Hledám novou verzi…
@@ -732,3 +700,191 @@ Bouřka
 Storm
 Nečekaná odpověď serveru: {}
 Unexpected answer from the server: {}
+Aplikace na pozadí
+Background apps
+Aplikaci ztlumíš pravým klikem na její oznámení.
+To silence an app, right-click its notification.
+Co je nového
+What's new
+Co se stalo a co jsi předtím dělal(a)?
+What happened and what were you doing before it?
+Co ukáže druhá obrazovka nebo projektor.
+What the second screen or projector shows.
+Další nastavení je pod pravým klikem na widget.
+Right-click a widget for more settings.
+Dlaždice přesuneš tažením
+Drag tiles to move them
+Do rána do 8:00
+Until 8:00 in the morning
+Dokud je nezapnu
+Until I turn them on
+Historie toho, co kopíruješ.
+History of what you copy.
+Hlasitost, změníš ji i kolečkem
+Volume, the wheel changes it too
+Hledat v nastavení
+Search settings
+Jasnější a sytější obraz ve filmech a hrách, které HDR umí.
+A brighter and richer picture in films and games with HDR.
+Jazyk klávesnice, kliknutím další
+Keyboard language, click for the next one
+Jednou denně, instalace až po potvrzení
+Once a day, installed only after you confirm
+Jinak platí barvy z Windows
+Otherwise the colours of Windows are used
+Kalendář, úkoly a oznámení
+Calendar, to-dos and notifications
+Každý profil má své ikony, widgety a statistiky.
+Each profile has its own icons, widgets and statistics.
+Kde lišta je
+Where the bar is
+Kolikrát za sekundu se obraz překreslí.
+How many times per second the picture is drawn.
+ListaUI opakovaně padá: {}
+ListaUI keeps crashing: {}
+ListaUI spadla
+ListaUI crashed
+Méně
+Less
+Místo těch z Windows, po ukončení se vrátí
+Instead of those of Windows, which return after quitting
+Na hodinu
+For an hour
+Nahlásit chybu
+Report a bug
+Namaluje novou variantu tapety.
+Paints a new version of the wallpaper.
+Nastavení ListaUI
+ListaUI settings
+Nerušit do {}
+Do not disturb until {}
+Nevyskakovat z téhle aplikace
+No pop-ups from this app
+Nic nevyskočí, jen čeká v seznamu u hodin
+Nothing pops up, it only waits in the list at the clock
+Odpočet, na konci se ozve.
+A countdown with a sound at the end.
+Okna aplikace pod jednou ikonou
+Windows of an app under one icon
+Omezí spotřebu, aby baterie vydržela déle. Funguje bez nabíječky.
+Uses less power so that the battery lasts longer. Works without the charger.
+Ostrůvky, samy se schovají
+Islands that hide themselves
+Otevře ve Windows lupu, čtení obrazovky a další pomůcky.
+Opens the magnifier, screen reader and other aids of Windows.
+Oznámení nevyskakují, jen čekají v seznamu.
+Notifications do not pop up, they only wait in the list.
+Oznámení v našem vzhledu
+Notifications in our look
+Podívej se, co přibylo
+See what has been added
+Pohyb na ploše
+Motion on the desktop
+Polička na soubory
+Shelf for files
+Popisky po najetí
+Explanations of buttons
+Pozastavit
+Pause
+Pozastavit oznámení
+Pause notifications
+Počasí a předpověď
+Weather and forecast
+Počítač neusne a obrazovka nezhasne.
+The computer does not sleep and the screen stays on.
+Průvodce
+Guide
+Přepne Windows a aplikace mezi světlým a tmavým vzhledem.
+Switches Windows and apps between the light and the dark look.
+Přepne sadu ikon a widgetů.
+Switches the set of icons and widgets.
+Přetáhneš je myší, velikost změníš za okraj.
+Drag them to move, drag an edge to resize.
+Připnout do Startu nebo odepnout
+Pin to Start or unpin
+Připnout, aby nezmizelo
+Pin to keep it
+Rychlé nastavení
+Quick settings
+Schovat nebo ukázat nedávné soubory
+Hide or show recent files
+Schovat, v seznamu zůstane
+Hide, it stays in the list
+Schová okna a ukáže plochu, podruhé je vrátí.
+Hides the windows and shows the desktop, the second click brings them back.
+Sdílí připojení k internetu s mobilem a dalšími zařízeními.
+Shares the internet connection with a phone and other devices.
+Seznam oznámení.
+The list of notifications.
+Smazat oznámení
+Delete the notification
+Smazat profil
+Delete the profile
+Start
+Start
+Stav baterie, spotřeba a opotřebení.
+State of the battery, its use and wear.
+Stejný jako ve Windows
+The same as in Windows
+Styl lišty
+Style of the bar
+Stálý pás, okna končí vedle
+A fixed strip, windows end next to it
+Světlo na tapetě se mění od rána do noci
+The light in the wallpaper changes from morning to night
+Teplejší barvy obrazovky, večer šetří oči.
+Warmer colours of the screen, easier on the eyes in the evening.
+Už zase běží. Nahlášení pomůže chybu opravit.
+It is running again. A report helps to fix it.
+Velikost lišty
+Size of the bar
+Vrátit poslední změnu
+Undo the last change
+Vrátit změnu
+Undo
+Vybrat dlaždice
+Choose tiles
+Vybrat tlačítka pro lištu
+Choose buttons for the bar
+Vyfotí část obrazovky, kterou označíš.
+Takes a picture of the part of the screen that you select.
+Vypne najednou všechna bezdrátová spojení.
+Turns off all wireless connections at once.
+Vypnout, restartovat, uspat
+Shut down, restart, sleep
+Vytížení počítače, po kliknutí i podle aplikací
+Load of the computer, click to see it by app
+Vzhled pošleš kamarádům jako soubor, nic osobního v něm není.
+Send the look to friends as a file, there is nothing personal in it.
+Víc oken je za sebou, klik ukáže jejich náhledy
+More windows lie behind each other, a click shows them all
+Výchozí
+Defaults
+Zamkne počítač.
+Locks the computer.
+Zapne nebo vypne Bluetooth. Šipka ukáže zařízení.
+Turns Bluetooth on or off. The arrow shows devices.
+Zapne nebo vypne Wi-Fi. Šipka ukáže sítě.
+Turns Wi-Fi on or off. The arrow shows networks.
+Zapnout oznámení
+Turn notifications on
+Zastaví widgety a animace, ať má hra víc výkonu.
+Stops widgets and animations so that the game gets more power.
+Zavřít všechna okna
+Close all windows
+Zkopírovat
+Copy
+Zkopíruje barvu z libovolného místa na obrazovce.
+Copies the colour of any place on the screen.
+Znovu vyskakovat
+Pop up again
+Ztlumená aplikace, zapnutím ji vrátíš
+Silenced app, turn it on to hear from it again
+Ztlumí nebo zapne mikrofon pro všechny aplikace.
+Mutes or unmutes the microphone for all apps.
+Ztlumí nebo zapne zvuk. Šipka ukáže výstupy a hlasitost aplikací.
+Mutes or unmutes the sound. The arrow shows outputs and the volume of apps.
+Zvuk oznámení
+Notification sound
+Účet
+Account

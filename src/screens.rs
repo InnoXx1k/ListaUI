@@ -17,6 +17,13 @@ impl Screen {
         (dips * self.scale).round() as i32
     }
 
+    /// Width and height in DIPs.
+    pub fn size(&self) -> (f32, f32) {
+        let length = |from, to| (to - from) as f32 / self.scale;
+        let rect = self.rect;
+        (length(rect.left, rect.right), length(rect.top, rect.bottom))
+    }
+
     pub fn contains_window(&self, window: HWND) -> bool {
         unsafe { MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST) == self.monitor }
     }

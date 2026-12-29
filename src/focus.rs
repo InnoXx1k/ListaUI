@@ -2,6 +2,7 @@
 //! object that its own settings use.
 
 use crate::apps::text;
+use crate::settings::Settings;
 use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
 use windows::core::{GUID, HRESULT, IUnknown, PCWSTR, PWSTR, Result, interface, w};
 
@@ -27,10 +28,20 @@ pub fn set(on: bool) -> Result<()> {
     unsafe {
         let settings: IQuietHoursSettings = CoCreateInstance(&QUIET_HOURS, None, CLSCTX_ALL)?;
         let profile = if on {
-            w!("Microsoft.QuietHoursProfile.PriorityOnly")
+            // Alarms still ring and show themselves.
+            w!("Microsoft.QuietHoursProfile.AlarmsOnly")
         } else {
             w!("Microsoft.QuietHoursProfile.Unrestricted")
         };
         settings.set_profile(profile).ok()
     }
+}
+
+/// Goes back to what the user had in Windows.
+pub fn give_back(settings: &mut Settings) -> Result<()> {
+    if let Some(quiet) = settings.windows_quiet.take() {
+        set(quiet)?;
+        settings.save()?;
+    }
+    Ok(())
 }

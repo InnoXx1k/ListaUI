@@ -22,7 +22,10 @@ pub fn is_saving() -> Result<bool> {
         // On the charger the saver is off, so everything returns as it was.
         restore()?;
     }
-    Ok(status.SystemStatusFlag == 1)
+    // Windows announces the saver late and not in all versions, but it always
+    // turns it on below the threshold.
+    let below = status.ACLineStatus == 0 && u32::from(status.BatteryLifePercent) <= threshold()?;
+    Ok(status.SystemStatusFlag == 1 || below)
 }
 
 pub fn save(on: bool) -> Result<()> {

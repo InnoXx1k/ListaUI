@@ -1,6 +1,6 @@
 //! Opens above the clock: date, timer, calendar, to-dos and notifications.
 
-use super::{Action, Details, EDGE, INNER, Look, State, Tab, View, minutes};
+use super::{Action, Details, EDGE, INNER, Look, State, Tab, View, minutes, notifications};
 use crate::calendar::{self, Date, Month};
 use crate::clipboard::now;
 use crate::graphics::{Align, Area, Font, area};
@@ -14,6 +14,7 @@ pub fn home(view: &mut View, model: &Model, state: &State) {
         month,
         day,
         minutes,
+        ..
     } = state.details
     else {
         unreachable!("the home panel has its own details");
@@ -37,14 +38,14 @@ pub fn home(view: &mut View, model: &Model, state: &State) {
     timer(view, model, minutes);
 
     let top = view.block(34.0);
-    let notifications = &model.notifications.list;
+    let count = model.notifications.list.len();
     let todos = model.planner.todos.iter().filter(|todo| !todo.done);
     let name = |name: &str, count: usize| match count {
         0 => name.to_string(),
         _ => format!("{name} {count}"),
     };
     let tabs = [
-        (Tab::Notifications, name(t("Oznámení"), notifications.len())),
+        (Tab::Notifications, name(t("Oznámení"), count)),
         (Tab::Calendar, t("Kalendář").to_string()),
         (Tab::Todos, name(t("Úkoly"), todos.count())),
     ];
@@ -57,7 +58,7 @@ pub fn home(view: &mut View, model: &Model, state: &State) {
             events(view, model, day, &state.input);
         }
         Tab::Todos => todo_list(view, model, state),
-        Tab::Notifications => notification_list(view, model, state),
+        Tab::Notifications => notifications::list(view, model, state),
     }
 }
 
@@ -198,41 +199,6 @@ pub fn write(view: &mut View, input: &str, hint: &'static str) {
 pub fn delete_button(view: &mut View, top: f32, height: f32, action: Action) {
     let place = area(EDGE + INNER - 32.0, top + height / 2.0 - 13.0, 26.0, 26.0);
     view.button(place, "\u{E711}", Font::SmallSymbol, false, action);
-}
-
-fn notification_list(view: &mut View, model: &Model, state: &State) {
-    let notifications = &model.notifications;
-    if notifications.denied {
-        view.message(t("Windows nedovolil číst oznámení"));
-        let page = Action::Open("ms-settings:privacy-notifications".into());
-        view.buttons(&[(t("Povolit v nastavení"), page)]);
-        return;
-    }
-    let list = &notifications.list;
-    if list.is_empty() {
-        return view.message(t("Žádná nová oznámení"));
-    }
-    view.count = list.len();
-    view.visible = 5;
-    for notification in list.iter().skip(state.scroll).take(5) {
-        let top = view.card(70.0);
-        let open = Action::Launch(notification.path.clone());
-        let whole = view.items.last_mut().expect("the card was just added");
-        whole.action = Some(open);
-        let place = area(EDGE + 10.0, top + 10.0, 24.0, 24.0);
-        view.icon(place, &notification.path, &notification.app);
-        let from = format!("{} · {}", notification.app, ago(notification.time));
-        let line = |offset, height| area(EDGE + 44.0, top + offset, INNER - 84.0, height);
-        view.text(line(8.0, 16.0), &from, (Font::Small, Align::Left), 0.6);
-        let title = &notification.title;
-        view.text(line(25.0, 18.0), title, (Font::Strong, Align::Left), 1.0);
-        let text = notification.text.replace(['\r', '\n'], " ");
-        view.text(line(44.0, 18.0), &text, (Font::Normal, Align::Left), 0.8);
-        let dismiss = Action::DismissNotifications(vec![notification.id]);
-        delete_button(view, top, 40.0, dismiss);
-    }
-    let all = list.iter().map(|notification| notification.id).collect();
-    view.buttons(&[(t("Smazat všechna"), Action::DismissNotifications(all))]);
 }
 
 /// "před 5 min"

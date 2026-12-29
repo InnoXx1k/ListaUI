@@ -7,18 +7,18 @@ use crate::clipboard::{self, Clipboard, Content};
 use crate::desktop::{self, Placement};
 use crate::dialogs::{Dialogs, Question};
 use crate::dragging::{self, Event};
-use crate::graphics::{Graphics, Palette};
+use crate::graphics::{Font, Graphics, Palette};
 use crate::lang::{fill, t};
 use crate::live::Snowfall;
 use crate::media::{Command, Media};
 use crate::model::Model;
-use crate::notifications::Center;
+use crate::notifications::{Center, Notification};
 use crate::panel::{Panel, Place};
 use crate::photos::Photos;
 use crate::picker::Picker;
 use crate::planner::{Planner, Timer};
 use crate::processes::Processes;
-use crate::quick::Quick;
+use crate::quick::{Part, Quick};
 use crate::rates::Exchange;
 use crate::screens::{self, Screen};
 use crate::settings::{Countdown, DesktopWidget, Meter, Placed, Profile, Settings, Side};
@@ -32,21 +32,23 @@ use crate::taskbar_pins;
 use crate::tint::Tint;
 use crate::tray::{self, Click, Tray};
 use crate::update::{Update, Updates};
-use crate::views::menu::{Choice, Row, part_rows};
-use crate::views::{Action, Details, Page, State, Switch, Tab, quick};
+use crate::views::menu::{Choice, Row, part_rows, pauses};
+use crate::views::notifications::Pause;
+use crate::views::{Action, Details, Page, State, Switch, Tab, quick, tips};
 use crate::wallpaper::Daylight;
 use crate::wallpaper::{self, Motif, Wallpaper};
 use crate::weather::Forecast;
+use crate::windows_list::Window;
 use crate::{
-    autostart, calc, jump_list, keyboard, keys, lang, network, share, sound, system, views, window,
-    windows_list,
+    autostart, calc, crash, jump_list, keyboard, keys, lang, network, share, sound, system, views,
+    window, windows_list,
 };
 use std::rc::Rc;
 use windows::Win32::Foundation::*;
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VIRTUAL_KEY,
-    VK_ESCAPE, VK_MENU, VK_SHIFT,
+    VK_CONTROL, VK_ESCAPE, VK_MENU, VK_SHIFT,
 };
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::Result;
@@ -59,8 +61,17 @@ const POLLS_PER_READING: u32 = 5;
 const NOTICE_POLLS: u32 = 50;
 /// An offer of a new version stays for a minute.
 const OFFER_POLLS: u32 = 300;
-/// How long the update is announced: 12 seconds.
-const UPDATED_POLLS: u32 = 60;
+/// How long the news after an update stay: 20 seconds.
+const NEWS_POLLS: u32 = 100;
+/// How long a notification stays: 6 seconds.
+const BANNER_POLLS: u32 = 30;
+/// Older notifications do not pop up any more, in seconds.
+const BANNER_AGE: u64 = 30;
+const MOST_BANNERS: usize = 3;
+/// How long the pointer waits over a button before it is explained: 0.6 s.
+const FRAMES_TO_TIP: u32 = 38;
+/// How many changes of the settings can be taken back.
+const MOST_CHANGES: usize = 20;
 /// How long to wait for the window to paste into: half a second.
 const PASTE_FRAMES: u32 = 30;
 /// How long the pointer waits over a button before a preview opens: 0.4 s.
@@ -117,8 +128,17 @@ pub struct App {
     indicator: Option<(Panel, u32)>,
     /// Frames in which the indicator of Windows is being hidden.
     hiding_frames: u32,
-    /// Picture of a window, and the frames since the pointer left it.
-    preview: Option<(Panel, HWND, u32)>,
+    /// Notifications that have just come, and the polls until they go away.
+    banner: Option<(Panel, u32)>,
+    /// Notifications that Windows had the last time.
+    known_notifications: Vec<u32>,
+    /// What is under the pointer.
+    tip: Option<Tip>,
+    /// Settings before the last changes, for taking them back.
+    changes: Vec<Settings>,
+    /// Settings when the user pressed the button of the mouse.
+    pressed_settings: Option<Settings>,
+    preview: Option<Preview>,
     /// Window whose button is under the pointer, and for how many frames.
     hovered: Option<(HWND, u32)>,
     /// Alt+Tab is held and this is on the screen.
@@ -130,6 +150,37 @@ pub struct App {
     gaming: bool,
     /// Window to paste into once it is active, and the frames left for that.
     paste: Option<(HWND, u32)>,
+}
+
+/// Pictures of the windows of one button.
+struct Preview {
+    panel: Panel,
+    /// Opened by a click, another one closes it.
+    asked: bool,
+    /// Frames since the pointer left it.
+    left: u32,
+}
+
+impl Preview {
+    fn windows(&self) -> &[Window] {
+        match &self.panel.state.details {
+            Details::Preview { windows, .. } => windows,
+            _ => unreachable!("a preview shows windows"),
+        }
+    }
+
+    fn shows(&self, window: HWND) -> bool {
+        self.windows().iter().any(|shown| shown.hwnd == window)
+    }
+}
+
+/// Explains what is under the pointer once it rests there.
+struct Tip {
+    place: Place,
+    text: String,
+    /// Frames without a move to something else.
+    frames: u32,
+    panel: Option<Panel>,
 }
 
 impl App {
@@ -177,6 +228,7 @@ impl App {
                 autostart: autostart::is_on(),
                 update: Update::Unknown,
                 usage: Vec::new(),
+                can_undo: false,
             },
             clipboard,
             center: Center::start(),
@@ -209,6 +261,11 @@ impl App {
             notice: None,
             indicator: None,
             hiding_frames: 0,
+            banner: None,
+            known_notifications: Vec::new(),
+            tip: None,
+            changes: Vec::new(),
+            pressed_settings: None,
             preview: None,
             hovered: None,
             switcher: None,
@@ -270,6 +327,7 @@ impl App {
         const VERSION: &str = env!("CARGO_PKG_VERSION");
         let settings = &mut self.model.settings;
         let is_new = settings.version != VERSION;
+        let crashed = crash::is_new()?;
         let first = !settings.guide_seen;
         settings.version = VERSION.into();
         settings.guide_seen = true;
@@ -277,7 +335,9 @@ impl App {
         if first && let Some(&screen) = self.screens.first() {
             self.open_panel(screen, Widget::Guide, Place::Center)
         } else if is_new {
-            self.show_notice(Details::Updated(0), UPDATED_POLLS)
+            self.show_notice(Details::Updated, NEWS_POLLS)
+        } else if crashed {
+            self.show_notice(Details::Crashed, NEWS_POLLS)
         } else {
             Ok(())
         }
@@ -318,11 +378,13 @@ impl App {
         self.model.photo = self.photos.current(self.model.settings.photos.as_ref());
         self.take_answers()?;
         self.model.quick = self.quick.get();
+        self.follow_focus()?;
         self.model.brightness = self.brightness.get();
         self.clipboard.poll()?;
         self.model.clipboard.clone_from(&self.clipboard.entries);
         self.model.weather = self.forecast.weather();
         self.model.notifications = self.center.get();
+        self.follow_notifications()?;
         self.model.installed = self.apps.get();
         self.take_pins()?;
         self.follow_time()?;
@@ -453,7 +515,7 @@ impl App {
         // Without a screen there is nobody to tell.
         if let Some(bar) = self.bars.first() {
             // The update is announced without a sound.
-            if !matches!(details, Details::Updated(_)) {
+            if !matches!(details, Details::Updated) {
                 system::sound_alert();
             }
             let graphics = self.graphics.clone();
@@ -516,44 +578,290 @@ impl App {
         self.indicate("\u{E706}", percent as f32 / 100.0)
     }
 
-    /// Opens a picture of the window whose button is under the pointer.
+    /// While our notifications pop up, those of Windows are silent.
+    fn follow_focus(&mut self) -> Result<()> {
+        let Some(on) = self.model.quick.of(Part::Focus) else {
+            return Ok(());
+        };
+        let settings = &mut self.model.settings;
+        let ours = settings.own_banners && self.model.notifications.allowed;
+        let wanted = match settings.windows_quiet {
+            None if ours => {
+                settings.windows_quiet = Some(on);
+                if on {
+                    settings.quiet_until = Some(u64::MAX);
+                }
+                true
+            }
+            Some(before) if !ours => {
+                settings.windows_quiet = None;
+                before
+            }
+            Some(_) if !on => true,
+            _ => return Ok(()),
+        };
+        settings.save()?;
+        self.quick.set(Part::Focus, wanted);
+        Ok(())
+    }
+
+    /// New notifications pop up next to the clock.
+    fn follow_notifications(&mut self) -> Result<()> {
+        let list = &self.model.notifications.list;
+        let known = list.iter().map(|one| one.id).collect();
+        let known = std::mem::replace(&mut self.known_notifications, known);
+        // The user is looking at the list.
+        let reads = |panel: &Panel| {
+            let details = &panel.state.details;
+            matches!(details, Details::Home { tab, .. } if *tab == Tab::Notifications)
+        };
+        let reads = self.panels().any(reads);
+        let list = &self.model.notifications.list;
+        let newest = list.first().map_or(0, |one| one.time);
+        let settings = &mut self.model.settings;
+        if reads && newest > settings.seen_until {
+            settings.seen_until = newest;
+            settings.save()?;
+        }
+        if let Some((_, polls)) = &mut self.banner
+            && self.menu.is_none()
+        {
+            *polls -= 1;
+        }
+        if self.banner.as_ref().is_some_and(|(_, polls)| *polls == 0) {
+            self.banner = None;
+        }
+        if let Some((panel, polls)) = &mut self.banner
+            && panel.is_pointed_at()
+        {
+            *polls = BANNER_POLLS;
+        }
+        let settings = &self.model.settings;
+        // Until then Windows shows them.
+        let ours =
+            self.model.quick.of(Part::Focus) == Some(true) && settings.windows_quiet.is_some();
+        if !ours || settings.is_quiet() || self.gaming || reads {
+            return Ok(());
+        }
+        let now = clipboard::now();
+        let new: Vec<Notification> = list
+            .iter()
+            .filter(|one| !known.contains(&one.id) && one.time + BANNER_AGE > now)
+            // Windows shows alarms even when it is silent.
+            .filter(|one| !one.path.contains("Microsoft.WindowsAlarms"))
+            .filter(|one| !settings.silent_apps.contains(&one.path))
+            .cloned()
+            .collect();
+        if new.is_empty() {
+            return Ok(());
+        }
+        if settings.banner_sound {
+            system::sound_notification();
+        }
+        self.show_banners(new)
+    }
+
+    fn show_banners(&mut self, mut banners: Vec<Notification>) -> Result<()> {
+        if let Some((panel, polls)) = &mut self.banner {
+            banners.append(&mut banners_in(panel).to_vec());
+            banners.truncate(MOST_BANNERS);
+            *polls = BANNER_POLLS;
+            panel.state.details = Details::Banners(banners);
+            return panel.rebuild(&self.model);
+        }
+        banners.truncate(MOST_BANNERS);
+        let Some(bar) = self.bars.first() else {
+            return Ok(());
+        };
+        let clock = bar.place_of(Kind::Widget(Widget::Clock));
+        let place = Place::Bar(clock.unwrap_or(bar.middle()));
+        let details = Details::Banners(banners);
+        let graphics = self.graphics.clone();
+        let (screen, widget) = (bar.screen, Widget::Banner);
+        let panel = Panel::open(graphics, screen, widget, place, details, &self.model)?;
+        self.banner = Some((panel, BANNER_POLLS));
+        Ok(())
+    }
+
+    /// Closes the banners that fail the test.
+    fn keep_banners(&mut self, stays: impl Fn(&Notification) -> bool) -> Result<()> {
+        if let Some((panel, _)) = &mut self.banner {
+            let mut banners = banners_in(panel).to_vec();
+            banners.retain(stays);
+            if banners.is_empty() {
+                self.banner = None;
+            } else {
+                panel.state.details = Details::Banners(banners);
+                panel.rebuild(&self.model)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Opens pictures of the windows whose button is under the pointer.
     fn follow_preview(&mut self) -> Result<()> {
-        let hovered = self.bars.iter().find_map(|bar| {
-            let window = bar.hovered_window()?;
-            Some((bar.screen, bar.place_of(Kind::App(window))?, window))
+        let hovered = self.bars.iter().enumerate().find_map(|(index, bar)| {
+            let window = match bar.hovered()? {
+                Kind::App(window) => window,
+                _ => return None,
+            };
+            Some((index, window))
         });
+        let window = hovered.map(|(_, window)| window);
         let moving = self.bars.iter().any(Bar::is_moving);
-        let busy = self.panel.is_some() || self.menu.is_some() || moving;
-        if !self.model.settings.previews || busy {
+        let panel = self.panel.as_ref();
+        let busy = panel.is_some_and(|panel| !panel.is_window()) || self.menu.is_some() || moving;
+        if busy {
             self.preview = None;
             return Ok(());
         }
-        let window = hovered.map(|(_, _, window)| window);
         self.hovered = window.map(|window| match self.hovered {
             Some((known, frames)) if known == window => (known, frames.saturating_add(1)),
             // With one preview open, the others need no waiting.
             _ if self.preview.is_some() => (window, FRAMES_TO_PREVIEW),
             _ => (window, 0),
         });
-        if let Some((panel, shown, left)) = &mut self.preview {
-            let stays = window == Some(*shown) || panel.is_pointed_at();
-            *left = if stays { 0 } else { *left + 1 };
-            let closed = !unsafe { IsWindow(Some(*shown)) }.as_bool();
-            if *left > FRAMES_TO_LEAVE || closed {
-                self.preview = None;
-            }
-        }
-        if let Some((screen, button, window)) = hovered
+        self.follow_open_preview(window)?;
+        if let Some((index, window)) = hovered
+            && self.model.settings.previews
             && matches!(self.hovered, Some((_, FRAMES_TO_PREVIEW)))
+            && !self.preview.as_ref().is_some_and(|one| one.shows(window))
         {
-            let details = Details::Preview(windows_list::describe(window));
-            let graphics = self.graphics.clone();
-            let widget = Widget::Preview;
-            let place = Place::Bar(button);
-            let panel = Panel::open(graphics, screen, widget, place, details, &self.model)?;
-            self.preview = Some((panel, window, 0));
+            self.open_preview(index, window, false)?;
         }
         Ok(())
+    }
+
+    /// Closes the preview once the pointer has left it or no window remains.
+    fn follow_open_preview(&mut self, hovered: Option<HWND>) -> Result<()> {
+        let Some(preview) = &mut self.preview else {
+            return Ok(());
+        };
+        let stays =
+            hovered.is_some_and(|window| preview.shows(window)) || preview.panel.is_pointed_at();
+        preview.left = if stays { 0 } else { preview.left + 1 };
+        let is_open = |window: &Window| unsafe { IsWindow(Some(window.hwnd)) }.as_bool();
+        let open = preview.windows().iter().filter(|one| is_open(one));
+        let open: Vec<Window> = open.cloned().collect();
+        if preview.left > FRAMES_TO_LEAVE || open.is_empty() {
+            self.preview = None;
+        } else if open.len() < preview.windows().len()
+            && let Details::Preview { windows, .. } = &mut preview.panel.state.details
+        {
+            *windows = open;
+            preview.panel.rebuild(&self.model)?;
+        }
+        Ok(())
+    }
+
+    fn open_preview(&mut self, index: usize, window: HWND, asked: bool) -> Result<()> {
+        let (bar, kind) = (&self.bars[index], Kind::App(window));
+        let Some(button) = bar.place_of(kind) else {
+            return Ok(());
+        };
+        let windows = bar.windows_of(kind).iter().copied();
+        let details = Details::Preview {
+            windows: windows.map(windows_list::describe).collect(),
+            space: bar.screen.size(),
+        };
+        let graphics = self.graphics.clone();
+        let (screen, widget) = (bar.screen, Widget::Preview);
+        let place = Place::Bar(button);
+        let panel = Panel::open(graphics, screen, widget, place, details, &self.model)?;
+        self.preview = Some(Preview {
+            panel,
+            asked,
+            left: 0,
+        });
+        Ok(())
+    }
+
+    /// As on the Windows taskbar: one window comes and goes, more of them are
+    /// shown to choose from.
+    fn click_program(&mut self, index: usize, window: HWND) -> Result<()> {
+        let windows = self.bars[index].windows_of(Kind::App(window)).to_vec();
+        let preview = self.preview.as_mut().filter(|one| one.shows(window));
+        if keys::is_held(VK_SHIFT) {
+            self.preview = None;
+            self.open_again(index, window);
+        } else if keys::is_held(VK_CONTROL) || windows.len() < 2 {
+            self.preview = None;
+            show_next(&windows);
+        } else if let Some(preview) = preview {
+            // The first click only keeps what the pointer has opened.
+            if std::mem::replace(&mut preview.asked, true) {
+                self.preview = None;
+            }
+        } else {
+            self.close_passing_panels();
+            self.open_preview(index, window, true)?;
+        }
+        Ok(())
+    }
+
+    /// Explains the button under the pointer once it rests there.
+    fn follow_tip(&mut self) -> Result<()> {
+        let wanted = self.model.settings.tips && self.menu.is_none() && !self.gaming;
+        let Some((screen, place, text)) = wanted.then(|| self.pointed_at()).flatten() else {
+            self.tip = None;
+            return Ok(());
+        };
+        let known = self.tip.as_mut();
+        let Some(tip) = known.filter(|tip| tip.place == place && tip.text == text) else {
+            self.tip = Some(Tip {
+                place,
+                text,
+                frames: 0,
+                panel: None,
+            });
+            return Ok(());
+        };
+        tip.frames = tip.frames.saturating_add(1);
+        if tip.frames == FRAMES_TO_TIP {
+            let size = self
+                .graphics
+                .measure(&tip.text, Font::Body, tips::LONGEST)?;
+            let details = Details::Tip { text, size };
+            let graphics = self.graphics.clone();
+            let widget = Widget::Tip;
+            let panel = Panel::open(graphics, screen, widget, place, details, &self.model)?;
+            tip.panel = Some(panel);
+        }
+        Ok(())
+    }
+
+    /// What is under the pointer and needs a name.
+    fn pointed_at(&self) -> Option<(Screen, Place, String)> {
+        let banner = self.banner.iter().map(|(panel, _)| panel);
+        let of_panel = |panel: &Panel| {
+            let (place, text) = panel.tip()?;
+            Some((panel.screen, place, text))
+        };
+        if let Some(found) = self
+            .side
+            .iter()
+            .chain(&self.panel)
+            .chain(banner)
+            .find_map(of_panel)
+        {
+            return Some(found);
+        }
+        self.bars
+            .iter()
+            .filter(|bar| !bar.is_moving())
+            .find_map(|bar| {
+                let kind = bar.hovered()?;
+                // The name would cover the panel that the button has opened.
+                let place = Place::Bar(bar.place_of(kind)?);
+                if self
+                    .panel
+                    .as_ref()
+                    .is_some_and(|panel| panel.place == place)
+                {
+                    return None;
+                }
+                Some((bar.screen, place, tips::of_button(kind, &self.model)?))
+            })
     }
 
     /// Alt+Tab: opens the windows or moves to the next one.
@@ -569,9 +877,7 @@ impl App {
             }
             let first_is_active = windows_list::is_active(windows[0]);
             let windows = windows.into_iter().map(windows_list::describe).collect();
-            let size = |from, to| (to - from) as f32 / screen.scale;
-            let rect = screen.rect;
-            let space = (size(rect.left, rect.right), size(rect.top, rect.bottom));
+            let space = screen.size();
             let details = Details::Switcher { windows, space };
             let graphics = self.graphics.clone();
             let widget = Widget::Switcher;
@@ -630,6 +936,8 @@ impl App {
             self.menu = None;
             self.preview = None;
             self.indicator = None;
+            self.banner = None;
+            self.tip = None;
             self.close_switcher();
             self.screens = screens;
             self.rebuild_bars()?;
@@ -650,18 +958,21 @@ impl App {
             self.animate_bars()?;
             self.follow_preview()?;
         }
+        self.follow_tip()?;
         self.follow_files()?;
         self.follow_picker()?;
         self.close_abandoned();
         self.paste_when_ready();
         let passing = self.notice.iter_mut().chain(&mut self.indicator);
-        let passing = passing.map(|(panel, _)| panel);
-        let preview = self.preview.iter_mut().map(|(panel, ..)| panel);
+        let passing = passing.chain(&mut self.banner).map(|(panel, _)| panel);
+        let preview = self.preview.iter_mut().map(|preview| &mut preview.panel);
+        let tip = self.tip.iter_mut().filter_map(|tip| tip.panel.as_mut());
         let panels = self.panel.iter_mut().chain(&mut self.side);
         let panels = panels.chain(&mut self.menu);
         for panel in panels
             .chain(passing)
             .chain(preview)
+            .chain(tip)
             .chain(&mut self.switcher)
         {
             panel.animate()?;
@@ -714,7 +1025,7 @@ impl App {
 
     fn animate_bars(&mut self) -> Result<()> {
         for bar in &mut self.bars {
-            let preview = self.preview.iter().map(|(panel, ..)| panel);
+            let preview = self.preview.iter().map(|preview| &preview.panel);
             let panels = self.panel.iter().chain(&self.side);
             let mut opened = panels.chain(&self.menu).chain(preview);
             let in_use = opened.any(|panel| panel.keeps_bar(&bar.screen));
@@ -736,12 +1047,6 @@ impl App {
         }
         if even {
             self.snowfall.draw()?;
-        }
-        if let Some((panel, _)) = &mut self.notice
-            && let Details::Updated(frame) = &mut panel.state.details
-        {
-            *frame += 1;
-            panel.rebuild(&self.model)?;
         }
         Ok(())
     }
@@ -783,9 +1088,18 @@ impl App {
                 _ => Ok(()),
             };
         }
+        if matches!(
+            msg.message,
+            WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_MOUSEWHEEL
+        ) && let Some(tip) = &mut self.tip
+        {
+            // Who clicks already knows.
+            tip.panel = None;
+            tip.frames = FRAMES_TO_TIP + 1;
+        }
         let passing = self.notice.iter_mut().chain(&mut self.indicator);
-        let passing = passing.map(|(panel, _)| panel);
-        let preview = self.preview.iter_mut().map(|(panel, ..)| panel);
+        let passing = passing.chain(&mut self.banner).map(|(panel, _)| panel);
+        let preview = self.preview.iter_mut().map(|preview| &mut preview.panel);
         let mut passing = passing.chain(preview).chain(&mut self.switcher);
         if let Some(panel) = passing.find(|panel| panel.hwnd == msg.hwnd) {
             match msg.message {
@@ -793,13 +1107,22 @@ impl App {
                 WM_MOUSELEAVE => panel.mouse_leave(),
                 // The middle button closes the window in the preview.
                 WM_MBUTTONUP => {
-                    if let Details::Preview(window) = &panel.state.details {
-                        windows_list::close(window.hwnd);
+                    let action = panel.action_at(point(msg.lParam));
+                    if let Some(Action::ShowWindow(window)) = action {
+                        windows_list::close(window);
+                    }
+                }
+                WM_RBUTTONUP => {
+                    if let Some(Action::OpenNotification(id)) = panel.action_at(point(msg.lParam)) {
+                        self.show_notification_menu(id)?;
                     }
                 }
                 WM_LBUTTONUP => {
                     let (widget, action) = (panel.widget, panel.action_at(point(msg.lParam)));
-                    self.close_passing(widget);
+                    // The others may stay.
+                    if !matches!(action, Some(Action::CloseWindow(_))) && widget != Widget::Banner {
+                        self.close_passing(widget);
+                    }
                     // Closing the panel is all that some of its buttons do.
                     if let Some(action) = action.filter(|action| *action != Action::Close) {
                         self.perform(action)?;
@@ -846,7 +1169,9 @@ impl App {
     fn handle_bar(&mut self, index: usize, msg: &MSG) -> Result<()> {
         if matches!(msg.message, WM_LBUTTONUP | WM_RBUTTONUP) {
             // After a click the preview waits until the pointer comes again.
-            self.preview = None;
+            if msg.message == WM_RBUTTONUP {
+                self.preview = None;
+            }
             if let Some((_, frames)) = &mut self.hovered {
                 *frames = FRAMES_TO_PREVIEW + 1;
             }
@@ -889,14 +1214,7 @@ impl App {
             WM_MOUSEMOVE => bar.hover(Some(point)),
             WM_MOUSELEAVE => bar.hover(None),
             WM_LBUTTONUP => match kind {
-                Some(Kind::App(window)) => {
-                    // As on the Windows taskbar, Shift opens another window.
-                    if keys::is_held(VK_SHIFT) {
-                        self.open_again(index, window);
-                    } else {
-                        windows_list::toggle(window);
-                    }
-                }
+                Some(Kind::App(window)) => self.click_program(index, window)?,
                 Some(Kind::Pinned(number)) => self.open_pinned(number),
                 // Handled above.
                 Some(Kind::Tray(_)) => {}
@@ -942,7 +1260,7 @@ impl App {
         let settings = &mut self.model.settings;
         settings.bar_order = names;
         settings.bar_pins.sort_by_key(|app| {
-            let program = Kind::Pinned(bar::pin_number(app));
+            let program = bar::pin_number(app);
             slots.iter().position(|slot| slot.program == program)
         });
         self.model.slots = slots;
@@ -966,33 +1284,18 @@ impl App {
         let Some(bar) = self.bars.first() else {
             return Ok(());
         };
-        let owner = |kind| match kind {
-            Kind::App(window) => bar.owner_of(window),
-            _ => Owner::default(),
-        };
-        // Windows of one program next to each other count as one.
-        let mut programs: Vec<Vec<Kind>> = Vec::new();
+        let mut programs: Vec<(u64, Vec<HWND>)> = Vec::new();
         for slot in bar.slots(&self.model) {
+            let windows = bar.windows_of(slot.kind);
+            // Its windows can have a button each.
             match programs.last_mut() {
-                Some(last)
-                    if matches!(slot.kind, Kind::App(_)) && owner(last[0]) == owner(slot.kind) =>
-                {
-                    last.push(slot.kind);
-                }
-                _ => programs.push(vec![slot.kind]),
+                Some((program, known)) if *program == slot.program => known.extend(windows),
+                _ => programs.push((slot.program, windows.to_vec())),
             }
         }
-        match programs.get(number).map(Vec::as_slice) {
-            Some([Kind::Pinned(number)]) => self.open_pinned(*number),
-            Some([Kind::App(window)]) => windows_list::toggle(*window),
-            // More windows take turns.
-            Some(windows) => {
-                let active = |kind: &Kind| matches!(kind, Kind::App(window) if windows_list::is_active(*window));
-                let next = windows.iter().position(active).map_or(0, |index| index + 1);
-                if let Kind::App(window) = windows[next % windows.len()] {
-                    windows_list::activate(window);
-                }
-            }
+        match programs.get(number) {
+            Some((program, windows)) if windows.is_empty() => self.open_pinned(*program),
+            Some((_, windows)) => show_next(windows),
             None => {}
         }
         Ok(())
@@ -1204,6 +1507,17 @@ impl App {
         match msg.message {
             WM_MOUSEMOVE => {
                 panel.mouse_move(point(msg.lParam), &self.brightness);
+                let (size, moved) = (panel.bar_size(), panel.moved_tiles(point(msg.lParam)));
+                if let Some((tile, other)) = moved {
+                    tile.move_to(other, &mut self.model.settings.quick_tiles);
+                    self.model.settings.save()?;
+                    panel.rebuild(&self.model)?;
+                    // The held tile has a new place to return to.
+                    panel.mouse_move(point(msg.lParam), &self.brightness);
+                }
+                if let Some(size) = size {
+                    return self.set_bar_size(size);
+                }
                 if let Some(file) = panel.pulled_out(point(msg.lParam)) {
                     // Waits until the user drops the file somewhere.
                     if let Err(error) = dragging::drag_out(msg.hwnd, &file) {
@@ -1212,7 +1526,13 @@ impl App {
                 }
             }
             WM_MOUSELEAVE => panel.mouse_leave(),
-            WM_LBUTTONDOWN => panel.mouse_down(point(msg.lParam), &self.brightness),
+            WM_LBUTTONDOWN => {
+                self.pressed_settings = Some(self.model.settings.clone());
+                panel.mouse_down(point(msg.lParam), &self.brightness);
+                if let Some(size) = panel.bar_size() {
+                    return self.set_bar_size(size);
+                }
+            }
             WM_LBUTTONDBLCLK => match panel.action_at(point(msg.lParam)) {
                 Some(Action::Tray(key)) => {
                     self.double_click = true;
@@ -1225,6 +1545,7 @@ impl App {
                 if let Some(action) = panel.mouse_up(point(msg.lParam)) {
                     self.perform(action)?;
                 }
+                self.remember_change();
                 self.model.status.refresh_quick(&self.media);
                 for panel in self.panel.iter_mut().chain(&mut self.side) {
                     panel.reload(&self.model)?;
@@ -1235,6 +1556,7 @@ impl App {
                 Some(Action::Launch(path) | Action::DragOut(path)) => {
                     self.show_program_menu(&path)?;
                 }
+                Some(Action::OpenNotification(id)) => self.show_notification_menu(id)?,
                 _ => {}
             },
             WM_MOUSEWHEEL => {
@@ -1274,7 +1596,7 @@ impl App {
 
     fn try_to_perform(&mut self, action: Action) -> Result<()> {
         match action {
-            Action::Volume | Action::AppVolume(_) | Action::Brightness => {}
+            Action::Volume | Action::AppVolume(_) | Action::Brightness | Action::BarSize => {}
             Action::UseOutput(id) => sound::use_output(&id)?,
             Action::SetPart(part, on) => {
                 self.quick.set(part, on);
@@ -1347,7 +1669,7 @@ impl App {
                 }
             }
             Action::ShowGuide => {
-                if let Some(screen) = self.panel.as_ref().map(|panel| panel.screen) {
+                if let Some(screen) = self.screen_with_pointer() {
                     self.close_panels();
                     self.open_panel(screen, Widget::Guide, Place::Center)?;
                 }
@@ -1492,10 +1814,47 @@ impl App {
                 self.model.planner.events.remove(index);
                 self.model.planner.save()?;
             }
-            Action::DismissNotifications(ids) => {
-                self.center.remove(ids);
-                self.model.notifications = self.center.get();
+            Action::DismissNotifications(ids) => self.dismiss(ids)?,
+            Action::OpenNotification(id) => {
+                let list = &self.model.notifications.list;
+                let path = list.iter().find(|one| one.id == id);
+                let path = path.map(|one| one.path.clone());
+                self.dismiss(vec![id])?;
+                self.close_panels();
+                // The program may have taken it back just now.
+                if let Some(path) = path {
+                    system::open(&path);
+                }
             }
+            Action::HideBanner(id) => self.keep_banners(|one| one.id != id)?,
+            Action::ShowPauses => {
+                let panel = self.current().as_ref();
+                let button = panel
+                    .and_then(|panel| Some((panel.screen, panel.place_of(&Action::ShowPauses)?)));
+                if let Some((screen, button)) = button {
+                    let rows = pauses(&self.model);
+                    self.open_menu(screen, rows, Place::Above(button))?;
+                }
+            }
+            Action::ToggleQuiet => {
+                let quiet = self.model.settings.is_quiet();
+                let pause = if quiet { Pause::Off } else { Pause::Always };
+                self.pause(pause)?;
+            }
+            Action::AllowApp(path) => {
+                self.model.settings.silent_apps.retain(|one| *one != path);
+                self.model.settings.save()?;
+            }
+            Action::Undo => {
+                if let Some(settings) = self.changes.pop() {
+                    self.use_settings(settings)?;
+                }
+                // This must not count as another change.
+                self.pressed_settings = None;
+                self.model.can_undo = !self.changes.is_empty();
+            }
+            Action::ResetSettings => self.use_settings(self.model.settings.reset())?,
+            Action::ReportBug => system::open(&crash::report()?),
             Action::Submit => self.submit()?,
             Action::ChooseCity(city) => {
                 self.forecast.show(city.clone());
@@ -1517,7 +1876,7 @@ impl App {
                 system::leave(how)?;
             }
             Action::OpenSettings => {
-                if let Some(screen) = self.panel.as_ref().map(|panel| panel.screen) {
+                if let Some(screen) = self.screen_with_pointer() {
                     self.close_panels();
                     self.open_panel(screen, Widget::Settings, Place::Center)?;
                 }
@@ -1609,7 +1968,7 @@ impl App {
                 tab: Tab::Todos, ..
             } => self.model.planner.add_todo(text),
             Details::Home { day, .. } => self.model.planner.add_event(*day, text),
-            Details::Page(_) => {
+            Details::Page(Page::Profiles) => {
                 let profile = Profile::new(text);
                 self.model.settings.profiles.push(profile);
                 self.clear_input();
@@ -1653,7 +2012,7 @@ impl App {
         self.widgets.sort_by_key(|widget| widget.side.is_some());
         for widget in &mut self.widgets {
             if let Some(side) = widget.side {
-                let free = bar::free_space(&widget.screen, self.model.settings.edge);
+                let free = bar::free_space(&widget.screen, self.model.settings.dock());
                 let position =
                     desktop::aligned(side, widget.pixels(), free, &widget.screen, &placed);
                 widget.move_to(position, &self.model)?;
@@ -1710,13 +2069,80 @@ impl App {
         settings.save()
     }
 
+    /// The bar changes while the user moves the slider.
+    fn set_bar_size(&mut self, size: f32) -> Result<()> {
+        if size == self.model.settings.bar_size {
+            return Ok(());
+        }
+        self.model.settings.bar_size = size;
+        self.model.settings.save()?;
+        self.rebuild_bars()?;
+        self.arrange_widgets()
+    }
+
+    /// Keeps the settings from before the click if it has changed them.
+    fn remember_change(&mut self) {
+        let settings = &self.model.settings;
+        let in_settings = self.panel.as_ref().is_some_and(Panel::is_window);
+        if let Some(before) = self.pressed_settings.take()
+            && in_settings
+            && before.clone().with_memory_of(settings) != *settings
+        {
+            self.changes.push(before);
+            if self.changes.len() > MOST_CHANGES {
+                self.changes.remove(0);
+            }
+            self.model.can_undo = true;
+        }
+    }
+
+    /// Replaces everything that the user can choose.
+    fn use_settings(&mut self, settings: Settings) -> Result<()> {
+        let settings = settings.with_memory_of(&self.model.settings);
+        let old = std::mem::replace(&mut self.model.settings, settings);
+        let settings = &self.model.settings;
+        settings.save()?;
+        lang::choose(settings.language);
+        keys::enable(settings);
+        let look = |settings: &Settings| (settings.motif, settings.variant, settings.time_of_day);
+        if look(settings) != look(&old) {
+            self.set_wallpaper(self.model.settings.motif)?;
+        }
+        self.follow_colors()?;
+        self.rebuild_bars()?;
+        self.rebuild_widgets()
+    }
+
+    fn dismiss(&mut self, ids: Vec<u32>) -> Result<()> {
+        self.keep_banners(|one| !ids.contains(&one.id))?;
+        self.center.remove(ids);
+        self.model.notifications = self.center.get();
+        Ok(())
+    }
+
+    fn pause(&mut self, pause: Pause) -> Result<()> {
+        self.model.settings.quiet_until = pause.until(clipboard::now());
+        if pause != Pause::Off {
+            self.banner = None;
+        }
+        self.model.settings.save()
+    }
+
     /// A bar that hides itself reserves no space, so it has to start again.
     fn rebuild_bars(&mut self) -> Result<()> {
+        self.tip = None;
+        self.preview = None;
         self.bars.clear();
         for &screen in &self.screens {
             let graphics = self.graphics.clone();
             self.bars
                 .push(Bar::new(graphics, screen, &self.model.settings)?);
+        }
+        // Without this the bar would blink.
+        let windows = windows_list::open_windows()?;
+        for bar in &mut self.bars {
+            bar.update(&windows, &self.model, true)?;
+            bar.jump(&self.model)?;
         }
         Ok(())
     }
@@ -1745,6 +2171,8 @@ impl App {
 
     fn open_panel(&mut self, screen: Screen, widget: Widget, place: Place) -> Result<()> {
         self.close_panels();
+        // They wait in the list and must not cover the panel.
+        self.banner = None;
         self.panel = Some(self.new_panel(screen, widget, place)?);
         Ok(())
     }
@@ -1779,7 +2207,7 @@ impl App {
                 self.model.recent = apps::recent_files()?;
                 self.apps.refresh();
             }
-            Widget::Clock => self.center.refresh(),
+            Widget::Clock | Widget::Notifications => self.center.refresh(),
             Widget::Wifi => {
                 network::scan();
                 self.quick.refresh();
@@ -1835,7 +2263,8 @@ impl App {
             Some(Kind::App(window)) => {
                 let owner = bar.owner_of(window);
                 let mut rows = self.program_rows(self.program(&owner), &owner.id);
-                rows.push(Row::Choice(Choice::CloseWindow(window)));
+                let windows = bar.windows_of(Kind::App(window)).to_vec();
+                rows.push(Row::Choice(Choice::CloseWindows(windows)));
                 rows
             }
             Some(Kind::Pinned(number)) => {
@@ -1976,6 +2405,30 @@ impl App {
         self.open_menu_at_pointer(screen, choices.map(Row::Choice).into())
     }
 
+    fn show_notification_menu(&mut self, id: u32) -> Result<()> {
+        let list = &self.model.notifications.list;
+        let (Some(one), Some(screen)) = (
+            list.iter().find(|one| one.id == id),
+            self.screen_with_pointer(),
+        ) else {
+            return Ok(());
+        };
+        let mut rows = pauses(&self.model);
+        if self.model.settings.own_banners {
+            let (path, silent) = (one.path.clone(), &self.model.settings.silent_apps);
+            let on = silent.contains(&path);
+            rows.insert(0, Row::Choice(Choice::Silence { path, on }));
+            rows.insert(1, Row::Line);
+        }
+        let settings = Choice::Page {
+            symbol: "\u{E713}",
+            name: t("Nastavení oznámení"),
+            target: "ms-settings:notifications",
+        };
+        rows.push(Row::Choice(settings));
+        self.open_menu_at_pointer(screen, rows)
+    }
+
     fn pin_to_bar(&self, app: Program) -> Choice {
         if self.model.settings.bar_pins.contains(&app) {
             Choice::UnpinFromBar(app)
@@ -2016,7 +2469,16 @@ impl App {
             Choice::UnpinFromBar(app) => settings.bar_pins.retain(|pinned| *pinned != app),
             Choice::PinToStart(app) => settings.pinned.push(app),
             Choice::UnpinFromStart(app) => settings.pinned.retain(|pinned| *pinned != app),
-            Choice::CloseWindow(window) => windows_list::close(window),
+            Choice::CloseWindows(windows) => windows.into_iter().for_each(windows_list::close),
+            Choice::Pause(pause) => return self.pause(pause),
+            Choice::Silence { path, on } => {
+                if on {
+                    settings.silent_apps.retain(|one| *one != path);
+                } else {
+                    settings.silent_apps.push(path.clone());
+                    self.keep_banners(|one| one.path != path)?;
+                }
+            }
             Choice::Leave(how) => {
                 self.close_panels();
                 return system::leave(how);
@@ -2110,6 +2572,23 @@ impl App {
             self.model.status.volume = sound::volume().ok();
         }
     }
+}
+
+fn banners_in(panel: &Panel) -> &[Notification] {
+    match &panel.state.details {
+        Details::Banners(banners) => banners,
+        _ => unreachable!("banners show notifications"),
+    }
+}
+
+/// One window comes and goes, more of them take turns.
+fn show_next(windows: &[HWND]) {
+    if let [window] = windows {
+        return windows_list::toggle(*window);
+    }
+    let active = windows.iter().copied().position(windows_list::is_active);
+    let next = active.map_or(0, |index| index + 1);
+    windows_list::activate(windows[next % windows.len()]);
 }
 
 fn takes_files(kind: Kind) -> bool {

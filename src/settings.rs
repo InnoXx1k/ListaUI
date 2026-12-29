@@ -2,6 +2,7 @@
 
 use crate::apps::App;
 use crate::calendar::Date;
+use crate::clipboard::now;
 use crate::lang::{fill, t};
 use crate::wallpaper::Motif;
 use crate::weather::City;
@@ -76,6 +77,14 @@ impl Edge {
     pub fn is_upright(self) -> bool {
         matches!(self, Edge::Left | Edge::Right)
     }
+}
+
+/// Where the bar lies and how large it is.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Dock {
+    pub edge: Edge,
+    /// 1 is the size of the Windows taskbar.
+    pub size: f32,
 }
 
 /// Snow or fireflies over the wallpaper.
@@ -156,10 +165,11 @@ pub enum Tile {
     Timer,
     Lock,
     Desktop,
+    Notifications,
 }
 
 impl Tile {
-    pub const ALL: [Tile; 25] = [
+    pub const ALL: [Tile; 26] = [
         Tile::Wifi,
         Tile::Bluetooth,
         Tile::Airplane,
@@ -185,19 +195,25 @@ impl Tile {
         Tile::Timer,
         Tile::Lock,
         Tile::Desktop,
+        Tile::Notifications,
     ];
 
-    /// Adds the tile to the others in the usual order, or takes it away.
+    /// Adds the tile after the others, or takes it away.
     pub fn toggle(self, tiles: &mut Vec<Tile>) {
-        let on = !tiles.contains(&self);
-        let chosen = |one: &Tile| {
-            if *one == self {
-                on
-            } else {
-                tiles.contains(one)
-            }
-        };
-        *tiles = Tile::ALL.into_iter().filter(chosen).collect();
+        if tiles.contains(&self) {
+            tiles.retain(|tile| *tile != self);
+        } else {
+            tiles.push(self);
+        }
+    }
+
+    /// Moves the tile to the place of the other one.
+    pub fn move_to(self, other: Tile, tiles: &mut Vec<Tile>) {
+        let place = |wanted| tiles.iter().position(|tile| *tile == wanted);
+        if let (Some(from), Some(to)) = (place(self), place(other)) {
+            tiles.remove(from);
+            tiles.insert(to, self);
+        }
     }
 }
 
@@ -251,6 +267,8 @@ pub struct Settings {
     /// The bar slides away and comes back when the pointer touches the edge.
     pub autohide: bool,
     pub edge: Edge,
+    /// 1 is the size of the Windows taskbar.
+    pub bar_size: f32,
     pub meters: Vec<Meter>,
     pub show_music: bool,
     pub show_weather: bool,
@@ -268,6 +286,23 @@ pub struct Settings {
     pub bar_order: Vec<String>,
     /// Progress and small pictures that programs put on their buttons.
     pub badges: bool,
+    /// Windows of one program share one button.
+    pub group_windows: bool,
+    /// Names of buttons under the pointer.
+    pub tips: bool,
+    /// Start shows the files opened last.
+    pub show_recent: bool,
+    /// Notifications pop up in our design instead of that of Windows.
+    pub own_banners: bool,
+    pub banner_sound: bool,
+    /// Nothing pops up until this time in seconds since 1970.
+    pub quiet_until: Option<u64>,
+    /// Programs whose notifications do not pop up.
+    pub silent_apps: Vec<String>,
+    /// Notifications that came later are new.
+    pub seen_until: u64,
+    /// How do not disturb was set in Windows before the bar turned it on.
+    pub windows_quiet: Option<bool>,
     /// The Windows key opens our Start and Win+V our clipboard.
     pub take_keys: bool,
     /// Where to show the weather for.
@@ -324,6 +359,7 @@ impl Default for Settings {
             theme: Theme::System,
             autohide: true,
             edge: Edge::Bottom,
+            bar_size: 1.0,
             meters: vec![Meter::Processor, Meter::Memory],
             show_music: true,
             show_weather: true,
@@ -335,6 +371,15 @@ impl Default for Settings {
             quick_tiles: Tile::ALL[..12].to_vec(),
             bar_order: Vec::new(),
             badges: true,
+            group_windows: true,
+            tips: true,
+            show_recent: true,
+            own_banners: true,
+            banner_sound: true,
+            quiet_until: None,
+            silent_apps: Vec::new(),
+            seen_until: 0,
+            windows_quiet: None,
             take_keys: true,
             city: None,
             pinned: Vec::new(),
@@ -369,6 +414,55 @@ impl Default for Settings {
 impl Settings {
     pub fn load() -> Result<Self> {
         load(FILE)
+    }
+
+    pub fn dock(&self) -> Dock {
+        Dock {
+            edge: self.edge,
+            size: self.bar_size,
+        }
+    }
+
+    pub fn is_quiet(&self) -> bool {
+        self.quiet_until.is_some_and(|until| now() < until)
+    }
+
+    /// What the user chose here, with what this computer remembers taken from
+    /// `other`. For going back to older or default settings.
+    pub fn with_memory_of(self, other: &Settings) -> Self {
+        let other = other.clone();
+        Self {
+            took_pins: other.took_pins,
+            original_wallpaper: other.original_wallpaper,
+            taskbar_autohide: other.taskbar_autohide,
+            windows_quiet: other.windows_quiet,
+            seen_until: other.seen_until,
+            quiet_until: other.quiet_until,
+            guide_seen: other.guide_seen,
+            version: other.version,
+            ..self
+        }
+    }
+
+    /// The first settings, but nothing that took work to set up is lost.
+    pub fn reset(&self) -> Self {
+        let old = self.clone();
+        Self {
+            language: old.language,
+            city: old.city,
+            pinned: old.pinned,
+            bar_pins: old.bar_pins,
+            tray_pins: old.tray_pins,
+            profiles: old.profiles,
+            profile: old.profile,
+            desktop: old.desktop,
+            countdown: old.countdown,
+            photos: old.photos,
+            motif: old.motif,
+            variant: old.variant,
+            ..Self::default()
+        }
+        .with_memory_of(self)
     }
 
     /// Puts the current icons and widgets away and takes those of another profile.
@@ -454,6 +548,29 @@ mod tests {
         assert!(settings.meters.is_empty());
         settings.delete_profile(0);
         assert_eq!((settings.profile, settings.profiles.len()), (0, 1));
+    }
+
+    #[test]
+    fn tiles_change_places() {
+        let mut tiles = vec![Tile::Wifi, Tile::Sound, Tile::Focus, Tile::Lock];
+        Tile::Wifi.move_to(Tile::Focus, &mut tiles);
+        assert_eq!(tiles, [Tile::Sound, Tile::Focus, Tile::Wifi, Tile::Lock]);
+        Tile::Lock.move_to(Tile::Sound, &mut tiles);
+        assert_eq!(tiles, [Tile::Lock, Tile::Sound, Tile::Focus, Tile::Wifi]);
+    }
+
+    #[test]
+    fn reset_keeps_pins_and_memory() {
+        let used = Settings {
+            edge: Edge::Left,
+            tray_pins: vec!["a".into()],
+            taskbar_autohide: Some(true),
+            ..Default::default()
+        };
+        let reset = used.reset();
+        assert_eq!(reset.edge, Edge::Bottom);
+        assert_eq!(reset.tray_pins, ["a"]);
+        assert_eq!(reset.taskbar_autohide, Some(true));
     }
 
     #[test]

@@ -51,4 +51,15 @@ pub struct Model {
     pub update: Update,
     /// Programs behind the meter that is open in the system panel.
     pub usage: Vec<Usage>,
+    /// The last change of the settings can be taken back.
+    pub can_undo: bool,
+}
+
+impl Model {
+    /// Number of notifications that the user has not seen.
+    pub fn unread(&self) -> usize {
+        let seen = self.settings.seen_until;
+        let list = self.notifications.list.iter();
+        list.filter(|one| one.time > seen).count()
+    }
 }

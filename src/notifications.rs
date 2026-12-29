@@ -29,6 +29,8 @@ pub struct Notification {
 pub struct Notifications {
     /// From the newest.
     pub list: Vec<Notification>,
+    /// Windows lets us read them.
+    pub allowed: bool,
     /// The user has not allowed reading notifications.
     pub denied: bool,
 }
@@ -124,6 +126,7 @@ fn read(listener: &UserNotificationListener) -> Result<Notifications> {
     if listener.GetAccessStatus()? != UserNotificationListenerAccessStatus::Allowed {
         return Ok(Notifications {
             list: Vec::new(),
+            allowed: false,
             denied: true,
         });
     }
@@ -138,6 +141,7 @@ fn read(listener: &UserNotificationListener) -> Result<Notifications> {
     list.sort_by_key(|notification| std::cmp::Reverse(notification.time));
     Ok(Notifications {
         list,
+        allowed: true,
         denied: false,
     })
 }

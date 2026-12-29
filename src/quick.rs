@@ -5,6 +5,7 @@ use crate::displays::{self, Projection, Rates};
 use crate::{devices, focus, night_light, power, sound, theme};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 use windows::Devices::Bluetooth::{BluetoothConnectionStatus, BluetoothDevice, BluetoothLEDevice};
 use windows::Devices::Enumeration::DeviceInformation;
 use windows::Devices::Radios::{Radio, RadioAccessStatus, RadioKind, RadioState};
@@ -135,12 +136,20 @@ fn work(state: &Mutex<State>, commands: &Receiver<Command>) {
         .ok()
         .expect("a new thread has no other mode");
     let mut radios = Radios::default();
+    let mut wanted = Wanted::default();
     while let Ok(command) = commands.recv() {
         let mut error = None;
         for command in std::iter::once(command).chain(commands.try_iter()) {
             let result = match command {
                 Command::Refresh => continue,
-                Command::Set(part, on) => set(part, on, &mut radios),
+                Command::Set(part, on) => {
+                    let result = set(part, on, &mut radios);
+                    match result {
+                        Ok(()) => wanted.add(part, on),
+                        Err(_) => wanted.forget(part),
+                    }
+                    result
+                }
                 Command::SetRate(rate) => displays::set_rate(rate),
                 Command::Project(projection) => displays::project(projection),
             };
@@ -148,7 +157,7 @@ fn work(state: &Mutex<State>, commands: &Receiver<Command>) {
         }
         // What the computer does not have cannot be read either.
         let parts = Part::ALL.into_iter();
-        let parts = parts.filter_map(|part| Some((part, is_on(part).ok()?)));
+        let parts = parts.filter_map(|part| Some((part, wanted.check(part, is_on(part).ok()?))));
         let new = State {
             parts: parts.collect(),
             devices: devices().unwrap_or_default(),
@@ -157,6 +166,35 @@ fn work(state: &Mutex<State>, commands: &Receiver<Command>) {
             error,
         };
         *state.lock().unwrap() = new;
+    }
+}
+
+/// Windows needs a while for some changes and still reports the old state.
+/// Until then the tiles show what the user chose.
+#[derive(Default)]
+struct Wanted(Vec<(Part, bool, Instant)>);
+
+impl Wanted {
+    fn add(&mut self, part: Part, on: bool) {
+        self.forget(part);
+        self.0.push((part, on, Instant::now()));
+    }
+
+    fn forget(&mut self, part: Part) {
+        self.0.retain(|(known, ..)| *known != part);
+    }
+
+    fn check(&mut self, part: Part, on: bool) -> bool {
+        const LONGEST: Duration = Duration::from_secs(8);
+        let known = self.0.iter().find(|(known, ..)| *known == part);
+        match known.copied() {
+            Some((_, wanted, since)) if wanted != on && since.elapsed() < LONGEST => wanted,
+            Some(_) => {
+                self.forget(part);
+                on
+            }
+            None => on,
+        }
     }
 }
 
@@ -316,4 +354,20 @@ fn names(selector: &HSTRING) -> Result<Vec<String>> {
         .into_iter()
         .map(|device| Ok(device.Name()?.to_string_lossy()))
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_new_state_waits_for_windows() {
+        let mut wanted = Wanted::default();
+        wanted.add(Part::Saver, true);
+        assert!(wanted.check(Part::Saver, false));
+        assert!(!wanted.check(Part::Wifi, false));
+        // Windows has confirmed it, so later changes come from Windows.
+        assert!(wanted.check(Part::Saver, true));
+        assert!(!wanted.check(Part::Saver, false));
+    }
 }

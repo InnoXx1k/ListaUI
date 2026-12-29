@@ -1,10 +1,10 @@
 //! Start: search, pinned programs and recent files, and ways to turn the
 //! computer off.
 
-use super::{Action, Look, State, View};
+use super::{Action, Look, State, Switch, View};
 use crate::apps::{App, search};
 use crate::calc;
-use crate::graphics::{Align, Area, Font, area};
+use crate::graphics::{Align, Area, FOX, Font, area};
 use crate::http::encode;
 use crate::lang::{fill, t};
 use crate::model::Model;
@@ -45,12 +45,13 @@ pub fn start(model: &Model, state: &State) -> View {
     let place = area(EDGE + 46.0, BOTTOM + 11.0, 220.0, 32.0);
     view.text(place, &user, (Font::Strong, Align::Left), 1.0);
     let buttons = [
+        (FOX, Action::OpenSettings),
         ("\u{E713}", Action::Launch("ms-settings:".into())),
         ("\u{E72E}", Action::Leave(Leave::Lock)),
         ("\u{E7E8}", Action::ShowWaysToLeave),
     ];
     for (index, (symbol, action)) in buttons.into_iter().enumerate() {
-        let left = WIDTH - EDGE - 118.0 + index as f32 * 40.0;
+        let left = WIDTH - EDGE - 158.0 + index as f32 * 40.0;
         let place = area(left, BOTTOM + 10.0, 34.0, 34.0);
         view.button(place, symbol, Font::Symbol, false, action);
     }
@@ -72,8 +73,8 @@ pub fn search_only(model: &Model, state: &State) -> View {
     }
     let mut top = 68.0;
     if !model.recent.is_empty() {
-        heading(&mut view, &mut top, t("Nedávné"));
-        for file in &model.recent {
+        recent_heading(&mut view, &mut top, model);
+        for file in shown_files(model) {
             let place = area(EDGE, top, INNER, ROW - 4.0);
             result(&mut view, place, file, false);
             top += ROW;
@@ -89,18 +90,42 @@ fn heading(view: &mut View, top: &mut f32, text: &str) {
     *top += 24.0;
 }
 
+/// Nothing when the user has closed the section.
+fn shown_files(model: &Model) -> &[App] {
+    if model.settings.show_recent {
+        &model.recent
+    } else {
+        &[]
+    }
+}
+
+/// The arrow next to it opens and closes the section.
+fn recent_heading(view: &mut View, top: &mut f32, model: &Model) {
+    let toggle = Action::Toggle(Switch::ShowRecent);
+    let place = area(EDGE, *top - 2.0, 92.0, 24.0);
+    view.add(place, Look::Hover, Some(toggle));
+    let symbol = if model.settings.show_recent {
+        "\u{E70D}"
+    } else {
+        "\u{E76C}"
+    };
+    let place = area(EDGE + 66.0, *top, 20.0, 22.0);
+    view.text(place, symbol, (Font::SmallSymbol, Align::Center), 0.7);
+    heading(view, top, t("Nedávné"));
+}
+
 fn overview(view: &mut View, model: &Model, scroll: usize) {
     let mut top = 68.0;
     let pinned_rows = model.settings.pinned.len().div_ceil(COLUMNS);
-    let recent = model.recent.len().div_ceil(2) as f32 * 38.0 + 28.0;
+    let recent = shown_files(model).len().div_ceil(2) as f32 * 38.0 + 28.0;
     let space = BOTTOM - top - 24.0 - if model.recent.is_empty() { 0.0 } else { recent };
     view.visible = (space / CELL_HEIGHT) as usize;
     view.count = pinned_rows;
     let skipped = scroll.min(pinned_rows.saturating_sub(view.visible));
     top = pinned_grid(view, model, top, skipped, view.visible);
     if !model.recent.is_empty() {
-        heading(view, &mut top, t("Nedávné"));
-        for (index, file) in model.recent.iter().enumerate() {
+        recent_heading(view, &mut top, model);
+        for (index, file) in shown_files(model).iter().enumerate() {
             let left = EDGE + (index % 2) as f32 * INNER / 2.0;
             let row = top + (index / 2) as f32 * 38.0;
             let place = area(left, row, INNER / 2.0 - 6.0, 36.0);
