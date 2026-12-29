@@ -17,12 +17,11 @@ Start-Bar '{"theme":"Dark","language":"Czech","took_pins":true,"version":"0.0.7"
 Start-Sleep 7; Shut "Performance Options"; Shut "System Properties"
 Get-Process | ? { $_.MainWindowHandle -ne 0 -and $_.Id -ne $p.Id } | % { [U]::ShowWindow($_.MainWindowHandle, 6)|Out-Null }; Start-Sleep 2; Shot 02-snih
 Cpu 'snow'
-Click 560 100 -right; Shot 03-nabidka-widgetu; Tap 27
-Click 922 744; Start-Sleep 1; Click 952 551; Shot 05-promitat; Click 846 551; Start-Sleep 1; Shot 06-nerusit; Click 846 551; Tap 27; Tap 27
-$e = Start-Process explorer "C:\Windows\Media"; Start-Sleep 4
-$s=New-Object -ComObject Shell.Application; $s.Windows() | % { [U]::MoveWindow([IntPtr]$_.HWND,100,50,800,550,$true)|Out-Null; [U]::SetForegroundWindow([IntPtr]$_.HWND)|Out-Null }; Start-Sleep 1; Shot 07-okna
-Drag 370 240 890 744 09-policka
-Start-Sleep 1; Shot 09-potom; Get-ChildItem $dir | % { Write-Host $_.Name }
-$q = Start-Process pwsh -PassThru -ArgumentList '-File',"$PSScriptRoot/prubeh.ps1"; Start-Sleep 7; Shot 10-prubeh; Click 700 744; Start-Sleep 4; Shot 11-blika
-Click 922 744 -right; Shot 12-menu; Tap 27
+New-Item -ItemType Directory -Force C:\t | Out-Null; "ahoj z policky" | Set-Content C:\t\ahoj.txt
+$n = Start-Process notepad -PassThru; Start-Sleep 2; [U]::MoveWindow($n.MainWindowHandle,600,60,400,300,$true)|Out-Null
+$e = Start-Process explorer "C:\t"; Start-Sleep 4
+$s=New-Object -ComObject Shell.Application; $s.Windows() | % { [U]::MoveWindow([IntPtr]$_.HWND,20,50,560,500,$true)|Out-Null; [U]::SetForegroundWindow([IntPtr]$_.HWND)|Out-Null }; Start-Sleep 1; Shot 07-okna
+function File($x,$y,$name) { Drag 222 236 $x $y $name }
+File 880 744 09-policka; Shot 09-potom; Get-ChildItem $dir | % { Write-Host $_.Name; }; Get-Content "$dir/shelf.json" -EA 0
+File 555 744 10-na-ikonu; Start-Sleep 1; Shot 10-potom
 Stop-Bar; Write-Host "work $([U]::Work()) state $([U]::State())"
