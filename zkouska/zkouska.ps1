@@ -30,14 +30,14 @@ Get-Process | ? { $_.MainWindowHandle -ne 0 -and $_.Id -ne $p.Id } | % { [U]::Sh
 State "started"
 Toast "Ola" "Jdes dneska hrat? Mame volne misto v tymu a cekame jen na tebe, tak se ozvi"; Start-Sleep 2; Shot 02-nase
 Toast "Petr" "Druha zprava"; Start-Sleep 2; Shot 03-dve
-Click 850 640 -right; Shot 04-menu; Tap 27; Start-Sleep 1; Shot 04-potom; Start-Sleep 7; Shot 04-zmizelo
+Click 850 640 -right; Shot 04-menu; Tap 27; Start-Sleep 1; Point 500 300; Start-Sleep 7; Shot 04-zmizelo
 1..3 | % { Start-Process notepad; Start-Sleep 1 }; Start-Sleep 1; Shot 05-okna
 Start-Sleep 1; for ($x=440; $x -le 620; $x+=10) { [U]::SetCursorPos($x,744)|Out-Null; Start-Sleep -m 40 }
 Point 580 744; Start-Sleep 1; Shot 06-nahled
 Click 580 744; Shot 07-klik; Click 580 744 -right; Shot 08-menu; Tap 27
 Click 960 744; Shot 09-hodiny; State "clock"; Tap 27; Start-Sleep 1
 Click 905 744; Start-Sleep 1; Shot 10-panel; Point 850 400; Start-Sleep 1; Shot 11-popisek; Tap 27
-Click 300 744 -right; Shot 12-menu; Click 390 680; Start-Sleep 1; Shot 12-nastaveni; Click 330 242; Start-Sleep 1; Shot 12-lista
+Click 300 744 -right; Shot 12-menu; Click 390 654; Start-Sleep 1; Shot 12-nastaveni; Click 230 228; Start-Sleep 1; Shot 12-lista
 [System.Windows.Forms.SendKeys]::SendWait("zvuk"); Start-Sleep 1; Shot 12-hledani; Tap 27
 Stop-Process -Id $p.Id -Force; Start-Sleep 8; State "after crash"; Shot 13-po-padu
 Stop-Bar; State "after quitting"
