@@ -1,15 +1,14 @@
-- Ikony na liště přesuneš tažením: aplikace i tlačítka vpravo. Pořadí se pamatuje a je stejné na všech monitorech.
-- Každá lišta ukazuje okna ze všech monitorů.
-- Okna se otevírají hned vedle toho, na co klikneš. Sítě, Bluetooth, zvuk a Promítat se ukážou vedle rychlého nastavení.
-- Nerušit, spořič, noční světlo a letadlo se přepínají rovnou. Tužkou přidáš další dlaždice (mikrofon, neusínat, HDR, kapátko a jiné).
-- Pravý klik na každou část lišty ukáže její vlastní volby a jde ji tam skrýt.
-- Jako na panelu Windows: prostřední klik otevře nové okno, Win+1 až 9, zavření z náhledu, zvýraznění aplikace, která tě volá, jazyk klávesnice, nabídka Win+X a roh pro zobrazení plochy.
-- Průběh stahování a odznaky na ikonách, soubor přetažený na ikonu se v aplikaci otevře.
-- Polička: odlož soubory na lištu a vytáhni je jinde.
-- Hledání počítá, převádí jednotky a měny podle kurzů ČNB.
-- Lišta může být i nahoře, vlevo nebo vpravo.
-- Šest nových tapet, světlo podle denní doby, sníh nebo světlušky na ploše.
-- Widgety: velké hodiny (i slovy), poznámky, fotorámeček, odpočet, vizualizér hudby, baterie zařízení.
-- Start ukazuje jen to, co si připneš. Směšovač hlasitosti u zvuku.
-- Vzhled jde uložit do souboru a poslat, průvodce prvním spuštěním.
-- ListaUI now speaks English too.
+- Dynamický ostrůvek: hudba, časovač, stahování, oznámení a hlasitost na jednom místě. Okno na něj přetažené se zmenší do rohu.
+- Oznámení vyskakují v našem vzhledu a jdou pozastavit.
+- 13 motivů pro lištu, okna i widgety a 31 tapet. Barvy můžou jít podle obalu písničky, tapeta podle počasí.
+- Na liště bydlí liška. Provede tě nastavením a jde schovat.
+- Koš na liště s velikostí a vysypáním.
+- Víc oken jedné aplikace je vidět za sebou, aplikace jdou dát do skupiny, přejmenovat a změnit jim ikonu.
+- Hledání umí příkazy, připomínky, otevřená okna, schránku a nastavení.
+- Rozložení oken a profily, které se přepnou samy.
+- Velikost lišty, úpravy na jednom místě, přesouvání dlaždic, popisky po najetí.
+- Náhled souboru mezerníkem, vlastní zkratky, okno vždy navrchu, vypnutí mikrofonu, zvuk podle aplikace.
+- Ukazatel ve hře, čas u obrazovky, úklid Stažených, texty písniček z vlastních souborů, šetření na baterii.
+- Celé nastavení jde uložit do jednoho souboru. Po pádu se lišta spustí sama.
+- Opravy: dlaždice spořiče už nezešedne, Nedávné jde sbalit.
+- New: dynamic island, 13 styles, 31 wallpapers, a fox on the bar, window layouts, file preview with Space and more.
