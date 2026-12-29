@@ -522,7 +522,9 @@ impl App {
             let window = bar.hovered_window()?;
             Some((bar.screen, bar.place_of(Kind::App(window))?, window))
         });
-        if !self.model.settings.previews || self.panel.is_some() || self.menu.is_some() {
+        let moving = self.bars.iter().any(Bar::is_moving);
+        let busy = self.panel.is_some() || self.menu.is_some() || moving;
+        if !self.model.settings.previews || busy {
             self.preview = None;
             return Ok(());
         }
