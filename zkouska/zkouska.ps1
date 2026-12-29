@@ -23,25 +23,22 @@ function Toast($title,$text) { powershell.exe -NoProfile -File C:\toast.ps1 $tit
 Shut "Performance Options"; Shut "System Properties"
 $k='HKCU:\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\userNotificationListener'
 New-Item -Force $k | Out-Null; Set-ItemProperty $k Value Allow
-Add-Type @"
-using System; using System.Runtime.InteropServices;
-[ComImport, Guid("6bff4732-81ec-4ffb-ae67-b6c1bc29631f"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-interface IQ { void Get([MarshalAs(UnmanagedType.LPWStr)] out string p); void Set([MarshalAs(UnmanagedType.LPWStr)] string p); }
-[ComImport, Guid("F53321FA-34F8-4B7F-B9A3-361877CB94CF")] class Q {}
-public static class F {
-  public static string Get() { try { string p; ((IQ)new Q()).Get(out p); return p; } catch (Exception e) { return e.Message; } }
-  public static string Set(string p) { try { ((IQ)new Q()).Set(p); return "ok"; } catch (Exception e) { return e.Message; } }
-}
-"@
-function Svc { $x=Get-CimInstance Win32_Service -Filter "Name like 'WpnUserService%'"; "$($x.State) $($x.ProcessId)" }
-$since=Get-Date
-Get-Process | ? { $_.MainWindowHandle -ne 0 -and $_.Id -ne $PID } | % { [U]::ShowWindow($_.MainWindowHandle, 6)|Out-Null }
-Write-Host "0 $([F]::Get()) $(Svc)"; Toast "W" "bez rusitelu"; Start-Sleep 3; Shot 01-zacatek
-$i=2
-foreach ($m in 'PriorityOnly','Unrestricted','AlarmsOnly','Unrestricted') {
-  $r=[F]::Set("Microsoft.QuietHoursProfile.$m"); Start-Sleep 1; $a=Svc; Start-Sleep 5; Write-Host "$m set=$r $a -> $(Svc) now $([F]::Get())"
-  Toast "W" $m; Start-Sleep 3; Shot "0$i-$m"; $i++
-}
-Write-Host ([U]::All("Windows.UI.Core.CoreWindow"))
-Get-WinEvent -FilterHashtable @{LogName='Application';StartTime=$since;Level=1,2,3} -EA 0 | % { Write-Host "$($_.TimeCreated.ToString('HH:mm:ss')) $($_.ProviderName) $($_.Message.Substring(0,[Math]::Min(200,$_.Message.Length)))" }
-Get-AppxPackage *ShellExperienceHost* | % { Write-Host "$($_.PackageFullName) $($_.Status)" }; Test-Path "$env:LOCALAPPDATA/Packages/Microsoft.Windows.ShellExperienceHost_cw5n1h2txyewy"
+Toast "Windows" "pred spustenim"; Start-Sleep 2; Shot 01-windows
+Start-Bar '{"theme":"Dark","language":"Czech","took_pins":true,"guide_seen":true,"version":"0.0.7","autohide":false,"tiles":["Clipboard","Sound","Notifications"]}'
+Start-Sleep 8; Shut "Performance Options"; Shut "System Properties"
+Get-Process | ? { $_.MainWindowHandle -ne 0 -and $_.Id -ne $p.Id } | % { [U]::ShowWindow($_.MainWindowHandle, 6)|Out-Null }
+State "started"
+Toast "Ola" "Jdes dneska hrat? Mame volne misto v tymu a cekame jen na tebe, tak se ozvi"; Start-Sleep 2; Shot 02-nase
+Toast "Petr" "Druha zprava"; Start-Sleep 2; Shot 03-dve
+Click 850 640 -right; Shot 04-menu; Tap 27; Start-Sleep 1; Shot 04-potom; Start-Sleep 7; Shot 04-zmizelo
+1..3 | % { Start-Process notepad; Start-Sleep 1 }; Start-Sleep 1; Shot 05-okna
+Start-Sleep 1; for ($x=440; $x -le 620; $x+=10) { [U]::SetCursorPos($x,744)|Out-Null; Start-Sleep -m 40 }
+Point 580 744; Start-Sleep 1; Shot 06-nahled
+Click 580 744; Shot 07-klik; Click 580 744 -right; Shot 08-menu; Tap 27
+Click 960 744; Shot 09-hodiny; State "clock"; Tap 27; Start-Sleep 1
+Click 905 744; Start-Sleep 1; Shot 10-panel; Point 850 400; Start-Sleep 1; Shot 11-popisek; Tap 27
+Click 300 744 -right; Shot 12-menu; Click 390 680; Start-Sleep 1; Shot 12-nastaveni; Click 330 242; Start-Sleep 1; Shot 12-lista
+[System.Windows.Forms.SendKeys]::SendWait("zvuk"); Start-Sleep 1; Shot 12-hledani; Tap 27
+Stop-Process -Id $p.Id -Force; Start-Sleep 8; State "after crash"; Shot 13-po-padu
+Stop-Bar; State "after quitting"
+Start-Sleep 3; Toast "Windows" "po ukonceni"; Start-Sleep 3; Shot 14-windows
