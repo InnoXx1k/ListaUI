@@ -30,7 +30,7 @@ use crate::displays::Projection;
 use crate::fox::Pose;
 use crate::graphics::{Align, Area, Color, Font, area};
 use crate::lang::{fill, t};
-use crate::media::Command;
+use crate::media::{Command, Track};
 use crate::model::Model;
 use crate::network::Networks;
 use crate::notifications::Notification;
@@ -94,7 +94,8 @@ pub enum Action {
     ClearShelf,
     Connect(String),
     Open(String),
-    Media(Command),
+    /// For the player with this AppUserModelID.
+    Media(String, Command),
     ChangeMonth(i32),
     Tray(tray::Key),
     /// Puts icons of the program on the bar or takes them away.
@@ -474,7 +475,8 @@ pub enum Look {
     WholePhoto(String),
     Wallpaper(Wallpaper),
     Sky(Sky, bool),
-    Cover,
+    /// Picture of a song, as the player sent it.
+    Cover(Option<Arc<Vec<u8>>>),
     Fox(Pose),
     Switch(bool),
     TrayIcon(tray::Key),
@@ -763,7 +765,7 @@ pub fn build(widget: Widget, model: &Model, state: &State) -> View {
             home::home(&mut view, model, state)
         }
         (Widget::Weather, _) => weather::weather(&mut view, model, &state.input),
-        (Widget::Music, _) => music(&mut view, status),
+        (Widget::Music, _) => music(&mut view, model),
         (Widget::Tray, Details::Tray { choosing }) => tray_icons(&mut view, model, *choosing),
         (Widget::Bin, Details::Bin { sure }) => bin::bin(&mut view, model, *sure),
         (Widget::Notice, Details::Leaving) => leaving(&mut view, model),
@@ -942,13 +944,21 @@ fn sound(view: &mut View, status: &Status, outputs: &[Output], apps: &[AppVolume
         view.icon(place, &app.path, &app.name);
         let left = EDGE + 52.0;
         let width = INNER - 64.0;
-        let place = area(left, top + 6.0, width - 40.0, 18.0);
+        let name = if outputs.len() > 1 { 104.0 } else { width };
+        let place = area(left, top + 6.0, name, 18.0);
         view.text(place, &app.name, (Font::Normal, Align::Left), 0.9);
         if outputs.len() > 1 {
-            let place = area(EDGE + INNER - 40.0, top + 5.0, 30.0, 22.0);
+            // Where it plays, a click offers the others.
+            let button = area(left + 108.0, top + 4.0, width - 104.0, 22.0);
             let choose = Action::ShowOutputs(app.name.clone());
-            let own = app.output.is_some();
-            view.button(place, "\u{E7F5}", Font::SmallSymbol, own, choose);
+            view.button(button, "", Font::Small, false, choose);
+            let used = app.output.as_ref();
+            let used = used.and_then(|id| outputs.iter().find(|output| output.id == *id));
+            let used = used.map_or(t("Podle Windows"), |output| &output.name);
+            let place = area(button.left + 10.0, button.top, width - 140.0, 22.0);
+            view.text(place, used, (Font::Small, Align::Left), 0.9);
+            let place = area(button.right - 26.0, button.top, 20.0, 22.0);
+            view.text(place, "\u{E70D}", (Font::SmallSymbol, Align::Center), 0.8);
         }
         let look = Look::Slider {
             symbol: "",
@@ -996,13 +1006,80 @@ fn said(symbol: &str, text: &str) -> View {
     view
 }
 
-fn music(view: &mut View, status: &Status) {
-    let Some(track) = &status.track else {
+/// Height of one of more players under each other.
+const PLAYER: f32 = 92.0;
+const MOST_PLAYERS: usize = 4;
+
+pub fn players_height(status: &Status) -> f32 {
+    status.tracks.len().min(MOST_PLAYERS) as f32 * PLAYER
+}
+
+/// Every player on its own line with its own buttons.
+pub fn players(view: &mut View, model: &Model, (left, top): (f32, f32), width: f32) {
+    let mut tracks: Vec<&Track> = model.status.tracks.iter().take(MOST_PLAYERS).collect();
+    // The lines must not change their places when one of them is paused.
+    tracks.sort_by_key(|track| &track.player);
+    for (index, track) in tracks.into_iter().enumerate() {
+        let top = top + index as f32 * PLAYER;
+        let cover = area(left, top + 10.0, 72.0, 72.0);
+        view.add(cover, Look::Cover(track.cover.clone()), None);
+        let (from, buttons) = (left + 84.0, left + width - 106.0);
+        let line = |line: f32, height| area(from, top + line, left + width - from, height);
+        view.text(
+            line(10.0, 20.0),
+            &track.title,
+            (Font::Strong, Align::Left),
+            1.0,
+        );
+        let names = [track.artist.as_str(), player_name(model, &track.player)];
+        let names = names.into_iter().filter(|name| !name.is_empty());
+        let names = names.collect::<Vec<_>>().join(" · ");
+        view.text(line(30.0, 18.0), &names, (Font::Small, Align::Left), 0.7);
+        // Live streams have no length.
+        if track.length > 0 {
+            let value = track.position as f32 / track.length as f32;
+            let place = area(from, top + 65.0, buttons - from - 12.0, 4.0);
+            view.add(place, Look::Progress(value), None);
+        }
+        let play = if track.playing {
+            "\u{E769}"
+        } else {
+            "\u{E768}"
+        };
+        let commands = [
+            ("\u{E892}", Command::Previous),
+            (play, Command::PlayPause),
+            ("\u{E893}", Command::Next),
+        ];
+        for (index, (symbol, command)) in commands.into_iter().enumerate() {
+            let place = area(buttons + index as f32 * 36.0, top + 51.0, 32.0, 32.0);
+            let main = command == Command::PlayPause;
+            let action = Action::Media(track.player.clone(), command);
+            view.button(place, symbol, Font::Symbol, main, action);
+        }
+    }
+}
+
+/// Empty for a program that Windows does not list.
+fn player_name<'a>(model: &'a Model, player: &'a str) -> &'a str {
+    let mut apps = model.installed.apps.iter();
+    match apps.find(|app| app.id() == Some(player)) {
+        Some(app) => &app.name,
+        None => player.strip_suffix(".exe").unwrap_or_default(),
+    }
+}
+
+fn music(view: &mut View, model: &Model) {
+    let Some(track) = model.status.track() else {
         return view.message(t("Nic nehraje"));
     };
+    if model.status.tracks.len() > 1 {
+        let top = view.card(players_height(&model.status) + 4.0);
+        return players(view, model, (EDGE + 10.0, top + 2.0), INNER - 20.0);
+    }
     let top = view.card(124.0);
     let cover = area(EDGE + 12.0, top + 12.0, 100.0, 100.0);
-    view.add(cover, Look::Cover, None);
+    view.add(cover, Look::Cover(track.cover.clone()), None);
     let left = EDGE + 126.0;
     let width = INNER - 138.0;
     let place = area(left, top + 12.0, width, 20.0);
@@ -1041,29 +1118,39 @@ fn music(view: &mut View, status: &Status) {
             font: Font::Symbol,
             selected: command == Command::PlayPause,
         };
-        view.add(place, look, Some(Action::Media(command)));
+        view.add(
+            place,
+            look,
+            Some(Action::Media(track.player.clone(), command)),
+        );
     }
     if track.length > 0 {
         let row = top + 64.0;
         let start = area(left, row, 50.0, 14.0);
         view.text(
             start,
-            &minutes(track.position),
+            &duration(track.position),
             (Font::Small, Align::Left),
             0.6,
         );
         let end = area(left + width - 50.0, row, 50.0, 14.0);
         view.text(
             end,
-            &minutes(track.length),
+            &duration(track.length),
             (Font::Small, Align::Right),
             0.6,
         );
     }
 }
 
-pub fn minutes(seconds: u32) -> String {
-    format!("{}:{:02}", seconds / 60, seconds % 60)
+/// Minutes and seconds, with hours only when there are some.
+pub fn duration(seconds: u32) -> String {
+    let (hours, minutes, seconds) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
+    if hours > 0 {
+        format!("{hours}:{minutes:02}:{seconds:02}")
+    } else {
+        format!("{minutes}:{seconds:02}")
+    }
 }
 
 fn tray_icons(view: &mut View, model: &Model, choosing: bool) {
@@ -1136,10 +1223,23 @@ fn leaving(view: &mut View, model: &Model) {
     view.title(what, "");
     let top = view.card(50.0);
     let place = area(EDGE, top, INNER, 50.0);
-    let left = minutes(planned.timer.left as u32);
+    let left = duration(planned.timer.left as u32);
     view.text(place, &left, (Font::Title, Align::Center), 1.0);
     view.buttons(&[
         (t("Zrušit"), Action::CancelLeaving),
         (t("Hned"), Action::LeaveNow),
     ]);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn long_durations_have_hours() {
+        assert_eq!(duration(83), "1:23");
+        assert_eq!(duration(3599), "59:59");
+        assert_eq!(duration(3600), "1:00:00");
+        assert_eq!(duration(452 * 60 + 10), "7:32:10");
+    }
 }

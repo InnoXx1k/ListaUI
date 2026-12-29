@@ -208,7 +208,7 @@ impl Fox {
         if calm {
             return Ok(());
         }
-        let track = model.status.track.as_ref();
+        let track = model.status.track();
         let look = Look {
             does: self.does,
             looks_right: self.looks_right,
@@ -229,7 +229,7 @@ impl Fox {
         const EVENING: u16 = 22 * 60;
         const MORNING: u16 = 6 * 60;
         let now = calendar::minute_of_day();
-        let track = model.status.track.as_ref();
+        let track = model.status.track();
         let night = !(MORNING..EVENING).contains(&now);
         // The music wakes it up.
         let music = track.is_some_and(|track| track.playing);

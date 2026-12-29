@@ -955,7 +955,7 @@ impl Bar {
         if self.island > 0.0 {
             first.push(Kind::Widget(Widget::Island));
         }
-        if settings.island == IslandPlace::Off && settings.show_music && status.track.is_some() {
+        if settings.island == IslandPlace::Off && settings.show_music && status.track().is_some() {
             first.push(Kind::Widget(Widget::Music));
         }
         first.push(Kind::Widget(Widget::Start));
@@ -1291,7 +1291,7 @@ impl Bar {
                 }
             }
             Kind::Widget(Widget::Music) if upright => {
-                let playing = status.track.as_ref().is_some_and(|track| track.playing);
+                let playing = status.track().is_some_and(|track| track.playing);
                 let symbol = if playing { "\u{E769}" } else { "\u{E768}" };
                 self.symbol(symbol, place, opacity)?;
             }
@@ -1315,7 +1315,7 @@ impl Bar {
             },
             Kind::Widget(Widget::Timer) => {
                 if let Some(timer) = &model.timer {
-                    let text = views::minutes(timer.left as u32);
+                    let text = views::duration(timer.left as u32);
                     self.text(&text, centered(Font::Strong), place, opacity)?;
                 }
             }
@@ -1521,7 +1521,7 @@ impl Bar {
     }
 
     fn draw_music(&self, status: &Status, x: f32, opacity: f32) -> Result<()> {
-        let Some(track) = &status.track else {
+        let Some(track) = status.track() else {
             return Ok(());
         };
         let symbol = if track.playing {

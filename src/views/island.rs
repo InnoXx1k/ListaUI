@@ -2,7 +2,7 @@
 //! a circle next to the first one.
 
 use super::home::ago;
-use super::{Action, Look, PERCENT, View, minutes};
+use super::{Action, Look, PERCENT, View, duration, players, players_height};
 use crate::bar::battery_symbol;
 use crate::calendar;
 use crate::graphics::{Align, Area, Font, area};
@@ -31,7 +31,7 @@ pub fn round(shown: &Shown, model: &Model) -> View {
     let mut view = empty(SMALL, SMALL);
     let all = area(0.0, 0.0, SMALL, SMALL);
     match shown {
-        Shown::Music => view.add(area(8.0, 8.0, 26.0, 26.0), Look::Cover, None),
+        Shown::Music => view.add(area(8.0, 8.0, 26.0, 26.0), cover(model), None),
         _ => {
             if let Some(value) = share(shown, model) {
                 ring(&mut view, area(5.0, 5.0, 32.0, 32.0), value);
@@ -41,6 +41,12 @@ pub fn round(shown: &Shown, model: &Model) -> View {
         }
     }
     view
+}
+
+/// Picture of the first song.
+fn cover(model: &Model) -> Look {
+    let track = model.status.track();
+    Look::Cover(track.and_then(|track| track.cover.clone()))
 }
 
 fn ring(view: &mut View, place: Area, value: f32) {
@@ -83,7 +89,7 @@ fn time_left(shown: &Shown, model: &Model) -> String {
         Shown::Leaving => model.planned.as_ref().map(|planned| &planned.timer),
         _ => model.timer.as_ref(),
     };
-    minutes(timer.map_or(0, |timer| timer.left as u32))
+    duration(timer.map_or(0, |timer| timer.left as u32))
 }
 
 /// The nearest event of today or tomorrow.
@@ -102,7 +108,7 @@ fn when(event: &Event) -> String {
 
 /// How the bars next to the song dance, `beat` grows with the time.
 pub fn dance(model: &Model, beat: u32) -> Vec<f32> {
-    let plays = model.status.track.as_ref().is_some_and(|one| one.playing);
+    let plays = model.status.track().is_some_and(|one| one.playing);
     let beat = beat as f32;
     [(1.7, 0.0), (2.3, 1.0), (1.3, 2.0), (2.0, 4.0)]
         .map(|(speed, start)| match plays {
@@ -138,8 +144,8 @@ pub fn small(shown: &Shown, model: &Model, beat: u32) -> View {
         },
         Shown::Music => {
             let mut view = empty(206.0, SMALL);
-            view.add(area(8.0, 7.0, 28.0, 28.0), Look::Cover, None);
-            let title = model.status.track.as_ref().map_or("", |track| &track.title);
+            view.add(area(8.0, 7.0, 28.0, 28.0), cover(model), None);
+            let title = model.status.track().map_or("", |track| &track.title);
             view.text(area(46.0, 0.0, 122.0, SMALL), title, normal, 1.0);
             let bars = Look::Bars(dance(model, beat), Bars::Mirror);
             view.add(area(172.0, 12.0, 20.0, 18.0), bars, None);
@@ -272,9 +278,19 @@ pub fn large(shown: &Shown, model: &Model, beat: u32) -> Option<View> {
             view
         }
         Shown::Music => {
-            let track = model.status.track.as_ref()?;
+            let track = model.status.track()?;
+            if model.status.tracks.len() > 1 {
+                let height = players_height(&model.status);
+                let mut view = empty(360.0, height + 2.0 * EDGE - 8.0);
+                players(&mut view, model, (EDGE, EDGE - 4.0), 360.0 - 2.0 * EDGE);
+                return Some(view);
+            }
             let mut view = empty(360.0, 176.0);
-            view.add(area(EDGE, EDGE, 68.0, 68.0), Look::Cover, None);
+            view.add(
+                area(EDGE, EDGE, 68.0, 68.0),
+                Look::Cover(track.cover.clone()),
+                None,
+            );
             let place = area(98.0, 24.0, 206.0, 24.0);
             view.text(place, &track.title, strong, 1.0);
             view.text(area(98.0, 48.0, 206.0, 20.0), &track.artist, normal, 0.7);
@@ -287,7 +303,7 @@ pub fn large(shown: &Shown, model: &Model, beat: u32) -> Option<View> {
                 let ends = [(track.position, Align::Left), (track.length, Align::Right)];
                 for (time, align) in ends {
                     let place = area(EDGE, 104.0, 328.0, 16.0);
-                    view.text(place, &minutes(time), (Font::Small, align), 0.6);
+                    view.text(place, &duration(time), (Font::Small, align), 0.6);
                 }
             }
             let play = if track.playing {
@@ -303,7 +319,8 @@ pub fn large(shown: &Shown, model: &Model, beat: u32) -> Option<View> {
             for (index, (symbol, command)) in commands.into_iter().enumerate() {
                 let place = area(108.0 + index as f32 * 52.0, 118.0, 40.0, 40.0);
                 let main = command == Command::PlayPause;
-                view.button(place, symbol, Font::Symbol, main, Action::Media(command));
+                let action = Action::Media(track.player.clone(), command);
+                view.button(place, symbol, Font::Symbol, main, action);
             }
             view
         }

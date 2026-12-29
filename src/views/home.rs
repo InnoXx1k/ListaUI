@@ -1,6 +1,6 @@
 //! Opens above the clock: date, timer, calendar, to-dos and notifications.
 
-use super::{Action, Details, EDGE, INNER, Look, State, Tab, View, minutes, notifications};
+use super::{Action, Details, EDGE, INNER, Look, State, Tab, View, duration, notifications};
 use crate::calendar::{self, Date, Month, SHORT_DAYS};
 use crate::clipboard::now;
 use crate::graphics::{Align, Area, Font, area};
@@ -73,7 +73,7 @@ fn timer(view: &mut View, model: &Model, length: u32) {
         };
         view.add(area(EDGE + 10.0, top + 10.0, 26.0, 26.0), ring, None);
         let place = area(EDGE + 48.0, top, 140.0, 46.0);
-        let left = minutes(timer.left as u32);
+        let left = duration(timer.left as u32);
         view.text(place, &left, (Font::Title, Align::Left), 1.0);
         let place = button(INNER - 97.0, 90.0);
         view.button(place, t("Zrušit"), Font::Normal, false, Action::StopTimer);

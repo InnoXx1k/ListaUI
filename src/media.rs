@@ -12,6 +12,8 @@ use windows::core::Result;
 
 #[derive(Clone, PartialEq)]
 pub struct Track {
+    /// AppUserModelID of the program that plays it.
+    pub player: String,
     pub title: String,
     pub artist: String,
     pub playing: bool,
@@ -30,43 +32,46 @@ pub enum Command {
 }
 
 pub struct Media {
-    track: Arc<Mutex<Option<Track>>>,
-    commands: Sender<Command>,
+    tracks: Arc<Mutex<Vec<Track>>>,
+    commands: Sender<(String, Command)>,
 }
 
 impl Media {
     pub fn start() -> Self {
-        let track = Arc::new(Mutex::new(None));
+        let tracks = Arc::new(Mutex::new(Vec::new()));
         let (commands, received) = channel();
-        let shared = track.clone();
+        let shared = tracks.clone();
         std::thread::spawn(move || watch(&shared, &received));
-        Self { track, commands }
+        Self { tracks, commands }
     }
 
-    pub fn track(&self) -> Option<Track> {
-        self.track.lock().unwrap().clone()
+    /// One of every player, the most important first.
+    pub fn tracks(&self) -> Vec<Track> {
+        self.tracks.lock().unwrap().clone()
     }
 
-    pub fn send(&self, command: Command) {
+    pub fn send(&self, player: String, command: Command) {
         // The thread is gone only on Windows editions without media features.
-        let _ = self.commands.send(command);
+        let _ = self.commands.send((player, command));
     }
 }
 
-fn watch(track: &Mutex<Option<Track>>, commands: &Receiver<Command>) -> Result<()> {
+type Manager = GlobalSystemMediaTransportControlsSessionManager;
+type Session = GlobalSystemMediaTransportControlsSession;
+
+fn watch(tracks: &Mutex<Vec<Track>>, commands: &Receiver<(String, Command)>) -> Result<()> {
     unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).ok()? };
-    let manager = GlobalSystemMediaTransportControlsSessionManager::RequestAsync()?.join()?;
+    let manager = Manager::RequestAsync()?.join()?;
     loop {
-        let previous = track.lock().unwrap().clone();
-        // An error means that nothing plays or that the player has just quit.
-        let current = manager
-            .GetCurrentSession()
-            .and_then(|session| read_track(&session, previous));
-        *track.lock().unwrap() = current.ok();
+        let known = tracks.lock().unwrap().clone();
+        // An error means that a player has just quit.
+        *tracks.lock().unwrap() = read_tracks(&manager, &known).unwrap_or_default();
 
         match commands.recv_timeout(Duration::from_millis(700)) {
-            Ok(command) => {
-                if let Ok(session) = manager.GetCurrentSession() {
+            Ok((player, command)) => {
+                let mut sessions = manager.GetSessions()?.into_iter();
+                let session = sessions.find(|one| player_of(one).is_ok_and(|id| id == player));
+                if let Some(session) = session {
                     let _ = run(&session, command);
                 }
             }
@@ -76,7 +81,24 @@ fn watch(track: &Mutex<Option<Track>>, commands: &Receiver<Command>) -> Result<(
     }
 }
 
-fn run(session: &GlobalSystemMediaTransportControlsSession, command: Command) -> Result<bool> {
+fn player_of(session: &Session) -> Result<String> {
+    Ok(session.SourceAppUserModelId()?.to_string_lossy())
+}
+
+/// What really plays goes first, then what Windows thinks the user wants.
+fn read_tracks(manager: &Manager, known: &[Track]) -> Result<Vec<Track>> {
+    let current = manager.GetCurrentSession().and_then(|one| player_of(&one));
+    let current = current.unwrap_or_default();
+    let sessions = manager.GetSessions()?.into_iter();
+    // A player that does not answer is left out.
+    let tracks = sessions.filter_map(|session| read_track(&session, known).ok());
+    // Some pages take a place among the players without playing anything.
+    let mut tracks: Vec<Track> = tracks.filter(|track| !track.title.is_empty()).collect();
+    tracks.sort_by_key(|track| (!track.playing, track.player != current));
+    Ok(tracks)
+}
+
+fn run(session: &Session, command: Command) -> Result<bool> {
     match command {
         Command::Previous => session.TrySkipPreviousAsync()?.join(),
         Command::PlayPause => session.TryTogglePlayPauseAsync()?.join(),
@@ -84,23 +106,25 @@ fn run(session: &GlobalSystemMediaTransportControlsSession, command: Command) ->
     }
 }
 
-fn read_track(
-    session: &GlobalSystemMediaTransportControlsSession,
-    previous: Option<Track>,
-) -> Result<Track> {
+fn read_track(session: &Session, known: &[Track]) -> Result<Track> {
+    let player = player_of(session)?;
     let properties = session.TryGetMediaPropertiesAsync()?.join()?;
     let title = properties.Title()?.to_string_lossy();
     let artist = properties.Artist()?.to_string_lossy();
     let status = session.GetPlaybackInfo()?.PlaybackStatus()?;
 
     // The picture is read once per track; it can arrive later than the title.
-    let cover = previous
-        .filter(|track| track.title == title && track.artist == artist)
-        .and_then(|track| track.cover)
+    let same =
+        |track: &&Track| (&track.player, &track.title, &track.artist) == (&player, &title, &artist);
+    let cover = known
+        .iter()
+        .find(same)
+        .and_then(|track| track.cover.clone())
         .or_else(|| read_cover(&properties).ok().map(Arc::new));
     let playing = status == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing;
     let (position, length) = read_time(session, playing)?;
     Ok(Track {
+        player,
         title,
         artist,
         playing,
@@ -111,10 +135,7 @@ fn read_track(
 }
 
 /// Players report the position only now and then, so the time since is added.
-fn read_time(
-    session: &GlobalSystemMediaTransportControlsSession,
-    playing: bool,
-) -> Result<(u32, u32)> {
+fn read_time(session: &Session, playing: bool) -> Result<(u32, u32)> {
     const SECOND: i64 = 10_000_000;
     let timeline = session.GetTimelineProperties()?;
     let length = timeline.EndTime()?.duration;

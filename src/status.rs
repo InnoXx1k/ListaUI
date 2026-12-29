@@ -16,10 +16,15 @@ pub struct Status {
     pub connection: Connection,
     /// None without any sound output.
     pub volume: Option<Volume>,
-    pub track: Option<Track>,
+    /// One of every player, the most important first.
+    pub tracks: Vec<Track>,
 }
 
 impl Status {
+    pub fn track(&self) -> Option<&Track> {
+        self.tracks.first()
+    }
+
     pub fn read(loads: &mut Loads, media: &Media) -> Result<Self> {
         Ok(Self {
             time: system::time_text(),
@@ -28,13 +33,13 @@ impl Status {
             battery: stats::battery()?,
             connection: network::connection(),
             volume: sound::volume().ok(),
-            track: media.track(),
+            tracks: media.tracks(),
         })
     }
 
     /// The parts that must follow a click or a key press without delay.
     pub fn refresh_quick(&mut self, media: &Media) {
         self.volume = sound::volume().ok();
-        self.track = media.track();
+        self.tracks = media.tracks();
     }
 }

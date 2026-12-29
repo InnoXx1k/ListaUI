@@ -46,7 +46,7 @@ pub struct Canvas {
     photo: Option<(String, Option<Bitmap>)>,
     wallpapers: HashMap<Wallpaper, Bitmap>,
     tray: Vec<(tray::Icon, Option<Bitmap>)>,
-    cover: Option<(Arc<Vec<u8>>, Option<Bitmap>)>,
+    covers: Vec<(Arc<Vec<u8>>, Option<Bitmap>)>,
     hwnd: HWND,
     /// Live pictures of windows and where they are, in pixels.
     windows: Vec<(HWND, Thumbnail, RECT)>,
@@ -70,7 +70,7 @@ impl Canvas {
             photo: None,
             wallpapers: HashMap::new(),
             tray: Vec::new(),
-            cover: None,
+            covers: Vec::new(),
             hwnd,
             windows: Vec::new(),
         })
@@ -168,7 +168,7 @@ impl Canvas {
         self.moving.clear();
         self.leaving.clear();
         self.load_tray(model);
-        self.load_cover(model);
+        self.load_covers();
         self.load_windows();
         self.fit()?;
         self.dirty = true;
@@ -194,13 +194,16 @@ impl Canvas {
         }
     }
 
-    fn load_cover(&mut self, model: &Model) {
-        let track = model.status.track.as_ref();
-        let file = track.and_then(|track| track.cover.clone());
-        if self.cover.as_ref().map(|(file, _)| file) != file.as_ref() {
-            self.cover = file.map(|file| {
-                let picture = self.surface.load_picture(&file).ok();
-                (file, picture)
+    fn load_covers(&mut self) {
+        let mut old = std::mem::take(&mut self.covers);
+        for item in &self.view.items {
+            let Look::Cover(Some(file)) = &item.look else {
+                continue;
+            };
+            let known = old.iter().position(|(known, _)| known == file);
+            self.covers.push(match known {
+                Some(index) => old.swap_remove(index),
+                None => (file.clone(), self.surface.load_picture(file).ok()),
             });
         }
     }
@@ -615,10 +618,17 @@ impl Canvas {
                 }
             }
             Look::Fox(pose) => fox::picture(surface, place, *pose)?,
-            Look::Cover => match &self.cover {
-                Some((_, Some(picture))) => surface.picture(picture, place, 1.0),
-                _ => surface.shade(place, 10.0, 0.08),
-            },
+            Look::Cover(file) => {
+                let mut covers = self.covers.iter();
+                match covers.find(|(known, _)| Some(known) == file.as_ref()) {
+                    Some((_, Some(picture))) => surface.picture(picture, place, 1.0),
+                    _ => {
+                        surface.shade(place, 10.0, 0.08);
+                        let font = (Font::Symbol, Align::Center);
+                        surface.text("\u{E8D6}", font, place, palette.text, 0.6)?;
+                    }
+                }
+            }
         }
         Ok(())
     }
@@ -756,7 +766,7 @@ fn is_same(a: &Look, b: &Look) -> bool {
         (Look::Sky(sky, is_day), Look::Sky(other, other_is_day)) => {
             (sky, is_day) == (other, other_is_day)
         }
-        (Look::Cover, Look::Cover) | (Look::Progress(_), Look::Progress(_)) => true,
+        (Look::Cover(_), Look::Cover(_)) | (Look::Progress(_), Look::Progress(_)) => true,
         _ => false,
     }
 }

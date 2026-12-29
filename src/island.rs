@@ -98,7 +98,7 @@ impl Topics {
         let settings = &model.settings;
         let hides = |topic| settings.island_hides.contains(&topic);
         let mut now = Vec::new();
-        if model.status.track.is_some() && !hides(Topic::Music) {
+        if model.status.track().is_some() && !hides(Topic::Music) {
             now.push(Shown::Music);
         }
         if model.timer.is_some() && !hides(Topic::Timer) {
@@ -172,7 +172,7 @@ impl Topics {
 
     /// A new song opens the island for a moment.
     fn follow_song(&mut self, model: &Model, hidden: bool) {
-        let track = model.status.track.as_ref();
+        let track = model.status.track();
         let song = track.map(|track| format!("{}\n{}", track.title, track.artist));
         let before = std::mem::replace(&mut self.song, song);
         let plays = track.is_some_and(|track| track.playing);
@@ -537,7 +537,7 @@ impl Island {
     fn dance(&mut self, model: &Model) {
         const FRAMES: u32 = 5;
         self.beat = self.beat.wrapping_add(1);
-        let plays = model.status.track.as_ref().is_some_and(|one| one.playing);
+        let plays = model.status.track().is_some_and(|one| one.playing);
         let music = self.main.shown == Some(Shown::Music);
         if music && plays && self.beat.is_multiple_of(FRAMES) && !self.main.canvas.is_moving() {
             let values = dance(model, self.beat);
