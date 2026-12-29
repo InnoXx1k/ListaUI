@@ -56,6 +56,7 @@ pub struct Scene {
     stars_shine: f32,
     lanterns: Vec<Lantern>,
     crown: Vec<(f32, f32, f32)>,
+    land: Option<forest::Land>,
 }
 
 struct Lantern {
@@ -100,10 +101,14 @@ impl Scene {
             stars_shine,
             lanterns: Vec::new(),
             crown: Vec::new(),
+            land: None,
         };
         match scene.motif {
             Motif::Lanterns => scene.lanterns = scene.all_lanterns(),
             Motif::Meadow => scene.crown = scene.tree_crown(),
+            Motif::Forest | Motif::Autumn => {
+                scene.make_valley(wallpaper.light, scene.motif == Motif::Autumn);
+            }
             _ => {}
         }
         scene
@@ -142,8 +147,7 @@ impl Scene {
             Motif::Eclipse => self.eclipse(x, y),
             Motif::Galaxy => self.galaxy(x, y),
             Motif::Smoke => self.smoke(x, y),
-            Motif::Forest => self.forest(x, y),
-            Motif::Autumn => self.autumn(x, y),
+            Motif::Forest | Motif::Autumn => self.valley(x, y),
             Motif::Lake => self.lake(x, y),
             Motif::Aurora => self.aurora(x, y),
             Motif::Sea => self.sea(x, y),

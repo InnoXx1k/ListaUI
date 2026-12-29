@@ -223,7 +223,7 @@ impl Wallpaper {
             .weather
             .map_or(String::new(), |sky| format!("-{sky:?}"));
         // The number goes up when the motifs are drawn in another way.
-        let name = format!("3-{:?}-{}{light}{weather}.bmp", self.motif, self.variant);
+        let name = format!("4-{:?}-{}{light}{weather}.bmp", self.motif, self.variant);
         settings::file(&name)
     }
 
