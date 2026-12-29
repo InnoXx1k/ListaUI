@@ -4,7 +4,7 @@ use super::{Action, Details, EDGE, INNER, Look, State, Tab, View, minutes};
 use crate::calendar::{self, Date, Month};
 use crate::clipboard::now;
 use crate::graphics::{Align, Area, Font, area};
-use crate::lang::t;
+use crate::lang::{fill, t};
 use crate::model::Model;
 use windows::Win32::UI::Input::KeyboardAndMouse::VK_RETURN;
 
@@ -20,10 +20,10 @@ pub fn home(view: &mut View, model: &Model, state: &State) {
     };
     let top = view.block(52.0);
     let greeting = match calendar::minute_of_day() / 60 {
-        5..9 => "Dobré ráno",
-        9..12 => "Dobré dopoledne",
-        12..18 => "Dobré odpoledne",
-        _ => "Dobrý večer",
+        5..9 => t("Dobré ráno"),
+        9..12 => t("Dobré dopoledne"),
+        12..18 => t("Dobré odpoledne"),
+        _ => t("Dobrý večer"),
     };
     let place = area(EDGE + 4.0, top + 2.0, 220.0, 28.0);
     view.text(place, greeting, (Font::Title, Align::Left), 1.0);
@@ -44,9 +44,9 @@ pub fn home(view: &mut View, model: &Model, state: &State) {
         _ => format!("{name} {count}"),
     };
     let tabs = [
-        (Tab::Notifications, name("Oznámení", notifications.len())),
-        (Tab::Calendar, "Kalendář".to_string()),
-        (Tab::Todos, name("Úkoly", todos.count())),
+        (Tab::Notifications, name(t("Oznámení"), notifications.len())),
+        (Tab::Calendar, t("Kalendář").to_string()),
+        (Tab::Todos, name(t("Úkoly"), todos.count())),
     ];
     let tabs = tabs.map(|(target, name)| (name, Action::ShowTab(target), tab == target));
     view.tabs(area(EDGE, top, INNER, 34.0), &tabs);
@@ -75,7 +75,7 @@ fn timer(view: &mut View, model: &Model, length: u32) {
         let left = minutes(timer.left as u32);
         view.text(place, &left, (Font::Title, Align::Left), 1.0);
         let place = button(INNER - 97.0, 90.0);
-        view.button(place, "Zrušit", Font::Normal, false, Action::StopTimer);
+        view.button(place, t("Zrušit"), Font::Normal, false, Action::StopTimer);
         return;
     }
     let less = Action::ChangeMinutes(-5);
@@ -86,7 +86,13 @@ fn timer(view: &mut View, model: &Model, length: u32) {
     let more = Action::ChangeMinutes(5);
     view.button(button(111.0, 32.0), "+", Font::Strong, false, more);
     let place = button(INNER - 127.0, 120.0);
-    view.button(place, "Soustředění", Font::Strong, true, Action::StartTimer);
+    view.button(
+        place,
+        t("Soustředění"),
+        Font::Strong,
+        true,
+        Action::StartTimer,
+    );
 }
 
 fn calendar(view: &mut View, model: &Model, month: Month, selected: Date) {
@@ -156,14 +162,14 @@ fn events(view: &mut View, model: &Model, day: Date, input: &str) {
         view.text(place, &event.text, (Font::Normal, Align::Left), 1.0);
         delete_button(view, top, 34.0, Action::DeleteEvent(index));
     }
-    let hint = "Přidat k vybranému dni: oběd 13:00";
+    let hint = t("Přidat k vybranému dni: oběd 13:00");
     write(view, input, hint);
 }
 
 fn todo_list(view: &mut View, model: &Model, state: &State) {
     let todos = &model.planner.todos;
     if todos.is_empty() {
-        view.message("Žádné úkoly");
+        view.message(t("Žádné úkoly"));
     }
     view.count = todos.len();
     view.visible = 8;
@@ -180,7 +186,7 @@ fn todo_list(view: &mut View, model: &Model, state: &State) {
         view.add(place, look, Some(Action::ToggleTodo(index)));
         delete_button(view, top, 38.0, Action::DeleteTodo(index));
     }
-    write(view, &state.input, "Přidat úkol");
+    write(view, &state.input, t("Přidat úkol"));
 }
 
 pub fn write(view: &mut View, input: &str, hint: &'static str) {
@@ -197,14 +203,14 @@ pub fn delete_button(view: &mut View, top: f32, height: f32, action: Action) {
 fn notification_list(view: &mut View, model: &Model, state: &State) {
     let notifications = &model.notifications;
     if notifications.denied {
-        view.message("Windows nedovolil číst oznámení");
+        view.message(t("Windows nedovolil číst oznámení"));
         let page = Action::Open("ms-settings:privacy-notifications".into());
-        view.buttons(&[("Povolit v nastavení", page)]);
+        view.buttons(&[(t("Povolit v nastavení"), page)]);
         return;
     }
     let list = &notifications.list;
     if list.is_empty() {
-        return view.message("Žádná nová oznámení");
+        return view.message(t("Žádná nová oznámení"));
     }
     view.count = list.len();
     view.visible = 5;
@@ -226,15 +232,15 @@ fn notification_list(view: &mut View, model: &Model, state: &State) {
         delete_button(view, top, 40.0, dismiss);
     }
     let all = list.iter().map(|notification| notification.id).collect();
-    view.buttons(&[("Smazat všechna", Action::DismissNotifications(all))]);
+    view.buttons(&[(t("Smazat všechna"), Action::DismissNotifications(all))]);
 }
 
 /// "před 5 min"
 pub fn ago(time: u64) -> String {
     match now().saturating_sub(time) / 60 {
-        0 => "teď".into(),
-        minutes @ 1..60 => format!("před {minutes} min"),
-        minutes @ 60..1440 => format!("před {} h", minutes / 60),
-        minutes => format!("před {} d", minutes / 1440),
+        0 => t("teď").into(),
+        minutes @ 1..60 => fill(t("před {} min"), &[&minutes]),
+        minutes @ 60..1440 => fill(t("před {} h"), &[&(minutes / 60)]),
+        minutes => fill(t("před {} d"), &[&(minutes / 1440)]),
     }
 }

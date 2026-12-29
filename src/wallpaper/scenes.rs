@@ -144,7 +144,9 @@ impl Scene {
         color = add(
             color,
             rgb(0xFFF6E0),
-            self.stars_shine.min(1.0) * self.stars(x, y) * (1.0 - part).powf(3.0 - self.stars_shine),
+            self.stars_shine.min(1.0)
+                * self.stars(x, y)
+                * (1.0 - part).powf(3.0 - self.stars_shine),
         );
         // Long thin clouds.
         let cloud = fractal(x * 1.3 + 3.0, y * 9.0, self.seed + 5);
@@ -197,7 +199,11 @@ impl Scene {
         let distance = (x - at.0).hypot(y - at.1);
         let color = add(color, self.light, 0.50 * (-distance / 0.16).exp());
         let sun = mix(self.light, [1.0; 3], 0.45);
-        mix(color, sun, 1.0 - smooth(radius - 0.002, radius + 0.002, distance))
+        mix(
+            color,
+            sun,
+            1.0 - smooth(radius - 0.002, radius + 0.002, distance),
+        )
     }
 
     /// Hills that fade into mist with distance.

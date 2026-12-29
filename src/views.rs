@@ -2,8 +2,8 @@
 //! and uses the same list to find what was clicked.
 
 mod clipboard;
-pub mod extras;
 pub mod desktop;
+pub mod extras;
 mod home;
 pub mod menu;
 pub mod quick;
@@ -13,14 +13,14 @@ mod system;
 mod weather;
 mod windows;
 
+use crate::apps::App;
 use crate::bar::Widget;
 use crate::battery;
 use crate::calendar::{self, Date, Month};
-use crate::apps::App;
 use crate::clipboard::Content;
 use crate::displays::Projection;
-use crate::lang::t;
 use crate::graphics::{Align, Area, Color, Font, area};
+use crate::lang::{fill, t};
 use crate::media::Command;
 use crate::model::Model;
 use crate::network::Networks;
@@ -623,7 +623,7 @@ impl View {
 
 fn sound(view: &mut View, status: &Status, outputs: &[Output], apps: &[AppVolume]) {
     let used = outputs.iter().find(|output| output.used);
-    view.title("Zvuk", used.map_or("", |output| &output.name));
+    view.title(t("Zvuk"), used.map_or("", |output| &output.name));
     match status.volume {
         Some(volume) => {
             let top = view.block(38.0);
@@ -633,13 +633,13 @@ fn sound(view: &mut View, status: &Status, outputs: &[Output], apps: &[AppVolume
             };
             view.add(area(EDGE, top, INNER, 38.0), look, Some(Action::Volume));
             let mute = if volume.muted {
-                "Zapnout zvuk"
+                t("Zapnout zvuk")
             } else {
-                "Ztlumit"
+                t("Ztlumit")
             };
             view.buttons(&[(mute, Action::ToggleMute)]);
         }
-        None => view.message("Není připojené žádné zvukové zařízení"),
+        None => view.message(t("Není připojené žádné zvukové zařízení")),
     }
     if outputs.len() > 1 {
         for output in outputs.iter().take(6) {
@@ -695,7 +695,7 @@ fn level(symbol: &'static str, value: f32) -> View {
 
 fn music(view: &mut View, status: &Status) {
     let Some(track) = &status.track else {
-        return view.message("Nic nehraje");
+        return view.message(t("Nic nehraje"));
     };
     let top = view.card(124.0);
     let cover = area(EDGE + 12.0, top + 12.0, 100.0, 100.0);
@@ -767,7 +767,7 @@ fn tray_icons(view: &mut View, model: &Model, choosing: bool) {
     const COLUMNS: usize = 6;
     const CELL: f32 = INNER / COLUMNS as f32;
     let icons = &model.tray;
-    view.title("Na pozadí", "");
+    view.title(t("Na pozadí"), "");
     let rows = icons.len().div_ceil(COLUMNS);
     let top = view.card(rows as f32 * CELL);
     for (index, icon) in icons.iter().enumerate() {
@@ -787,7 +787,7 @@ fn tray_icons(view: &mut View, model: &Model, choosing: bool) {
     let top = view.block(34.0);
     let place = area(EDGE + 4.0, top, INNER - 48.0, 34.0);
     if choosing {
-        let text = "Klikni, co má být na liště";
+        let text = t("Klikni, co má být na liště");
         view.text(place, text, (Font::Small, Align::Left), 0.8);
     } else {
         view.add(place, Look::TrayHint, None);
@@ -798,15 +798,15 @@ fn tray_icons(view: &mut View, model: &Model, choosing: bool) {
 }
 
 fn update_ready(view: &mut View, version: &str) {
-    let text = format!("ListaUI {version} je připravená");
+    let text = fill(t("ListaUI {} je připravená"), &[&version]);
     view.title(&text, "");
     let top = view.block(36.0);
     let width = (INNER - GAP) / 2.0;
     let action = Action::InstallUpdate;
     let place = area(EDGE, top, width, 36.0);
-    view.button(place, "Nainstalovat", Font::Normal, true, action);
+    view.button(place, t("Nainstalovat"), Font::Normal, true, action);
     let place = area(EDGE + width + GAP, top, width, 36.0);
-    view.button(place, "Později", Font::Normal, false, Action::Close);
+    view.button(place, t("Později"), Font::Normal, false, Action::Close);
 }
 
 fn notice(view: &mut View, text: &str) {

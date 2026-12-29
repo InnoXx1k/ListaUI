@@ -2,6 +2,7 @@
 
 use crate::apps::App;
 use crate::calendar::Date;
+use crate::lang::{fill, t};
 use crate::wallpaper::Motif;
 use crate::weather::City;
 use serde::de::DeserializeOwned;
@@ -42,11 +43,11 @@ impl Meter {
 
     pub fn name(self) -> &'static str {
         match self {
-            Meter::Processor => "Procesor",
-            Meter::Memory => "Paměť",
-            Meter::Graphics => "Grafika",
+            Meter::Processor => t("Procesor"),
+            Meter::Memory => t("Paměť"),
+            Meter::Graphics => t("Grafika"),
             Meter::Disk => "Disk",
-            Meter::Network => "Síť",
+            Meter::Network => t("Síť"),
         }
     }
 
@@ -189,7 +190,13 @@ impl Tile {
     /// Adds the tile to the others in the usual order, or takes it away.
     pub fn toggle(self, tiles: &mut Vec<Tile>) {
         let on = !tiles.contains(&self);
-        let chosen = |one: &Tile| if *one == self { on } else { tiles.contains(one) };
+        let chosen = |one: &Tile| {
+            if *one == self {
+                on
+            } else {
+                tiles.contains(one)
+            }
+        };
         *tiles = Tile::ALL.into_iter().filter(chosen).collect();
     }
 }
@@ -338,7 +345,7 @@ impl Default for Settings {
             own_indicator: true,
             own_switcher: true,
             game_mode: true,
-            profiles: ["Práce", "Hraní"].map(Profile::new).into(),
+            profiles: [t("Práce"), t("Hraní")].map(Profile::new).into(),
             profile: 0,
             update: true,
             desktop: Vec::new(),
@@ -401,7 +408,7 @@ pub fn load<T: Default + DeserializeOwned>(name: &str) -> Result<T> {
         return Ok(T::default());
     }
     serde_json::from_slice(&std::fs::read(path)?)
-        .map_err(|error| Error::new(E_FAIL, format!("Poškozený {name}: {error}")))
+        .map_err(|error| Error::new(E_FAIL, fill(t("Poškozený {}: {}"), &[&name, &error])))
 }
 
 pub fn save<T: Serialize>(name: &str, data: &T) -> Result<()> {
@@ -411,8 +418,8 @@ pub fn save<T: Serialize>(name: &str, data: &T) -> Result<()> {
 
 /// Path of a file in the folder of the bar.
 pub fn file(name: &str) -> Result<PathBuf> {
-    let folder =
-        std::env::var_os("APPDATA").ok_or_else(|| Error::new(E_FAIL, "Chybí proměnná APPDATA"))?;
+    let folder = std::env::var_os("APPDATA")
+        .ok_or_else(|| Error::new(E_FAIL, t("Chybí proměnná APPDATA")))?;
     let folder = PathBuf::from(folder).join("ListaUI");
     std::fs::create_dir_all(&folder)?;
     Ok(folder.join(name))

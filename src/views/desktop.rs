@@ -4,10 +4,10 @@ use super::menu::{Choice, Row};
 use super::{Action, EDGE, Look, View, minutes};
 use crate::calendar;
 use crate::graphics::{Align, Area, Font, area};
+use crate::lang::{fill, is_english, t};
 use crate::media::Command;
 use crate::model::Model;
 use crate::planner::Planner;
-use crate::lang::{is_english, t};
 use crate::settings::{DesktopWidget, Settings, Side};
 use crate::weather::Report;
 
@@ -204,13 +204,33 @@ pub fn time_in_words(minute_of_day: u16) -> String {
     ];
     /// "čtvrt na ..."
     const TO: [&str; 12] = [
-        "dvanáct", "jednu", "dvě", "tři", "čtyři", "pět", "šest", "sedm", "osm", "devět",
-        "deset", "jedenáct",
+        "dvanáct",
+        "jednu",
+        "dvě",
+        "tři",
+        "čtyři",
+        "pět",
+        "šest",
+        "sedm",
+        "osm",
+        "devět",
+        "deset",
+        "jedenáct",
     ];
     /// "půl ..."
     const HALF: [&str; 12] = [
-        "dvanácté", "jedné", "druhé", "třetí", "čtvrté", "páté", "šesté", "sedmé", "osmé",
-        "deváté", "desáté", "jedenácté",
+        "dvanácté",
+        "jedné",
+        "druhé",
+        "třetí",
+        "čtvrté",
+        "páté",
+        "šesté",
+        "sedmé",
+        "osmé",
+        "deváté",
+        "desáté",
+        "jedenácté",
     ];
     let step = (minute + 2) / 5;
     let next = (hour + 1) % 12;
@@ -258,7 +278,12 @@ fn photo(view: &mut View, model: &Model) {
     match &model.photo {
         Some(path) => view.add(all, Look::Photo(path.clone()), None),
         None => {
-            let place = area(EDGE, view.height / 2.0 - 34.0, view.width - 2.0 * EDGE, 30.0);
+            let place = area(
+                EDGE,
+                view.height / 2.0 - 34.0,
+                view.width - 2.0 * EDGE,
+                30.0,
+            );
             view.text(place, "\u{E91B}", (Font::BigSymbol, Align::Center), 0.6);
             let place = area(
                 view.width / 2.0 - 60.0,
@@ -298,7 +323,12 @@ fn countdown(view: &mut View, model: &Model) {
 }
 
 fn visualizer(view: &mut View, model: &Model) {
-    let place = area(EDGE, EDGE, view.width - 2.0 * EDGE, view.height - 2.0 * EDGE);
+    let place = area(
+        EDGE,
+        EDGE,
+        view.width - 2.0 * EDGE,
+        view.height - 2.0 * EDGE,
+    );
     // Flat until something plays.
     let mut bars = model.spectrum.clone();
     bars.resize(crate::spectrum::BANDS, 0.0);
@@ -359,7 +389,12 @@ fn month(view: &mut View, planner: &Planner) {
         let left = EDGE + (index % 7) as f32 * column + column / 2.0 - 12.0;
         area(left, top + (index / 7) as f32 * 23.0, 24.0, 22.0)
     };
-    for (index, name) in (0..).zip(["P", "Ú", "S", "Č", "P", "S", "N"]) {
+    let days = if is_english() {
+        ["M", "T", "W", "T", "F", "S", "S"]
+    } else {
+        ["P", "Ú", "S", "Č", "P", "S", "N"]
+    };
+    for (index, name) in (0..).zip(days) {
         view.text(cell(index, 32.0), name, SMALL, 0.5);
     }
     let first = month.first_weekday();
@@ -388,7 +423,7 @@ fn month(view: &mut View, planner: &Planner) {
         .map(|event| format!("{}  {}", event.date.text(), event.text))
         .collect();
     if texts.is_empty() && rows > 0 {
-        texts.push("Nic v plánu".into());
+        texts.push(t("Nic v plánu").into());
     }
     for (index, text) in texts.iter().enumerate() {
         let place = line(view, SIDE + index as f32 * ROW, ROW);
@@ -402,7 +437,7 @@ fn weather(view: &mut View, model: &Model) {
         if view.width < 180.0 || view.height < 80.0 {
             return view.text(all, "–°", (Font::Huge, Align::Center), 0.7);
         }
-        let text = "Město pro počasí vybereš pravým kliknutím";
+        let text = t("Město pro počasí vybereš pravým kliknutím");
         let place = area(all.left, 14.0, all.right - all.left, view.height - 28.0);
         return view.text(place, text, (Font::Body, Align::Left), 0.7);
     };
@@ -437,9 +472,9 @@ fn weather(view: &mut View, model: &Model) {
     view.text(line(view, 78.0, 20.0), name, left(Font::Normal), 1.0);
     if view.width >= 300.0 {
         let facts = [
-            format!("Pocitově {}°", report.feels_like),
-            format!("Vítr {} km/h", report.wind),
-            format!("Vlhkost {} %", report.humidity),
+            fill(t("Pocitově {}°"), &[&report.feels_like]),
+            fill(t("Vítr {} km/h"), &[&report.wind]),
+            fill(t("Vlhkost {} %"), &[&report.humidity]),
         ];
         for (index, fact) in facts.iter().enumerate() {
             let place = line(view, 30.0 + index as f32 * 20.0, 18.0);
@@ -449,7 +484,7 @@ fn weather(view: &mut View, model: &Model) {
     if let Some(today) = report.days.first()
         && view.height >= 120.0
     {
-        let range = format!("Nejvíc {}°, nejmíň {}°", today.high, today.low);
+        let range = fill(t("Nejvíc {}°, nejmíň {}°"), &[&today.high, &today.low]);
         view.text(line(view, 97.0, 18.0), &range, left(Font::Small), 0.7);
     }
     if view.height >= 190.0 {
@@ -498,7 +533,7 @@ fn music(view: &mut View, model: &Model) {
     let (width, height) = (view.width, view.height);
     let Some(track) = &model.status.track else {
         let place = area(0.0, 0.0, width, height);
-        return view.text(place, "Nic nehraje", (Font::Normal, Align::Center), 0.7);
+        return view.text(place, t("Nic nehraje"), (Font::Normal, Align::Center), 0.7);
     };
     let play = if track.playing {
         "\u{E769}"

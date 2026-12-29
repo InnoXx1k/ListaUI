@@ -60,13 +60,15 @@ mod weather;
 mod window;
 mod windows_list;
 
+use crate::lang::t;
 use windows::Win32::System::Ole::OleInitialize;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{HSTRING, Result, w};
 
 fn main() {
+    lang::choose(settings::Language::System);
     if window::already_running() {
-        return show_error("ListaUI už běží.");
+        return show_error(t("ListaUI už běží."));
     }
 
     // The user must never be left without a taskbar, even after a crash.

@@ -1,6 +1,7 @@
 //! The battery saver. Programs cannot turn it on directly, but they can change
 //! from how many percent Windows turns it on by itself.
 
+use crate::lang::t;
 use crate::settings;
 use serde::{Deserialize, Serialize};
 use windows::Win32::Foundation::{E_FAIL, HLOCAL, LocalFree, WIN32_ERROR};
@@ -27,7 +28,7 @@ pub fn is_saving() -> Result<bool> {
 pub fn save(on: bool) -> Result<()> {
     let status = status()?;
     if status.ACLineStatus == 1 {
-        return Err(Error::new(E_FAIL, "spořič funguje jen bez nabíječky"));
+        return Err(Error::new(E_FAIL, t("spořič funguje jen bez nabíječky")));
     }
     let Before(before) = settings::load(FILE)?;
     let before = match before {

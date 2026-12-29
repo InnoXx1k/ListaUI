@@ -2,8 +2,8 @@
 
 use super::{Action, EDGE, GAP, Look, Page, Switch, View, desktop};
 use crate::graphics::{Align, Font, area};
-use crate::model::Model;
 use crate::lang::{fill, t};
+use crate::model::Model;
 use crate::settings::{DesktopWidget, Edge, Language, Live, Meter, Settings, Theme};
 use crate::update::Update;
 use crate::wallpaper::{Daylight, Motif, Wallpaper};
@@ -196,7 +196,11 @@ pub fn settings(model: &Model, page: Page, input: &str) -> View {
                 Update::NotInstalled => rows.note("Aktualizace jdou jen po instalaci přes setup."),
                 Update::Failed(error) => rows.text(&fill(t("Hledání se nepovedlo: {}"), &[error])),
             }
-            rows.buttons(vec![(t("Ukázat průvodce").into(), Action::ShowGuide, false)]);
+            rows.buttons(vec![(
+                t("Ukázat průvodce").into(),
+                Action::ShowGuide,
+                false,
+            )]);
             rows.note("Otevřený program v Rustu s licencí GPLv3.");
             rows.note("Připojuje se jen na Open-Meteo, GitHub a kvůli kurzům na ČNB.");
         }
@@ -238,7 +242,13 @@ impl Rows {
             .text(place, text, (Font::Normal, Align::Left), 0.65);
     }
 
-    fn switch(&mut self, name: &'static str, note: &'static str, switch: Switch, settings: &Settings) {
+    fn switch(
+        &mut self,
+        name: &'static str,
+        note: &'static str,
+        switch: Switch,
+        settings: &Settings,
+    ) {
         let on = *switch.of(&mut settings.clone());
         self.switch_row(name, note, on, Action::Toggle(switch));
     }
@@ -273,7 +283,8 @@ impl Rows {
                 let style = (Font::Normal, Align::Left);
                 self.view.text(place, name, style, 1.0);
                 let place = area(left + width - 48.0, top + 10.0, 36.0, 20.0);
-                self.view.add(place, Look::Switch(*on), Some(action.clone()));
+                self.view
+                    .add(place, Look::Switch(*on), Some(action.clone()));
             }
         }
     }
@@ -333,9 +344,17 @@ impl Rows {
                 self.view.text(label, t(motif.name()), style, 0.8);
             }
         }
-        let mut buttons = vec![(t("Zamíchat tapety").into(), Action::ShuffleWallpapers, false)];
+        let mut buttons = vec![(
+            t("Zamíchat tapety").into(),
+            Action::ShuffleWallpapers,
+            false,
+        )];
         if settings.original_wallpaper.is_some() {
-            buttons.push((t("Vrátit původní").into(), Action::SetWallpaper(None), false));
+            buttons.push((
+                t("Vrátit původní").into(),
+                Action::SetWallpaper(None),
+                false,
+            ));
         }
         self.buttons(buttons);
     }

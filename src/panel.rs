@@ -315,11 +315,7 @@ impl Panel {
     pub fn shows_quick(&self) -> bool {
         matches!(
             self.widget,
-            Widget::Quick
-                | Widget::Wifi
-                | Widget::Bluetooth
-                | Widget::Project
-                | Widget::Refresh
+            Widget::Quick | Widget::Wifi | Widget::Bluetooth | Widget::Project | Widget::Refresh
         )
     }
 
@@ -441,11 +437,7 @@ impl Panel {
 fn takes_focus(widget: Widget) -> bool {
     !matches!(
         widget,
-        Widget::Notice
-            | Widget::Indicator
-            | Widget::Preview
-            | Widget::Switcher
-            | Widget::Picker
+        Widget::Notice | Widget::Indicator | Widget::Preview | Widget::Switcher | Widget::Picker
     )
 }
 

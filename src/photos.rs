@@ -51,6 +51,8 @@ impl Photos {
 
 fn is_picture(path: &Path) -> bool {
     let extension = path.extension().unwrap_or_default().to_string_lossy();
-    ["jpg", "jpeg", "png", "bmp", "gif", "webp", "heic", "tif", "tiff"]
-        .contains(&extension.to_lowercase().as_str())
+    [
+        "jpg", "jpeg", "png", "bmp", "gif", "webp", "heic", "tif", "tiff",
+    ]
+    .contains(&extension.to_lowercase().as_str())
 }

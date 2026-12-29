@@ -3,38 +3,38 @@
 use crate::apps::{self, APPS_FOLDER, App as Program, Apps, Owner};
 use crate::bar::{self, Bar, Kind, Widget};
 use crate::brightness::Brightness;
-use crate::dialogs::{Dialogs, Question};
-use crate::dragging::{self, Event};
-use crate::lang::{fill, t};
-use crate::live::Snowfall;
-use crate::photos::Photos;
-use crate::picker::Picker;
-use crate::rates::Exchange;
-use crate::shelf::Shelf;
-use crate::spectrum::Spectrum;
-use crate::taskband::{self, Taskband};
-use crate::wallpaper::Daylight;
 use crate::clipboard::{self, Clipboard, Content};
 use crate::desktop::{self, Placement};
+use crate::dialogs::{Dialogs, Question};
+use crate::dragging::{self, Event};
 use crate::graphics::{Graphics, Palette};
+use crate::lang::{fill, t};
+use crate::live::Snowfall;
 use crate::media::{Command, Media};
 use crate::model::Model;
 use crate::notifications::Center;
 use crate::panel::{Panel, Place};
+use crate::photos::Photos;
+use crate::picker::Picker;
 use crate::planner::{Planner, Timer};
 use crate::processes::Processes;
 use crate::quick::Quick;
+use crate::rates::Exchange;
 use crate::screens::{self, Screen};
 use crate::settings::{Countdown, DesktopWidget, Meter, Placed, Profile, Settings, Side};
+use crate::shelf::Shelf;
+use crate::spectrum::Spectrum;
 use crate::stats::Loads;
 use crate::status::Status;
 use crate::system::Leave;
+use crate::taskband::{self, Taskband};
 use crate::taskbar_pins;
 use crate::tint::Tint;
 use crate::tray::{self, Click, Tray};
 use crate::update::{Update, Updates};
 use crate::views::menu::{Choice, Row, part_rows};
 use crate::views::{Action, Details, Page, State, Switch, Tab, quick};
+use crate::wallpaper::Daylight;
 use crate::wallpaper::{self, Motif, Wallpaper};
 use crate::weather::Forecast;
 use crate::{
@@ -673,10 +673,7 @@ impl App {
             self.menu = None;
         }
         let in_ours = self.panels().any(|panel| panel.hwnd == active);
-        if self.menu.is_none()
-            && !in_ours
-            && self.panel.as_mut().is_some_and(Panel::is_abandoned)
-        {
+        if self.menu.is_none() && !in_ours && self.panel.as_mut().is_some_and(Panel::is_abandoned) {
             self.close_panels();
         }
     }
@@ -982,9 +979,7 @@ impl App {
             Some([Kind::App(window)]) => windows_list::toggle(*window),
             // More windows take turns.
             Some(windows) => {
-                let active = |kind: &Kind| {
-                    matches!(kind, Kind::App(window) if windows_list::is_active(*window))
-                };
+                let active = |kind: &Kind| matches!(kind, Kind::App(window) if windows_list::is_active(*window));
                 let next = windows.iter().position(active).map_or(0, |index| index + 1);
                 if let Kind::App(window) = windows[next % windows.len()] {
                     windows_list::activate(window);
@@ -1648,7 +1643,8 @@ impl App {
         for widget in &mut self.widgets {
             if let Some(side) = widget.side {
                 let free = bar::free_space(&widget.screen, self.model.settings.edge);
-                let position = desktop::aligned(side, widget.pixels(), free, &widget.screen, &placed);
+                let position =
+                    desktop::aligned(side, widget.pixels(), free, &widget.screen, &placed);
                 widget.move_to(position, &self.model)?;
             }
             placed.push(widget.place());
@@ -1777,10 +1773,9 @@ impl App {
                 network::scan();
                 self.quick.refresh();
             }
-            Widget::Quick
-            | Widget::Bluetooth
-            | Widget::Project
-            | Widget::Refresh => self.quick.refresh(),
+            Widget::Quick | Widget::Bluetooth | Widget::Project | Widget::Refresh => {
+                self.quick.refresh()
+            }
             Widget::System => self.model.usage.clear(),
             _ => {}
         }
@@ -1893,7 +1888,7 @@ impl App {
                 Choice::ShowDesktop,
                 Choice::Page {
                     symbol: "\u{E9D9}",
-                    name: "Správce úloh",
+                    name: t("Správce úloh"),
                     target: "taskmgr.exe",
                 },
                 Choice::Settings,
@@ -1937,7 +1932,7 @@ impl App {
                     }
                 }
                 Err(error) => {
-                    let text = format!("Nabídka se nenačetla: {}", error.message());
+                    let text = fill(t("Nabídka se nenačetla: {}"), &[&error.message()]);
                     rows.push(Row::Heading(text));
                 }
             }

@@ -2,6 +2,7 @@
 //! window, and recently opened files.
 
 use crate::apps::text;
+use crate::lang::t;
 use std::path::PathBuf;
 use windows::Win32::Foundation::{E_FAIL, PROPERTYKEY};
 use windows::Win32::Storage::EnhancedStorage::{PKEY_AppUserModel_IsDestListSeparator, PKEY_Title};
@@ -55,7 +56,7 @@ impl Entry {
 
 /// The list of the program with this AppUserModelID.
 pub fn read(id: &str) -> Result<Vec<Section>> {
-    let folder = std::env::var_os("APPDATA").ok_or_else(|| failure("Chybí proměnná APPDATA"))?;
+    let folder = std::env::var_os("APPDATA").ok_or_else(|| failure(t("Chybí proměnná APPDATA")))?;
     let file = PathBuf::from(folder)
         .join("Microsoft\\Windows\\Recent\\CustomDestinations")
         .join(format!("{:x}.customDestinations-ms", hash(id)));
@@ -97,9 +98,9 @@ fn parse(file: &[u8], id: &str) -> Result<Vec<Section>> {
     const VERSION: u32 = 2;
     const END_OF_SECTION: u32 = 0xBABF_FBAB;
     let stream =
-        unsafe { SHCreateMemStream(Some(file)) }.ok_or_else(|| failure("Nedostatek paměti"))?;
+        unsafe { SHCreateMemStream(Some(file)) }.ok_or_else(|| failure(t("Nedostatek paměti")))?;
     if number(&stream)? != VERSION {
-        return Err(failure("Neznámý formát seznamu"));
+        return Err(failure(t("Neznámý formát seznamu")));
     }
     let count = number(&stream)?;
     number(&stream)?;
@@ -121,13 +122,13 @@ fn parse(file: &[u8], id: &str) -> Result<Vec<Section>> {
                 _ => documents(id, ADLT_RECENT)?,
             },
             2 => Section {
-                name: "Úkoly".into(),
+                name: t("Úkoly").into(),
                 entries: entries(&stream)?,
             },
-            _ => return Err(failure("Neznámý druh seznamu")),
+            _ => return Err(failure(t("Neznámý druh seznamu"))),
         };
         if number(&stream)? != END_OF_SECTION {
-            return Err(failure("Poškozený seznam"));
+            return Err(failure(t("Poškozený seznam")));
         }
         sections.push(section);
     }
@@ -145,7 +146,7 @@ fn bytes<const COUNT: usize>(stream: &IStream) -> Result<[u8; COUNT]> {
     if read as usize == COUNT {
         Ok(buffer)
     } else {
-        Err(failure("Seznam není celý"))
+        Err(failure(t("Seznam není celý")))
     }
 }
 
@@ -180,8 +181,8 @@ fn documents(id: &str, kind: APPDOCLISTTYPE) -> Result<Section> {
         }
     }
     let name = match kind {
-        ADLT_FREQUENT => "Časté",
-        _ => "Nedávné",
+        ADLT_FREQUENT => t("Časté"),
+        _ => t("Nedávné"),
     };
     Ok(Section {
         name: name.into(),

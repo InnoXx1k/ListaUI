@@ -1,5 +1,6 @@
 //! Downloads over HTTPS with the network code built into Windows.
 
+use crate::lang::{fill, t};
 use std::ffi::c_void;
 use windows::Win32::Foundation::E_FAIL;
 use windows::Win32::Networking::WinHttp::*;
@@ -28,7 +29,7 @@ pub fn get(url: &str) -> Result<Vec<u8>> {
     let (host, path) = url
         .strip_prefix("https://")
         .and_then(|rest| rest.split_once('/'))
-        .ok_or_else(|| Error::new(E_FAIL, format!("Neplatná adresa {url}")))?;
+        .ok_or_else(|| Error::new(E_FAIL, fill(t("Neplatná adresa {}"), &[&url])))?;
     let path = HSTRING::from(format!("/{path}"));
     unsafe {
         let proxy = WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY;
@@ -49,7 +50,10 @@ pub fn get(url: &str) -> Result<Vec<u8>> {
         WinHttpReceiveResponse(request.0, std::ptr::null_mut())?;
         let status = status(&request)?;
         if status != 200 {
-            return Err(Error::new(E_FAIL, format!("Server odpověděl {status}")));
+            return Err(Error::new(
+                E_FAIL,
+                fill(t("Server odpověděl {}"), &[&status]),
+            ));
         }
         read(&request)
     }

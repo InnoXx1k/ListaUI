@@ -99,10 +99,7 @@ pub fn guide(model: &Model, step: usize) -> View {
     let row = |top| area(SPACE, top, inner, 36.0);
     match step {
         0 => {
-            let languages = [
-                (Language::Czech, "Čeština"),
-                (Language::English, "English"),
-            ];
+            let languages = [(Language::Czech, "Čeština"), (Language::English, "English")];
             let english = crate::lang::is_english();
             let tabs = languages.map(|(language, name)| {
                 let used = (language == Language::English) == english;
@@ -115,7 +112,11 @@ pub fn guide(model: &Model, step: usize) -> View {
             let hide = Action::Toggle(Switch::Autohide);
             let modes = [(t("Schovávat"), true), (t("Pořád vidět"), false)];
             let tabs = modes.map(|(name, autohide)| {
-                (name.to_string(), hide.clone(), settings.autohide == autohide)
+                (
+                    name.to_string(),
+                    hide.clone(),
+                    settings.autohide == autohide,
+                )
             });
             view.tabs(row(244.0), &tabs);
         }

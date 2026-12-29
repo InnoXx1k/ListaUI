@@ -47,12 +47,25 @@ impl Scene {
             .min((dx + 0.012).hypot(dy + 0.078) - 0.0098)
             .min(capsule(dx, dy, (-0.012, -0.050), (0.012, -0.030), 0.0045));
         color = mix(color, self.dark(), self.cover(person));
-        let pole = capsule(dx, dy, (0.088, -0.018), (0.090, -0.112), 0.0013)
-            .min(capsule(dx, dy, (0.090, -0.111), (0.099, -0.106), 0.0011));
+        let pole = capsule(dx, dy, (0.088, -0.018), (0.090, -0.112), 0.0013).min(capsule(
+            dx,
+            dy,
+            (0.090, -0.111),
+            (0.099, -0.106),
+            0.0011,
+        ));
         color = mix(color, self.dark(), self.cover(pole));
-        color = mix(color, rgb(0xFFEBB0), self.cover(rounded(dx - 0.098, dy + 0.089, 0.0052, 0.0085, 0.003)));
+        color = mix(
+            color,
+            rgb(0xFFEBB0),
+            self.cover(rounded(dx - 0.098, dy + 0.089, 0.0052, 0.0085, 0.003)),
+        );
 
-        let side = if place > self.aspect / 2.0 { x } else { self.aspect - x };
+        let side = if place > self.aspect / 2.0 {
+            x
+        } else {
+            self.aspect - x
+        };
         self.reeds(color, side, y)
     }
 
@@ -89,7 +102,11 @@ impl Scene {
 
     pub(super) fn bridge(&self, x: f32, y: f32) -> Rgb {
         const DECK: f32 = 0.60;
-        let x = if self.random(420) < 0.5 { x } else { self.aspect - x };
+        let x = if self.random(420) < 0.5 {
+            x
+        } else {
+            self.aspect - x
+        };
         let sun = self.between(421, 0.52, 0.72) * self.aspect;
         let mut color = self.sky(x, y, 0.80);
         color = self.low_sun(color, x, y, (sun, 0.47), 0.042);
@@ -109,24 +126,23 @@ impl Scene {
             let legs = ((dx.abs() - 0.017 * size).abs() - 0.0045 * size)
                 .max(up - height)
                 .max(-0.30 - up);
-            let beams = [0.97, 0.62, 0.28].map(|part| {
-                boxed(dx, up - part * height, 0.020 * size, 0.0050 * size)
-            });
+            let beams = [0.97, 0.62, 0.28]
+                .map(|part| boxed(dx, up - part * height, 0.020 * size, 0.0050 * size));
             let tower = beams.into_iter().fold(legs, f32::min);
             shape = shape.min(tower);
             // The cable hangs down to the middle between two towers.
-            if let Some((&next, &next_height)) = towers.get(index + 1).zip(heights.get(index + 1)) {
-                if (at..next).contains(&x) {
-                    let part = (x - at) / (next - at);
-                    let line = height + (next_height - height) * part;
-                    let hang = line * (1.0 - 3.55 * part * (1.0 - part));
-                    let cable = (deck - y - hang).abs() * 0.75 - 0.0019 * size;
-                    let step = (next - at) / 22.0;
-                    let rope = ((x - at + step / 2.0).rem_euclid(step) - step / 2.0).abs() - 0.0007;
-                    let ropes = rope.max(deck - y - hang).max(y - deck);
-                    shape = shape.min(cable).min(ropes);
-                    far = (index as f32 + part) / 3.0;
-                }
+            if let Some((&next, &next_height)) = towers.get(index + 1).zip(heights.get(index + 1))
+                && (at..next).contains(&x)
+            {
+                let part = (x - at) / (next - at);
+                let line = height + (next_height - height) * part;
+                let hang = line * (1.0 - 3.55 * part * (1.0 - part));
+                let cable = (deck - y - hang).abs() * 0.75 - 0.0019 * size;
+                let step = (next - at) / 22.0;
+                let rope = ((x - at + step / 2.0).rem_euclid(step) - step / 2.0).abs() - 0.0007;
+                let ropes = rope.max(deck - y - hang).max(y - deck);
+                shape = shape.min(cable).min(ropes);
+                far = (index as f32 + part) / 3.0;
             }
         }
         if x < start {
@@ -146,10 +162,22 @@ impl Scene {
         // Fog swallows everything below.
         let rough = fractal(x * 1.6, y * 5.0, self.seed + 422) - 0.5;
         let deep = smooth(DECK + 0.02, DECK + 0.21, y + 0.13 * rough);
-        color = mix(color, mix(self.fog(), self.middle, smooth(0.66, 1.05, y) * 0.75), 0.94 * deep);
+        color = mix(
+            color,
+            mix(self.fog(), self.middle, smooth(0.66, 1.05, y) * 0.75),
+            0.94 * deep,
+        );
         // The bank with trees, where the bridge begins.
-        let bank = |at: f32| 0.70 + 0.62 * (at / self.aspect) + 0.05 * fractal(at * 5.0, 0.0, self.seed + 423);
-        let trees = Pines { spacing: 0.050, height: 0.21, chance: 0.85, salt: 424, gap: None };
+        let bank = |at: f32| {
+            0.70 + 0.62 * (at / self.aspect) + 0.05 * fractal(at * 5.0, 0.0, self.seed + 423)
+        };
+        let trees = Pines {
+            spacing: 0.050,
+            height: 0.21,
+            chance: 0.85,
+            salt: 424,
+            gap: None,
+        };
         color = mix(color, self.dark(), self.pines(x, y, bank, trees));
         mix(color, self.dark(), self.cover(bank(x) - y))
     }

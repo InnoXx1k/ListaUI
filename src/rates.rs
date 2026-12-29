@@ -2,6 +2,7 @@
 //! the user writes an amount of money into the search.
 
 use crate::http;
+use crate::lang::t;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::E_FAIL;
@@ -65,7 +66,11 @@ impl Exchange {
     /// Downloads the rates in the background unless they are fresh.
     pub fn refresh(&mut self) {
         let failed = self.get().error.is_some();
-        let valid = if failed { Duration::from_secs(30) } else { VALID };
+        let valid = if failed {
+            Duration::from_secs(30)
+        } else {
+            VALID
+        };
         if self.asked.is_some_and(|asked| asked.elapsed() < valid) {
             return;
         }
@@ -84,5 +89,5 @@ impl Exchange {
 
 fn download() -> Result<Rates> {
     let text = String::from_utf8_lossy(&http::get(ADDRESS)?).into_owned();
-    Rates::read(&text).ok_or_else(|| Error::new(E_FAIL, "ČNB změnila formát kurzů"))
+    Rates::read(&text).ok_or_else(|| Error::new(E_FAIL, t("ČNB změnila formát kurzů")))
 }

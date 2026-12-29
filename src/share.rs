@@ -1,11 +1,15 @@
 //! The look of the bar in one file that people can send to each other.
 //! It contains nothing personal: no programs, files, notes or places.
 
+use crate::lang::{fill, t};
 use crate::settings::{DesktopWidget, Edge, Live, Meter, Placed, Settings, Side, Theme, Tile};
 use crate::wallpaper::Motif;
 use serde::{Deserialize, Serialize};
 use windows::Win32::Foundation::E_FAIL;
 use windows::core::{Error, Result};
+
+/// A widget with its size and alignment.
+type PlacedWidget = (DesktopWidget, Option<(f32, f32)>, Option<Side>);
 
 #[derive(Serialize, Deserialize, PartialEq, Debug)]
 struct Look {
@@ -26,7 +30,7 @@ struct Look {
     live: Live,
     clock_in_words: bool,
     /// Positions differ from screen to screen, sides do not.
-    desktop: Vec<(DesktopWidget, Option<(f32, f32)>, Option<Side>)>,
+    desktop: Vec<PlacedWidget>,
 }
 
 pub fn save(settings: &Settings, path: &str) -> Result<()> {
@@ -59,8 +63,9 @@ pub fn save(settings: &Settings, path: &str) -> Result<()> {
 
 /// Changes everything except the wallpaper, whose motif is returned.
 pub fn load(settings: &mut Settings, path: &str) -> Result<Option<Motif>> {
-    let look: Look = serde_json::from_slice(&std::fs::read(path)?)
-        .map_err(|error| Error::new(E_FAIL, format!("soubor není vzhled ListaUI: {error}")))?;
+    let look: Look = serde_json::from_slice(&std::fs::read(path)?).map_err(|error| {
+        Error::new(E_FAIL, fill(t("soubor není vzhled ListaUI: {}"), &[&error]))
+    })?;
     settings.theme = look.theme;
     settings.wallpaper_colors = look.wallpaper_colors;
     settings.autohide = look.autohide;

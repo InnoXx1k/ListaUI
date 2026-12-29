@@ -116,7 +116,14 @@ impl Kind {
                 (Widget::Battery, false) => 62.0,
                 (Widget::Clock, false) => 80.0,
                 (Widget::Clock, true) => 46.0,
-                (Widget::Quick | Widget::Sound | Widget::Clipboard | Widget::Shelf | Widget::Keyboard, _) => 34.0,
+                (
+                    Widget::Quick
+                    | Widget::Sound
+                    | Widget::Clipboard
+                    | Widget::Shelf
+                    | Widget::Keyboard,
+                    _,
+                ) => 34.0,
                 // The rest except the arrow has no button.
                 _ => 30.0,
             },
@@ -658,11 +665,19 @@ impl Bar {
         if self.edge.is_upright() {
             let top = rect.top + start;
             let bottom = top + length;
-            RECT { top, bottom, ..rect }
+            RECT {
+                top,
+                bottom,
+                ..rect
+            }
         } else {
             let left = rect.left + start;
             let right = left + length;
-            RECT { left, right, ..rect }
+            RECT {
+                left,
+                right,
+                ..rect
+            }
         }
     }
 
@@ -708,9 +723,13 @@ impl Bar {
             let meters = model.settings.meters.len();
             button.length = button.kind.length(meters, self.edge.is_upright());
             if let Kind::App(window) = button.kind {
-                let badge = taskband::mark(&model.marks, window).and_then(|mark| mark.badge.clone());
+                let badge =
+                    taskband::mark(&model.marks, window).and_then(|mark| mark.badge.clone());
                 let badge = badge.filter(|_| model.settings.badges);
-                let known = button.badge.as_ref().map(|(picture, _)| Rc::as_ptr(picture));
+                let known = button
+                    .badge
+                    .as_ref()
+                    .map(|(picture, _)| Rc::as_ptr(picture));
                 if known != badge.as_ref().map(Rc::as_ptr) {
                     button.badge = badge.and_then(|picture| {
                         let bitmap = self.surface.load_handle(picture.0).ok()?;

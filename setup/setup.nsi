@@ -29,7 +29,10 @@ VIAddVersionKey "LegalCopyright" "GPL-3.0"
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
+!insertmacro MUI_LANGUAGE "English"
 !insertmacro MUI_LANGUAGE "Czech"
+LangString RUNNING ${LANG_ENGLISH} "ListaUI is still running. Quit it and try again."
+LangString RUNNING ${LANG_CZECH} "ListaUI stále běží. Ukonči ji a zkus to znovu."
 
 ; Lets a running bar quit by itself, so that it returns the Windows taskbar.
 !macro CloseBar
@@ -48,7 +51,7 @@ VIAddVersionKey "LegalCopyright" "GPL-3.0"
       ${EndIf}
       IntOp $1 $1 + 1
       ${If} $1 > 50
-        MessageBox MB_ICONSTOP "ListaUI stále běží. Ukonči ji a zkus to znovu." /SD IDOK
+        MessageBox MB_ICONSTOP "$(RUNNING)" /SD IDOK
         Abort
       ${EndIf}
       Sleep 200

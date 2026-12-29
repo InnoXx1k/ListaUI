@@ -217,8 +217,7 @@ pub fn process_path(process_id: u32) -> Result<String> {
 pub fn picture(path: &str) -> Result<HBITMAP> {
     const SIDE: i32 = 900;
     unsafe {
-        let item: IShellItemImageFactory =
-            SHCreateItemFromParsingName(&HSTRING::from(path), None)?;
+        let item: IShellItemImageFactory = SHCreateItemFromParsingName(&HSTRING::from(path), None)?;
         let size = SIZE { cx: SIDE, cy: SIDE };
         item.GetImage(size, SIIGBF_THUMBNAILONLY)
     }

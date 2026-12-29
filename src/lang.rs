@@ -58,3 +58,48 @@ pub fn fill(text: &str, values: &[&dyn Display]) -> String {
     }
     filled
 }
+
+#[cfg(test)]
+mod tests {
+    use super::TEXTS;
+    use std::path::Path;
+
+    fn texts_in(folder: &Path, texts: &mut Vec<String>) {
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                texts_in(&path, texts);
+            } else if path.extension().is_some_and(|extension| extension == "rs") {
+                let code = std::fs::read_to_string(&path).unwrap();
+                let places = code.match_indices("t(").map(|(at, _)| (at, at + 2));
+                texts.extend(places.filter_map(|(at, after)| {
+                    // Other functions may end with the same letter.
+                    let before = code[..at].chars().next_back()?;
+                    let text = code[after..].trim_start().strip_prefix('"')?;
+                    let alone = !before.is_alphanumeric() && !"_.".contains(before);
+                    alone.then(|| text[..text.find('"').unwrap()].to_string())
+                }));
+            }
+        }
+    }
+
+    #[test]
+    fn every_text_has_an_english_version() {
+        let mut texts = Vec::new();
+        texts_in(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+            &mut texts,
+        );
+        assert!(texts.len() > 100);
+        texts.retain(|text| !TEXTS.contains_key(text.as_str()));
+        assert!(texts.is_empty(), "missing: {texts:?}");
+    }
+
+    #[test]
+    fn both_versions_take_the_same_values() {
+        for (czech, english) in &*TEXTS {
+            let count = |text: &str| text.matches("{}").count();
+            assert_eq!(count(czech), count(english), "{czech}");
+        }
+    }
+}

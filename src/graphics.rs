@@ -184,7 +184,12 @@ impl Graphics {
                     font(&write, symbols, 11.0, DWRITE_FONT_WEIGHT_NORMAL)?,
                     font(&write, symbols, 30.0, DWRITE_FONT_WEIGHT_NORMAL)?,
                     font(&write, display, 84.0, DWRITE_FONT_WEIGHT_SEMI_LIGHT)?,
-                    middle(wrapped(font(&write, display, 30.0, DWRITE_FONT_WEIGHT_SEMI_LIGHT)?)?)?,
+                    middle(wrapped(font(
+                        &write,
+                        display,
+                        30.0,
+                        DWRITE_FONT_WEIGHT_SEMI_LIGHT,
+                    )?)?)?,
                 ],
                 palette: Cell::new(palette),
             })
@@ -316,8 +321,7 @@ impl Surface {
             self.target.BindDC(self.dc, &all)?;
             self.target.BeginDraw();
             self.target.Clear(None);
-            self.target
-                .SetTransform(&Matrix3x2::translation(x, y));
+            self.target.SetTransform(&Matrix3x2::translation(x, y));
         }
         Ok(())
     }
@@ -615,9 +619,7 @@ impl Surface {
                     ..Matrix3x2::translation(left, top)
                 },
             };
-            let brush = self
-                .target
-                .CreateBitmapBrush(picture, None, Some(&look))?;
+            let brush = self.target.CreateBitmapBrush(picture, None, Some(&look))?;
             self.target
                 .FillRoundedRectangle(&rounded(place, radius), &brush);
         }

@@ -125,7 +125,9 @@ impl Wallpaper {
     }
 
     fn file(self) -> Result<PathBuf> {
-        let light = self.light.map_or(String::new(), |light| format!("-{light:?}"));
+        let light = self
+            .light
+            .map_or(String::new(), |light| format!("-{light:?}"));
         // The number goes up when the motifs are drawn in another way.
         settings::file(&format!("2-{:?}-{}{light}.bmp", self.motif, self.variant))
     }

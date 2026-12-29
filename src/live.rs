@@ -59,7 +59,11 @@ impl Snowfall {
     pub fn draw(&mut self) -> Result<()> {
         for layer in self.layers.iter_mut().filter(|layer| layer.visible) {
             if let Err(error) = layer.draw() {
-                let lost = [DXGI_ERROR_DEVICE_REMOVED, DXGI_ERROR_DEVICE_RESET, D2DERR_RECREATE_TARGET];
+                let lost = [
+                    DXGI_ERROR_DEVICE_REMOVED,
+                    DXGI_ERROR_DEVICE_RESET,
+                    D2DERR_RECREATE_TARGET,
+                ];
                 if !lost.contains(&error.code()) {
                     return Err(error);
                 }
@@ -82,7 +86,11 @@ struct Layer {
     brush: ID2D1SolidColorBrush,
     chain: IDXGISwapChain1,
     /// Keep the picture in the window.
-    _composition: (IDCompositionDevice, IDCompositionTarget, IDCompositionVisual),
+    _composition: (
+        IDCompositionDevice,
+        IDCompositionTarget,
+        IDCompositionVisual,
+    ),
 }
 
 impl Layer {

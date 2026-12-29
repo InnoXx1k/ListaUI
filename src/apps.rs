@@ -1,5 +1,6 @@
 //! Installed programs and recently opened files for the Start panel.
 
+use crate::lang::t;
 use crate::system;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -150,8 +151,8 @@ pub fn text(text: PWSTR) -> Result<String> {
 
 /// Files that Windows remembers as recently opened, newest first.
 pub fn recent_files() -> Result<Vec<App>> {
-    let folder =
-        std::env::var_os("APPDATA").ok_or_else(|| Error::new(E_FAIL, "Chybí proměnná APPDATA"))?;
+    let folder = std::env::var_os("APPDATA")
+        .ok_or_else(|| Error::new(E_FAIL, t("Chybí proměnná APPDATA")))?;
     let folder = PathBuf::from(folder).join("Microsoft\\Windows\\Recent");
     let mut files = Vec::new();
     for entry in std::fs::read_dir(folder)? {

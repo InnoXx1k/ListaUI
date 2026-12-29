@@ -99,7 +99,12 @@ pub fn look(tile: Tile, model: &Model) -> Look {
             let page = "network-airplanemode";
             part("\u{E709}", t("Letadlo"), Part::Airplane, page)
         }
-        Tile::NightLight => part("\u{F08C}", t("Noční světlo"), Part::NightLight, "nightlight"),
+        Tile::NightLight => part(
+            "\u{F08C}",
+            t("Noční světlo"),
+            Part::NightLight,
+            "nightlight",
+        ),
         Tile::Focus => part("\u{E708}", t("Nerušit"), Part::Focus, "notifications"),
         Tile::Project => {
             let show = Action::ShowPanel(Widget::Project);
@@ -124,7 +129,12 @@ pub fn look(tile: Tile, model: &Model) -> Look {
             let show = Action::ShowPanel(Widget::Refresh);
             plain("\u{E895}", &name, false, show)
         }
-        Tile::Game => plain("\u{E7FC}", t("Herní režim"), model.playing, Action::TogglePlaying),
+        Tile::Game => plain(
+            "\u{E7FC}",
+            t("Herní režim"),
+            model.playing,
+            Action::TogglePlaying,
+        ),
         Tile::Profile => {
             let settings = &model.settings;
             let name = &settings.profiles[settings.profile].name;

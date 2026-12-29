@@ -19,7 +19,8 @@ impl Scene {
             color = mix(color, tone, self.trunks(x, y, layer, place));
             let ground = self.forest_floor(x, layer);
             color = mix(color, tone, self.cover(ground - y));
-            let rough = 0.65 + 0.7 * (fractal(x * 1.5 + near * 9.0, y * 6.0, self.seed + 441) - 0.4);
+            let rough =
+                0.65 + 0.7 * (fractal(x * 1.5 + near * 9.0, y * 6.0, self.seed + 441) - 0.4);
             let mist = (-((y - ground + 0.01) / 0.10).powi(2)).exp() * rough * (1.0 - near);
             color = mix(color, self.fog(), 0.65 * mist.clamp(0.0, 1.0));
             if layer == 2 {
@@ -31,7 +32,12 @@ impl Scene {
         }
         color = add(color, self.light, 0.12 * (-glow / 0.35).exp());
         let floor = self.forest_floor(x, 3) + 0.015;
-        let ferns = Blades { ground: floor, height: 0.060, spacing: 0.007, salt: 443 };
+        let ferns = Blades {
+            ground: floor,
+            height: 0.060,
+            spacing: 0.007,
+            salt: 443,
+        };
         mix(color, scale(self.top, 0.30), self.grass(x, y, &ferns))
     }
 
@@ -94,20 +100,35 @@ impl Scene {
         let cloud = fractal(x * 3.2, y * 3.2, self.seed + 462);
         let band = (-(across / 0.15).powi(2)).exp() * smooth(0.25, 0.75, cloud);
         let night = if self.stars_shine > 0.5 { 1.0 } else { 0.25 };
-        color = add(color, mix(self.horizon, self.light, 0.4), 0.30 * band * night);
+        color = add(
+            color,
+            mix(self.horizon, self.light, 0.4),
+            0.30 * band * night,
+        );
         let lane = (-((across + 0.03 * (cloud - 0.5)) / 0.035).powi(2)).exp();
         color = mix(color, self.top, 0.30 * lane * smooth(0.45, 0.65, cloud));
-        color = add(color, rgb(0xFFF6E0), 0.8 * band * night * self.stars(x * 2.1, y * 2.1));
+        color = add(
+            color,
+            rgb(0xFFF6E0),
+            0.8 * band * night * self.stars(x * 2.1, y * 2.1),
+        );
         color = self.misty_hills(color, x, y, 0.79, 0.90);
 
         let hill = |at: f32| {
             let away = at - place;
             0.845 + 0.10 * away * away - 0.018 * noise(at * 5.0, 0.0, self.seed + 463)
         };
-        for (height, salt, spacing, half, tone) in
-            [(0.17, 464, 0.050, 0.17, 0.52), (0.36, 467, 0.120, 0.40, 1.0)]
-        {
-            let row = Pines { spacing, height, chance: 0.86, salt, gap: Some((place, half)) };
+        for (height, salt, spacing, half, tone) in [
+            (0.17, 464, 0.050, 0.17, 0.52),
+            (0.36, 467, 0.120, 0.40, 1.0),
+        ] {
+            let row = Pines {
+                spacing,
+                height,
+                chance: 0.86,
+                salt,
+                gap: Some((place, half)),
+            };
             let tone = mix(self.fog(), self.dark(), tone);
             color = mix(color, tone, self.pines(x, y, hill, row));
         }
@@ -119,8 +140,17 @@ impl Scene {
         let pool = (-(dx / 0.17).powi(2)).exp() * (-below.max(0.0) / 0.035).exp();
         let soil = add(self.dark(), FIRE, 0.42 * pool);
         color = mix(color, soil, self.cover(-below));
-        let grass = Blades { ground: hill(x) + 0.004, height: 0.018, spacing: 0.0045, salt: 470 };
-        color = mix(color, add(self.dark(), FIRE, 0.25 * pool), self.grass(x, y, &grass));
+        let grass = Blades {
+            ground: hill(x) + 0.004,
+            height: 0.018,
+            spacing: 0.0045,
+            salt: 470,
+        };
+        color = mix(
+            color,
+            add(self.dark(), FIRE, 0.25 * pool),
+            self.grass(x, y, &grass),
+        );
 
         // A tent seen from the front, a little from the side.
         const HEIGHT: f32 = 0.092;
@@ -130,17 +160,34 @@ impl Scene {
             let slope = (dx - 0.085) * 0.86 + (up - ridge) * 0.51;
             slope.max(up - ridge).max(-up).max(-dx)
         };
-        let cloth = add(scale(self.middle, 0.35), rgb(0xE8823A), 0.62 - 2.6 * up.max(0.0));
+        let cloth = add(
+            scale(self.middle, 0.35),
+            rgb(0xE8823A),
+            0.62 - 2.6 * up.max(0.0),
+        );
         color = mix(color, cloth, self.cover(side));
-        let inside = mix(rgb(0xFFDA8A), rgb(0xE9853B), smooth(0.0, 0.075, dx.hypot(up - 0.028)));
+        let inside = mix(
+            rgb(0xFFDA8A),
+            rgb(0xE9853B),
+            smooth(0.0, 0.075, dx.hypot(up - 0.028)),
+        );
         color = mix(color, inside, self.cover(front));
         // The door is half open.
         let door = (dx.abs() * 0.97 + (up - HEIGHT * 0.86) * 0.24).max(-up);
         color = mix(color, rgb(0xFFEBB4), 0.75 * self.cover(door));
         let seam = (dx.abs() * 0.86 + (up - HEIGHT) * 0.51).abs() - 0.0011;
-        color = mix(color, scale(self.dark(), 1.4), 0.8 * self.cover(seam.max(-up)));
-        let ropes = capsule(dx, up, (0.0, HEIGHT), (-0.115, 0.0), 0.0005)
-            .min(capsule(dx, up, (0.085, HEIGHT - 0.0085), (0.185, 0.0), 0.0005));
+        color = mix(
+            color,
+            scale(self.dark(), 1.4),
+            0.8 * self.cover(seam.max(-up)),
+        );
+        let ropes = capsule(dx, up, (0.0, HEIGHT), (-0.115, 0.0), 0.0005).min(capsule(
+            dx,
+            up,
+            (0.085, HEIGHT - 0.0085),
+            (0.185, 0.0),
+            0.0005,
+        ));
         mix(color, self.dark(), 0.7 * self.cover(ropes))
     }
 
@@ -170,8 +217,18 @@ impl Scene {
             0.835 + 0.42 * away * away - 0.025 * (noise(at * 4.0, 0.0, self.seed + 488) - 0.5)
         };
         let back = |at: f32| hill(at) - 0.030;
-        let far = Pines { spacing: 0.036, height: 0.12, chance: 0.75, salt: 489, gap: Some((place, 0.10)) };
-        color = mix(color, mix(self.dark(), self.fog(), 0.42), self.pines(x, y, back, far));
+        let far = Pines {
+            spacing: 0.036,
+            height: 0.12,
+            chance: 0.75,
+            salt: 489,
+            gap: Some((place, 0.10)),
+        };
+        color = mix(
+            color,
+            mix(self.dark(), self.fog(), 0.42),
+            self.pines(x, y, back, far),
+        );
 
         let (dx, up) = (x - place, hill(place) + 0.004 - y);
         color = add(color, FIRE, 0.25 * (-dx.hypot(up - 0.02) / 0.09).exp());
@@ -179,15 +236,29 @@ impl Scene {
         let height = (up - 0.098).max(0.0);
         let sway = 0.24 * height + 0.020 * (noise(height * 9.0, 1.0, self.seed + 490) - 0.5);
         let smoke = (-((dx - 0.024 - sway) / (0.003 + 0.09 * height)).powi(2)).exp();
-        color = mix(color, self.fog(), 0.5 * smoke * smooth(0.098, 0.106, up) * (-height / 0.10).exp());
+        color = mix(
+            color,
+            self.fog(),
+            0.5 * smoke * smooth(0.098, 0.106, up) * (-height / 0.10).exp(),
+        );
         let wood = self.dark();
-        color = mix(color, wood, self.cover(boxed(dx - 0.024, up - 0.082, 0.0055, 0.018)));
+        color = mix(
+            color,
+            wood,
+            self.cover(boxed(dx - 0.024, up - 0.082, 0.0055, 0.018)),
+        );
         color = mix(color, wood, self.cover(boxed(dx, up - 0.022, 0.050, 0.024)));
         let snow = mix(self.middle, rgb(0xF4F2FA), 0.55);
-        let roof = ((up - 0.090) * 0.82 + dx.abs() * 0.57).max(0.036 - up).max(dx.abs() - 0.066);
+        let roof = ((up - 0.090) * 0.82 + dx.abs() * 0.57)
+            .max(0.036 - up)
+            .max(dx.abs() - 0.066);
         color = mix(color, wood, self.cover(roof));
         let cap = ((up - 0.090) * 0.82 + dx.abs() * 0.57).abs() - 0.0052;
-        color = mix(color, snow, self.cover(cap.max(dx.abs() - 0.066).max(0.036 - up)));
+        color = mix(
+            color,
+            snow,
+            self.cover(cap.max(dx.abs() - 0.066).max(0.036 - up)),
+        );
         for at in [-0.024, 0.018] {
             let pane = boxed(dx - at, up - 0.024, 0.0085, 0.0085);
             color = add(color, FIRE, 0.5 * (-pane.max(0.0) / 0.010).exp());
@@ -201,7 +272,13 @@ impl Scene {
         let pool = (-(dx / 0.075).powi(2)).exp() * (-below.max(0.0) / 0.030).exp();
         color = mix(color, add(ground, FIRE, 0.55 * pool), self.cover(-below));
         let front = |at: f32| hill(at) + 0.13;
-        let trees = Pines { spacing: 0.110, height: 0.36, chance: 0.80, salt: 492, gap: Some((place, 0.38)) };
+        let trees = Pines {
+            spacing: 0.110,
+            height: 0.36,
+            chance: 0.80,
+            salt: 492,
+            gap: Some((place, 0.38)),
+        };
         mix(color, self.dark(), self.pines(x, y, front, trees))
     }
 
@@ -244,7 +321,11 @@ impl Scene {
         }
         let below = y - ground(x);
         let shade = mix(self.middle, self.top, 0.62);
-        let snow = mix(mix(self.middle, rgb(0xE6E9FA), 0.42), shade, 0.42 + 0.45 * smooth(0.0, 0.17, below));
+        let snow = mix(
+            mix(self.middle, rgb(0xE6E9FA), 0.42),
+            shade,
+            0.42 + 0.45 * smooth(0.0, 0.17, below),
+        );
         let drift = fractal(x * 3.0, y * 16.0, self.seed + 516) - 0.5;
         color = mix(color, scale(snow, 1.0 + 0.14 * drift), self.cover(-below));
 
@@ -252,17 +333,25 @@ impl Scene {
         let lamp = dx.hypot(dy);
         // The light falls in a cone and makes a pool on the snow.
         let wide = 0.030 + 0.52 * dy.max(0.0);
-        let cone = smooth(1.0, 0.0, dx.abs() / wide) * smooth(-0.005, 0.03, dy) * (-dy.max(0.0) / 0.42).exp();
+        let cone = smooth(1.0, 0.0, dx.abs() / wide)
+            * smooth(-0.005, 0.03, dy)
+            * (-dy.max(0.0) / 0.42).exp();
         color = add(color, FIRE, 0.30 * cone * self.outside(-below));
         let pool = (-(dx / 0.26).powi(2) - ((below - 0.028) / 0.058).powi(2)).exp();
         color = add(color, rgb(0xFFC873), 0.60 * pool * self.cover(-below));
-        color = add(color, FIRE, 0.55 * (-lamp / 0.060).exp() + 0.20 * (-lamp / 0.22).exp());
+        color = add(
+            color,
+            FIRE,
+            0.55 * (-lamp / 0.060).exp() + 0.20 * (-lamp / 0.22).exp(),
+        );
 
         // Its post and a bench with snow on it.
         let foot = ground(place) + 0.030;
         let up = foot - y;
         let dark = self.dark();
-        let post = (dx.abs() - 0.0042 - 0.0070 * (-up / 0.035).exp()).max(-up).max(HEAD + 0.022 - y);
+        let post = (dx.abs() - 0.0042 - 0.0070 * (-up / 0.035).exp())
+            .max(-up)
+            .max(HEAD + 0.022 - y);
         color = mix(color, dark, self.cover(post));
         let ring = boxed(dx, dy - 0.045, 0.0085, 0.0028).min(boxed(dx, dy - 0.022, 0.0110, 0.0025));
         color = mix(color, dark, self.cover(ring));
@@ -287,11 +376,19 @@ impl Scene {
         }
         color = mix(color, dark, self.cover(bench));
         for (at, half) in [(0.0745, 0.0032), (0.0418, 0.0030)] {
-            color = mix(color, scale(white, 0.80), self.cover(rounded(bx, by - at, 0.071, half, 0.003)));
+            color = mix(
+                color,
+                scale(white, 0.80),
+                self.cover(rounded(bx, by - at, 0.071, half, 0.003)),
+            );
         }
         // Flakes shine near the lamp.
         let flakes = self.snowflakes(x, y);
-        color = add(color, rgb(0xFFF4DE), flakes * (0.38 + 0.9 * (-lamp / 0.20).exp()).min(1.0));
+        color = add(
+            color,
+            rgb(0xFFF4DE),
+            flakes * (0.38 + 0.9 * (-lamp / 0.20).exp()).min(1.0),
+        );
         color
     }
 }

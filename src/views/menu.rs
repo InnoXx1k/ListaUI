@@ -2,9 +2,9 @@
 
 use super::{Action, Look, State, Switch, View};
 use crate::apps::App;
+use crate::bar::{Kind, Widget};
 use crate::graphics::{Align, Font, area};
 use crate::jump_list::Entry;
-use crate::bar::{Kind, Widget};
 use crate::lang::t;
 use crate::model::Model;
 use crate::settings::{DesktopWidget, Meter, Side, Tile};
@@ -94,20 +94,23 @@ impl Choice {
         match self {
             Choice::Open(entry) => ("", &entry.name),
             Choice::Launch(app) => ("", &app.name),
-            Choice::PinToBar(_) => ("\u{E718}", "Připnout na lištu"),
-            Choice::UnpinFromBar(_) => ("\u{E77A}", "Odepnout z lišty"),
-            Choice::PinToStart(_) => ("\u{E718}", "Připnout do Startu"),
-            Choice::UnpinFromStart(_) => ("\u{E77A}", "Odepnout ze Startu"),
-            Choice::CloseWindow(_) => ("\u{E8BB}", "Zavřít okno"),
+            Choice::PinToBar(_) => ("\u{E718}", t("Připnout na lištu")),
+            Choice::UnpinFromBar(_) => ("\u{E77A}", t("Odepnout z lišty")),
+            Choice::PinToStart(_) => ("\u{E718}", t("Připnout do Startu")),
+            Choice::UnpinFromStart(_) => ("\u{E77A}", t("Odepnout ze Startu")),
+            Choice::CloseWindow(_) => ("\u{E8BB}", t("Zavřít okno")),
             Choice::Leave(how) => match how {
-                Leave::Lock => ("\u{E72E}", "Zamknout"),
-                Leave::Sleep => ("\u{E708}", "Uspat"),
-                Leave::SignOut => ("\u{F3B1}", "Odhlásit"),
-                Leave::Restart => ("\u{E777}", "Restartovat"),
-                Leave::ShutDown => ("\u{E7E8}", "Vypnout"),
+                Leave::Lock => ("\u{E72E}", t("Zamknout")),
+                Leave::Sleep => ("\u{E708}", t("Uspat")),
+                Leave::SignOut => ("\u{F3B1}", t("Odhlásit")),
+                Leave::Restart => ("\u{E777}", t("Restartovat")),
+                Leave::ShutDown => ("\u{E7E8}", t("Vypnout")),
             },
             Choice::Profile { name, used, .. } => (if *used { "\u{E73E}" } else { "" }, name),
-            Choice::Part { switch, on } => (if *on { "\u{ED1A}" } else { "\u{E890}" }, part_name(*switch, *on)),
+            Choice::Part { switch, on } => (
+                if *on { "\u{ED1A}" } else { "\u{E890}" },
+                part_name(*switch, *on),
+            ),
             Choice::Meter(meter, on) => (if *on { "\u{E73E}" } else { "" }, meter.name()),
             Choice::RemoveTile(_) => ("\u{E77A}", t("Odebrat z lišty")),
             Choice::Page { symbol, name, .. } => (symbol, t(name)),
@@ -119,14 +122,14 @@ impl Choice {
             Choice::ChooseDay => ("\u{E787}", t("Změnit den")),
             Choice::ChoosePhotos => ("\u{E8B7}", t("Vybrat složku")),
             Choice::NextPhoto => ("\u{E72A}", t("Další fotka")),
-            Choice::City => ("\u{E707}", "Změnit město"),
+            Choice::City => ("\u{E707}", t("Změnit město")),
             // Drawn as one of nine places.
             Choice::Align(..) => ("", ""),
-            Choice::FirstSize(_) => ("\u{E740}", "Původní velikost"),
-            Choice::WidgetSettings => ("\u{E713}", "Nastavení widgetů"),
-            Choice::HideWidget(_) => ("\u{ED1A}", "Skrýt widget"),
-            Choice::Settings => ("\u{E713}", "Nastavení"),
-            Choice::Quit => ("\u{E7E8}", "Ukončit ListaUI"),
+            Choice::FirstSize(_) => ("\u{E740}", t("Původní velikost")),
+            Choice::WidgetSettings => ("\u{E713}", t("Nastavení widgetů")),
+            Choice::HideWidget(_) => ("\u{ED1A}", t("Skrýt widget")),
+            Choice::Settings => ("\u{E713}", t("Nastavení")),
+            Choice::Quit => ("\u{E7E8}", t("Ukončit ListaUI")),
         }
     }
 }
@@ -160,11 +163,7 @@ pub fn part_rows(kind: Option<Kind>, model: &Model) -> Vec<Row> {
         target,
     };
     let sound = [
-        page(
-            "\u{E9E9}",
-            "Směšovač hlasitosti",
-            "ms-settings:apps-volume",
-        ),
+        page("\u{E9E9}", "Směšovač hlasitosti", "ms-settings:apps-volume"),
         page("\u{E767}", "Nastavení zvuku", "ms-settings:sound"),
         Choice::RemoveTile(Tile::Sound),
     ];

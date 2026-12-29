@@ -31,7 +31,10 @@ pub fn events() -> Vec<Event> {
 fn tell(event: Event) {
     EVENTS.with_borrow_mut(|events| {
         // Only the last place matters.
-        if matches!((events.last(), &event), (Some(Event::Over(..)), Event::Over(..))) {
+        if matches!(
+            (events.last(), &event),
+            (Some(Event::Over(..)), Event::Over(..))
+        ) {
             events.pop();
         }
         events.push(event);

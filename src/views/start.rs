@@ -3,8 +3,8 @@
 
 use super::{Action, Look, State, View};
 use crate::apps::{App, search};
-use crate::graphics::{Align, Area, Font, area};
 use crate::calc;
+use crate::graphics::{Align, Area, Font, area};
 use crate::http::encode;
 use crate::lang::{fill, t};
 use crate::model::Model;
@@ -30,7 +30,7 @@ pub fn start(model: &Model, state: &State) -> View {
         ..Default::default()
     };
     let place = area(EDGE, EDGE, INNER, 42.0);
-    view.input(place, &state.input, "Hledat aplikace, soubory a web");
+    view.input(place, &state.input, t("Hledat aplikace, soubory a web"));
     if state.input.trim().is_empty() {
         overview(&mut view, model, state.scroll);
     } else {
@@ -65,14 +65,14 @@ pub fn search_only(model: &Model, state: &State) -> View {
         ..Default::default()
     };
     let place = area(EDGE, EDGE, INNER, 42.0);
-    view.input(place, &state.input, "Hledat aplikace, soubory a web");
+    view.input(place, &state.input, t("Hledat aplikace, soubory a web"));
     if !state.input.trim().is_empty() {
         results(&mut view, model, state);
         return view;
     }
     let mut top = 68.0;
     if !model.recent.is_empty() {
-        heading(&mut view, &mut top, "Nedávné");
+        heading(&mut view, &mut top, t("Nedávné"));
         for file in &model.recent {
             let place = area(EDGE, top, INNER, ROW - 4.0);
             result(&mut view, place, file, false);
@@ -99,14 +99,14 @@ fn overview(view: &mut View, model: &Model, scroll: usize) {
     let skipped = scroll.min(pinned_rows.saturating_sub(view.visible));
     top = pinned_grid(view, model, top, skipped, view.visible);
     if !model.recent.is_empty() {
-        heading(view, &mut top, "Nedávné");
+        heading(view, &mut top, t("Nedávné"));
         for (index, file) in model.recent.iter().enumerate() {
             let left = EDGE + (index % 2) as f32 * INNER / 2.0;
             let row = top + (index / 2) as f32 * 38.0;
             let place = area(left, row, INNER / 2.0 - 6.0, 36.0);
             result(view, place, file, false);
         }
-        }
+    }
 }
 
 /// Without pins, tells how to add them.
@@ -180,12 +180,12 @@ fn results(view: &mut View, model: &Model, state: &State) {
     let elsewhere = [
         (
             "\u{E8B7}",
-            "Hledat soubory",
+            t("Hledat soubory"),
             format!("search-ms:query={query}"),
         ),
         (
             "\u{E774}",
-            "Hledat na webu",
+            t("Hledat na webu"),
             format!("https://www.google.com/search?q={query}"),
         ),
     ];
@@ -221,7 +221,10 @@ fn results(view: &mut View, model: &Model, state: &State) {
             view.add(place, look, action.clone());
             if selected {
                 view.add(place, Look::Outline, None);
-                view.keys = action.map(|copy| (VK_RETURN, false, copy)).into_iter().collect();
+                view.keys = action
+                    .map(|copy| (VK_RETURN, false, copy))
+                    .into_iter()
+                    .collect();
             }
             continue;
         }

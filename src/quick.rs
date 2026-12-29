@@ -164,7 +164,9 @@ fn is_on(part: Part) -> Result<bool> {
     match part {
         Part::Wifi => is_radio_on(&radio(RadioKind::WiFi)?),
         Part::Bluetooth => is_radio_on(&radio(RadioKind::Bluetooth)?),
-        Part::Hotspot => Ok(hotspot()?.TetheringOperationalState()? == TetheringOperationalState::On),
+        Part::Hotspot => {
+            Ok(hotspot()?.TetheringOperationalState()? == TetheringOperationalState::On)
+        }
         Part::Airplane => {
             let radios = radios()?;
             if radios.is_empty() {
@@ -295,7 +297,10 @@ fn devices() -> Result<Vec<Device>> {
             if !name.is_empty() && !devices.iter().any(|device| device.name == name) {
                 devices.push(Device {
                     connected: connected.contains(&name),
-                    battery: batteries.iter().find(|(known, _)| *known == name).map(|(_, percent)| *percent),
+                    battery: batteries
+                        .iter()
+                        .find(|(known, _)| *known == name)
+                        .map(|(_, percent)| *percent),
                     name,
                 });
             }

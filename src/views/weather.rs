@@ -2,6 +2,7 @@
 
 use super::{Action, EDGE, GAP, INNER, Look, View};
 use crate::graphics::{Align, Font, area};
+use crate::lang::{fill, t};
 use crate::model::Model;
 use crate::weather::{City, Report};
 use windows::Win32::UI::Input::KeyboardAndMouse::VK_RETURN;
@@ -12,27 +13,27 @@ pub fn weather(view: &mut View, model: &Model, input: &str) {
         (Some(city), Some(report)) => forecast(view, city, report),
         (Some(city), None) if model.weather.error.is_none() => {
             view.title(&city.name, "");
-            view.message("Stahuju předpověď…");
+            view.message(t("Stahuju předpověď…"));
         }
         (Some(city), None) => view.title(&city.name, ""),
     }
     if let Some(error) = &model.weather.error {
-        view.message(&format!("Předpověď se nestáhla: {error}"));
+        view.message(&fill(t("Předpověď se nestáhla: {}"), &[&error]));
     }
     let source = "https://open-meteo.com/".into();
     view.buttons(&[
-        ("Změnit město", Action::ForgetCity),
+        (t("Změnit město"), Action::ForgetCity),
         ("Open-Meteo.com", Action::Open(source)),
     ]);
 }
 
 fn choose_city(view: &mut View, model: &Model, input: &str) {
-    view.title("Počasí", "");
+    view.title(t("Počasí"), "");
     let top = view.block(36.0);
     view.input(
         area(EDGE, top, INNER, 36.0),
         input,
-        "Napiš město a dej Enter",
+        t("Napiš město a dej Enter"),
     );
     view.keys = vec![(VK_RETURN, false, Action::Submit)];
     let found = model.weather.found.iter().flatten();
@@ -48,10 +49,10 @@ fn choose_city(view: &mut View, model: &Model, input: &str) {
         view.add(area(EDGE, top, INNER, 38.0), look, Some(action));
     }
     if model.weather.found.is_some() && found.count() == 0 {
-        view.message("Takové město neznám");
+        view.message(t("Takové město neznám"));
     }
     if let Some(error) = &model.weather.error {
-        view.message(&format!("Hledání se nepovedlo: {error}"));
+        view.message(&fill(t("Hledání se nepovedlo: {}"), &[&error]));
     }
 }
 
@@ -69,9 +70,9 @@ fn forecast(view: &mut View, city: &City, report: &Report) {
 
     let top = view.block(20.0);
     let facts = [
-        format!("Pocitově {}°", report.feels_like),
-        format!("Vítr {} km/h", report.wind),
-        format!("Vlhkost {} %", report.humidity),
+        fill(t("Pocitově {}°"), &[&report.feels_like]),
+        fill(t("Vítr {} km/h"), &[&report.wind]),
+        fill(t("Vlhkost {} %"), &[&report.humidity]),
     ];
     for (fact, align, left) in [
         (&facts[0], Align::Left, 6.0),
@@ -108,7 +109,7 @@ fn forecast(view: &mut View, city: &City, report: &Report) {
         let top = top + index as f32 * row;
         let at = |left, width| area(EDGE + left, top, width, row);
         let name = if index == 0 {
-            "dnes"
+            t("dnes")
         } else {
             day.date.weekday()
         };

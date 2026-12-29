@@ -1,5 +1,6 @@
 //! How the picture is shared between the screens, refresh rate and HDR.
 
+use crate::lang::{fill, t};
 use windows::Win32::Devices::Display::*;
 use windows::Win32::Foundation::{E_FAIL, WIN32_ERROR};
 use windows::Win32::Graphics::Gdi::*;
@@ -110,7 +111,7 @@ pub fn set_rate(rate: u32) -> Result<()> {
     mode.dmDisplayFrequency = rate;
     let result = unsafe { ChangeDisplaySettingsW(Some(&mode), CDS_UPDATEREGISTRY) };
     if result != DISP_CHANGE_SUCCESSFUL {
-        let text = format!("obrazovka odmítla {rate} Hz (chyba {})", result.0);
+        let text = fill(t("obrazovka odmítla {} Hz (chyba {})"), &[&rate, &result.0]);
         return Err(Error::new(E_FAIL, text));
     }
     Ok(())
