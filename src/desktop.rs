@@ -1,5 +1,5 @@
 //! Widgets on the desktop. As soon as a window opens on their screen they
-//! hide, and a hidden widget does no work at all.
+//! pause: nothing moves there and the content changes only now and then.
 
 use crate::bar::Animated;
 use crate::canvas::Canvas;
@@ -16,6 +16,9 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{PCWSTR, Result};
 
+/// A paused widget gets new content after so many polls: 5 seconds.
+const PAUSE: u32 = 25;
+
 pub struct Widget {
     pub hwnd: HWND,
     pub kind: DesktopWidget,
@@ -30,6 +33,10 @@ pub struct Widget {
     /// Edges on the screen while they move to the new size, in pixels.
     edges: Option<[Animated; 4]>,
     visible: bool,
+    /// Polls since a window opened over the desktop, none while there is none.
+    paused: Option<u32>,
+    /// The pointer is over it.
+    in_use: bool,
     moved: Option<window::Drag>,
     resized: Option<Resize>,
 }
@@ -75,41 +82,54 @@ impl Widget {
             size: sizes.limit(placed.size.unwrap_or(sizes.first)),
             edges: None,
             visible: false,
+            paused: None,
+            in_use: false,
             moved: None,
             resized: None,
         }))
     }
 
-    /// `windows` are all open windows. While `paused`, the widget stays hidden.
+    /// `windows` are all open windows. In a game the widget is `hidden`.
     pub fn update(
         &mut self,
         windows: &[HWND],
         model: &Model,
         changed: bool,
-        paused: bool,
+        hidden: bool,
     ) -> Result<()> {
-        let covered = paused
-            || windows.iter().any(|&window| {
+        if hidden {
+            if std::mem::take(&mut self.visible) {
+                let _ = unsafe { ShowWindow(self.hwnd, SW_HIDE) };
+            }
+            return Ok(());
+        }
+        let covered = !self.in_use
+            && windows.iter().any(|&window| {
                 windows_list::covers_desktop(window) && self.screen.contains_window(window)
             });
-        let appears = !covered && !self.visible;
-        if covered && self.visible {
-            let _ = unsafe { ShowWindow(self.hwnd, SW_HIDE) };
-        }
-        self.visible = !covered;
-        if appears || (self.visible && changed) {
+        let was_paused = self.paused.is_some();
+        self.paused = covered.then(|| self.paused.map_or(0, |polls| (polls + 1) % PAUSE));
+        let appears = !std::mem::replace(&mut self.visible, true);
+        let fresh = match self.paused {
+            Some(polls) => polls == PAUSE - 1,
+            None => changed || was_paused,
+        };
+        if appears || fresh {
             self.rebuild(model)?;
         }
         if appears {
             self.canvas.update()?;
             self.canvas.show(Some(self.position), 1.0)?;
-            let _ = unsafe { ShowWindow(self.hwnd, SW_SHOWNA) };
+            let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW;
+            // The open windows stay above it.
+            unsafe { SetWindowPos(self.hwnd, Some(HWND_BOTTOM), 0, 0, 0, 0, flags)? };
         }
         Ok(())
     }
 
-    pub fn is_visible(&self) -> bool {
-        self.visible
+    /// The content can move.
+    pub fn is_live(&self) -> bool {
+        self.visible && self.paused.is_none()
     }
 
     pub fn rebuild(&mut self, model: &Model) -> Result<()> {
@@ -214,6 +234,7 @@ impl Widget {
     }
 
     pub fn mouse_move(&mut self, point: (i32, i32), model: &Model) -> Result<()> {
+        self.in_use = true;
         if let Some(resized) = &self.resized {
             if let Some(cursor) = system::cursor() {
                 let (position, size) = resized.follow(cursor, self.kind, self.screen);
@@ -230,6 +251,7 @@ impl Widget {
     }
 
     pub fn mouse_leave(&mut self) {
+        self.in_use = false;
         self.canvas.hover(None);
     }
 

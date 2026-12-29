@@ -30,15 +30,21 @@ New-Item -Force $k | Out-Null; Set-ItemProperty $k Value Allow
 Get-Process | ? { $_.MainWindowHandle -ne 0 } | % { [U]::ShowWindow($_.MainWindowHandle, 6)|Out-Null }
 $b=[Windows.Forms.SystemInformation]::VirtualScreen; Write-Host "$($b.Width)x$($b.Height) view $view"
 function Key($c) { Down 17; Down 18; Tap $c; Up 18; Up 17; Start-Sleep 2 }
-function Scene($name,$x,$y,$theme,$more) {
-  $keys='{"keys":{"control":true,"alt":true,"shift":false,"windows":false,"key":81},"does":"Quick"},{"keys":{"control":true,"alt":true,"shift":false,"windows":false,"key":78},"does":"Notifications"}'
-  Start-Bar ('{"theme":"'+$theme+'","style":"Retro","language":"Czech","took_pins":true,"guide_seen":true,"version":"0.0.7","news":1,"city":{"name":"Praha","latitude":50.08,"longitude":14.42},"shortcuts":['+$keys+'],"tiles":["Bin","Sound"],"bar_pins":[{"name":"Průzkumník","path":"C:\\Windows\\explorer.exe"},{"name":"Edge","path":"C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe"},{"name":"Poznámky","path":"C:\\Windows\\System32\\notepad.exe"}],'+$more+'}')
-  Start-Sleep 7; Shut "Performance Options"; Shut "System Properties"; Click 1100 878 -right; Click 1140 788; Start-Sleep 2; Click $x $y; Start-Sleep 4; Tap 27; Point 1300 400; Start-Sleep 2; [Windows.Forms.SendKeys]::Flush(); Shot "$name-a" }
-Scene 1 1097 419 Light '"autohide":false,"desktop":[{"kind":"Clock","position":[40,40],"size":null},{"kind":"Weather","position":[40,220],"size":null},{"kind":"Calendar","position":[1200,40],"size":null}]'
-Key 81; Shot 1-b; Tap 27; Stop-Bar
-Scene 2 712 329 Dark '"autohide":false,"edge":"Bottom"'
-Point 800 899; Start-Sleep 1; Tap 91; Start-Sleep 1; [Windows.Forms.SendKeys]::SendWait("100 eur"); Start-Sleep 2; Shot 2-b; Tap 27; Stop-Bar
-Scene 3 712 237 Dark '"autohide":false,"island":"Top"'
-Key 78; Shot 3-b; Tap 27; Click 1100 878 -right; Click 1140 788; Start-Sleep 2; Shot 3-c; Tap 27; Stop-Bar
-Scene 4 970 419 Dark '"autohide":false,"desktop":[{"kind":"Clock","position":[40,40],"size":null}]'
-Tap 91; Start-Sleep 2; Shot 4-b; Tap 27; Stop-Bar; State end
+
+$note = Start-Process notepad -PassThru; Start-Sleep 3; $n = (Get-Process -Id $note.Id -EA 0).MainWindowHandle; if (!$n) { $n = (Get-Process notepad | select -First 1).MainWindowHandle }
+[U]::ShowWindow($n, 9)|Out-Null; [U]::MoveWindow($n, 150, 60, 600, 420, $true)|Out-Null; Start-Sleep 1
+Start-Bar '{"theme":"Dark","style":"Lista","language":"Czech","took_pins":true,"guide_seen":true,"version":"0.0.7","news":2,"island":"Top","autohide":false,"desktop":[{"kind":"Clock","position":[40,80],"size":null},{"kind":"Calendar","position":[1200,120],"size":null},{"kind":"Music","position":[800,560],"size":null}]}'
+Start-Sleep 4; Shot w1; Click 1290 140; Shot w2; Click 60 200; Shot w3
+Down 91; Tap 68; Up 91; Start-Sleep 3; Shot w4; Down 91; Tap 68; Up 91; Start-Sleep 3; Shot w5
+$note | Stop-Process -EA 0; Get-Process notepad -EA 0 | Stop-Process; Start-Sleep 3; Shot w6
+$bytes = New-Object IO.MemoryStream; $o = New-Object IO.BinaryWriter $bytes; $n = 8000 * 5000
+$o.Write([Text.Encoding]::ASCII.GetBytes("RIFF")); $o.Write([int](36+$n)); $o.Write([Text.Encoding]::ASCII.GetBytes("WAVEfmt ")); $o.Write([int]16); $o.Write([int16]1); $o.Write([int16]1); $o.Write([int]8000); $o.Write([int]8000); $o.Write([int16]1); $o.Write([int16]8); $o.Write([Text.Encoding]::ASCII.GetBytes("data")); $o.Write([int]$n)
+$tone = New-Object byte[] $n; for ($i = 0; $i -lt 8000; $i++) { $tone[$i] = 128 + 60 * [Math]::Sin($i / 4) }; for ($i = 8000; $i -lt $n; $i *= 2) { [Array]::Copy($tone, 0, $tone, $i, [Math]::Min($i, $n - $i)) }
+$o.Write($tone); New-Item -ItemType Directory -Force C:\m | Out-Null; [IO.File]::WriteAllBytes("C:\m\a.wav", $bytes.ToArray())
+function Song($title, $artist, $at) { "<title>$title</title><audio id=a src=a.wav autoplay controls></audio><script>a.onloadedmetadata=()=>{a.currentTime=$at};navigator.mediaSession.metadata=new MediaMetadata({title:'$title',artist:'$artist'});for(const k of ['nexttrack','previoustrack'])navigator.mediaSession.setActionHandler(k,()=>{})</script>" }
+Song "Northern Lights" "The Quiet Hours" 4000 | Set-Content C:\m\1.html; Song "How to build a treehouse" "Woodcraft Channel" 754 | Set-Content C:\m\2.html
+$flags = "--autoplay-policy=no-user-gesture-required","--no-first-run","--no-default-browser-check","--allow-file-access-from-files","--window-size=700,400"
+Start-Process "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" ($flags + "--user-data-dir=C:\m\e","--window-position=50,450","file:///C:/m/1.html"); Start-Sleep 8; Shot m1
+Start-Process "C:\Program Files\Google\Chrome\Application\chrome.exe" ($flags + "--user-data-dir=C:\m\c","--window-position=760,250","file:///C:/m/2.html"); Start-Sleep 3; Shot m2; Start-Sleep 9; Shot m3
+Point 800 1; Start-Sleep 2; Shot m4; Click 800 22; Start-Sleep 1; Shot m5; Tap 27; Click 400 850; Start-Sleep 9; Shot m6; Tap 179; Start-Sleep 2; Shot m7
+Stop-Bar; State end

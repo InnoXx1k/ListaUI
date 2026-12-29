@@ -1,7 +1,8 @@
 //! Loudness of low to high tones in what the computer plays.
 
+use std::collections::VecDeque;
 use std::f32::consts::PI;
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use windows::Win32::Media::Audio::*;
@@ -17,6 +18,8 @@ const SAMPLES: usize = 2048;
 struct Shared {
     wanted: AtomicBool,
     bands: Mutex<Vec<f32>>,
+    /// Number of beats heard so far.
+    beats: AtomicU32,
 }
 
 /// Listens only while somebody watches.
@@ -38,6 +41,45 @@ impl Spectrum {
 
     pub fn get(&self) -> Vec<f32> {
         self.shared.bands.lock().unwrap().clone()
+    }
+
+    pub fn beats(&self) -> u32 {
+        self.shared.beats.load(Relaxed)
+    }
+}
+
+/// Finds the beats of the drum and the bass in the lowest tones.
+#[derive(Default)]
+struct Rhythm {
+    /// Loudness of the last half a second.
+    past: VecDeque<f32>,
+    /// Rounds since the last beat.
+    quiet: u32,
+}
+
+impl Rhythm {
+    /// Every round of 25 ms. True when a beat has come.
+    fn hear(&mut self, bands: &[f32]) -> bool {
+        /// Bands up to 145 Hz.
+        const LOW: usize = 6;
+        const ROUNDS: usize = 20;
+        /// How much louder than before the beat has to be.
+        const RISE: f32 = 0.05;
+        /// Nobody nods more often than after 0.25 s.
+        const SHORTEST: u32 = 10;
+        let loudness = bands[..LOW].iter().sum::<f32>() / LOW as f32;
+        let average = self.past.iter().sum::<f32>() / ROUNDS as f32;
+        let rises = self.past.back().is_some_and(|last| loudness > *last);
+        self.past.push_back(loudness);
+        if self.past.len() > ROUNDS {
+            self.past.pop_front();
+        }
+        self.quiet += 1;
+        let beat = rises && loudness > average + RISE && self.quiet >= SHORTEST;
+        if beat {
+            self.quiet = 0;
+        }
+        beat
     }
 }
 
@@ -80,6 +122,7 @@ fn listen(shared: &Shared) -> Result<()> {
         client.Start()?;
         let mut samples = vec![0.0f32; SAMPLES];
         let mut bands = vec![0.0f32; BANDS];
+        let mut rhythm = Rhythm::default();
         let mut rounds = 0;
         while shared.wanted.load(Relaxed) {
             std::thread::sleep(Duration::from_millis(25));
@@ -105,7 +148,11 @@ fn listen(shared: &Shared) -> Result<()> {
                 samples.extend([0.0; RATE as usize / 40]);
             }
             samples.drain(..samples.len() - SAMPLES);
-            for (band, new) in bands.iter_mut().zip(loudness(&samples)) {
+            let heard = loudness(&samples);
+            if rhythm.hear(&heard) {
+                shared.beats.fetch_add(1, Relaxed);
+            }
+            for (band, new) in bands.iter_mut().zip(heard) {
                 // Up at once, down slowly.
                 *band = new.max(*band * 0.82);
             }
@@ -188,5 +235,43 @@ mod tests {
         assert!(tone(80.0) < 5);
         assert!((12..18).contains(&tone(1000.0)), "{}", tone(1000.0));
         assert!(tone(9000.0) > 24);
+    }
+
+    /// Beats found in 10 seconds of a drum with a quiet high tone.
+    fn beats(per_minute: f32, drum: f32) -> usize {
+        let length = 60.0 / per_minute;
+        let sound: Vec<f32> = (0..RATE as usize * 10)
+            .map(|index| {
+                let time = index as f32 / RATE as f32;
+                let since = time % length;
+                let hit = (2.0 * PI * 60.0 * since).sin() * (-since * 18.0).exp();
+                hit * drum + (2.0 * PI * 900.0 * time).sin() * 0.1
+            })
+            .collect();
+        let mut rhythm = Rhythm::default();
+        (0..sound.len() - SAMPLES)
+            .step_by(RATE as usize / 40)
+            .filter(|from| rhythm.hear(&loudness(&sound[*from..from + SAMPLES])))
+            .count()
+    }
+
+    #[test]
+    fn hears_the_beat() {
+        assert!(
+            (18..=21).contains(&beats(120.0, 0.6)),
+            "{}",
+            beats(120.0, 0.6)
+        );
+        assert!(
+            (13..=16).contains(&beats(90.0, 0.3)),
+            "{}",
+            beats(90.0, 0.3)
+        );
+        assert!(
+            (26..=30).contains(&beats(174.0, 0.5)),
+            "{}",
+            beats(174.0, 0.5)
+        );
+        assert!(beats(120.0, 0.0) <= 1, "{}", beats(120.0, 0.0));
     }
 }

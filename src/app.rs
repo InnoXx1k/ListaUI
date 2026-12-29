@@ -9,7 +9,7 @@ use crate::desktop::{self, Placement};
 use crate::dialogs::{Dialogs, Question};
 use crate::downloads::Downloads;
 use crate::dragging::{self, Event};
-use crate::fox::Fox;
+use crate::fox::{Fox, Perch};
 use crate::graphics::{self, Font, Graphics};
 use crate::island::{self, Island, Shown, Topics};
 use crate::keys::Keys;
@@ -457,9 +457,9 @@ impl App {
         self.follow_peek()?;
         let changed = self.model != before;
         self.follow_island()?;
-        self.follow_fox()?;
 
         let windows = windows_list::open_windows()?;
+        self.follow_fox(&windows)?;
         for bar in &mut self.bars {
             bar.update(&windows, &self.model, changed)?;
             if self.gaming {
@@ -674,7 +674,7 @@ impl App {
         self.update_islands()
     }
 
-    fn follow_fox(&mut self) -> Result<()> {
+    fn follow_fox(&mut self, windows: &[HWND]) -> Result<()> {
         /// How long it speaks: 5 seconds.
         const SPEECH: u32 = 25;
         if let Some((_, polls)) = &mut self.speech {
@@ -694,6 +694,16 @@ impl App {
             self.fox = Some(Fox::new(self.graphics.clone(), bar)?);
         }
         if let Some(fox) = &mut self.fox {
+            let (screen, height) = (fox.screen, fox.height());
+            let windows = windows_list::places(windows);
+            let perches = self
+                .widgets
+                .iter()
+                .filter(|widget| widget.screen == screen)
+                .map(|widget| Perch::new(widget.kind, widget.place(), &screen, height))
+                .filter(|perch| !windows.iter().any(|window| perch.is_under(window, height)))
+                .collect();
+            fox.use_perches(perches);
             let covered = self.gaming || system::is_covered(&fox.screen);
             if let Some(text) = fox.follow(&self.model, covered) {
                 let size = self.graphics.measure(text, Font::Body, tips::LONGEST)?;
@@ -746,7 +756,7 @@ impl App {
     /// Shows something in the island for a moment. Returns false when it is
     /// turned off, does not show this or cannot be seen.
     fn show_in_island(&mut self, topic: Topic, shown: Shown, polls: u32) -> Result<bool> {
-        let visible = self.islands.iter().any(Island::is_visible);
+        let visible = self.islands.iter().any(Island::is_present);
         if !self.model.settings.island_shows(topic) || !visible {
             return Ok(false);
         }
@@ -1767,16 +1777,17 @@ impl App {
             island.animate(slot, bar.hidden(), &self.topics, &self.model)?;
         }
         if let (Some(fox), Some(bar), false) = (&mut self.fox, self.bars.first(), self.saving) {
-            fox.animate(bar, &self.model, self.frames)?;
+            fox.animate(bar, &self.model, self.frames, self.spectrum.beats())?;
         }
         // The bars of the music widget move with every second frame.
         self.frames = self.frames.wrapping_add(1);
         let even = self.frames.is_multiple_of(2);
-        let plays = |widget: &desktop::Widget| {
-            widget.kind == DesktopWidget::Visualizer && widget.is_visible()
-        };
+        let plays =
+            |widget: &desktop::Widget| widget.kind == DesktopWidget::Visualizer && widget.is_live();
+        let fox = self.fox.as_ref();
+        let listens = fox.is_some_and(|fox| fox.listens(&self.model));
         self.spectrum
-            .want(!self.saving && self.widgets.iter().any(plays));
+            .want(!self.saving && (listens || self.widgets.iter().any(plays)));
         for widget in &mut self.widgets {
             if even && plays(widget) {
                 self.model.spectrum = self.spectrum.get();
