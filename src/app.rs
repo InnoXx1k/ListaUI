@@ -2544,14 +2544,7 @@ impl App {
                 return self.arrange_widgets();
             }
             Choice::Align(kind, side) => return self.align_widget(kind, side),
-            Choice::WidgetLook(kind) => {
-                self.open_beside_widget(Widget::Look)?;
-                if let Some(panel) = &mut self.panel {
-                    panel.state.details = Details::Look(kind);
-                    panel.rebuild(&self.model)?;
-                }
-                return Ok(());
-            }
+            Choice::WidgetLook(kind) => return self.open_beside_widget(Widget::Look(kind)),
             Choice::WidgetSettings => {
                 self.open_panel(screen, Widget::Settings, Place::Center)?;
                 if let Some(panel) = &mut self.panel {
