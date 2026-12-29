@@ -288,7 +288,7 @@ fn window(rect: RECT) -> Result<HWND> {
             | WS_EX_TRANSPARENT
             | WS_EX_TOOLWINDOW
             | WS_EX_NOACTIVATE;
-        CreateWindowExW(
+        let hwnd = CreateWindowExW(
             style,
             name,
             None,
@@ -301,7 +301,10 @@ fn window(rect: RECT) -> Result<HWND> {
             None,
             Some(instance),
             None,
-        )
+        )?;
+        // A layered window stays invisible until it gets its opacity.
+        SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA)?;
+        Ok(hwnd)
     }
 }
 

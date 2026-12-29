@@ -565,6 +565,10 @@ impl Bar {
         }
     }
 
+    pub fn is_moving(&self) -> bool {
+        self.held.as_ref().is_some_and(|held| held.moved)
+    }
+
     /// Lets the held button go. Returns true if it was moved and not clicked.
     pub fn release(&mut self) -> bool {
         self.held.take().is_some_and(|held| held.moved)
