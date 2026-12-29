@@ -3240,8 +3240,13 @@ impl App {
 
     /// Opens on the screen with the pointer.
     fn open_from_keyboard(&mut self, widget: Widget) -> Result<()> {
+        // Notifications belong to the clock.
+        let button = match widget {
+            Widget::Notifications => Widget::Clock,
+            _ => widget,
+        };
         match self.bar_with_pointer() {
-            Some(index) => self.toggle_panel(index, widget, Kind::Widget(widget)),
+            Some(index) => self.toggle_panel(index, widget, Kind::Widget(button)),
             None => Ok(()),
         }
     }

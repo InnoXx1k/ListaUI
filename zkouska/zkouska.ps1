@@ -24,19 +24,21 @@ public static class D {
 }
 "@
 Write-Host "display $([D]::Set(1600,900))"; Start-Sleep 3
-$desk=[U]::FindWindowExW([IntPtr]::Zero,[IntPtr]::Zero,"Progman",[NullString]::Value); $view=[U]::FindWindowExW($desk,[IntPtr]::Zero,"SHELLDLL_DefView",[NullString]::Value); [U]::ShowWindow($view,0)|Out-Null
+$desk=[U]::FindWindowExW([IntPtr]::Zero,[IntPtr]::Zero,"Progman",[NullString]::Value); $view=[U]::FindWindowExW($desk,[IntPtr]::Zero,"SHELLDLL_DefView",[NullString]::Value); [M]::SendMessageW($view,0x111,[IntPtr]0x7402,0)|Out-Null
+$k='HKCU:\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\userNotificationListener'
+New-Item -Force $k | Out-Null; Set-ItemProperty $k Value Allow
 Get-Process | ? { $_.MainWindowHandle -ne 0 } | % { [U]::ShowWindow($_.MainWindowHandle, 6)|Out-Null }
 $b=[Windows.Forms.SystemInformation]::VirtualScreen; Write-Host "$($b.Width)x$($b.Height) view $view"
 function Key($c) { Down 17; Down 18; Tap $c; Up 18; Up 17; Start-Sleep 2 }
 function Scene($name,$style,$motif,$theme,$more) {
   $keys='{"keys":{"control":true,"alt":true,"shift":false,"windows":false,"key":81},"does":"Quick"},{"keys":{"control":true,"alt":true,"shift":false,"windows":false,"key":78},"does":"Notifications"}'
   Start-Bar ('{"theme":"'+$theme+'","style":"'+$style+'","motif":"'+$motif+'","language":"Czech","took_pins":true,"guide_seen":true,"version":"0.0.7","news":1,"city":{"name":"Praha","latitude":50.08,"longitude":14.42},"shortcuts":['+$keys+'],"tiles":["Bin","Sound"],"bar_pins":[{"name":"Průzkumník","path":"C:\\Windows\\explorer.exe"},{"name":"Edge","path":"C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe"},{"name":"Poznámky","path":"C:\\Windows\\System32\\notepad.exe"}],'+$more+'}')
-  Start-Sleep 12; [Windows.Forms.SendKeys]::Flush(); Shot "$name-a" }
+  Point 1300 878; Start-Sleep 11; [Windows.Forms.SendKeys]::Flush(); Shot "$name-a" }
 Scene 1 Fox Autumn System '"autohide":false,"desktop":[{"kind":"Clock","position":[40,40],"size":null},{"kind":"Weather","position":[40,220],"size":null},{"kind":"Calendar","position":[1200,40],"size":null}]'
 Key 81; Shot 1-b; Tap 27; Stop-Bar
 Scene 2 Neon Grid Dark '"autohide":true'
 Point 800 899; Start-Sleep 1; Tap 91; Start-Sleep 1; [Windows.Forms.SendKeys]::SendWait("100 eur"); Start-Sleep 2; Shot 2-b; Tap 27; Stop-Bar
 Scene 3 Lista Aurora Dark '"autohide":false,"island":"Top"'
-Key 78; Shot 3-b; Tap 27; Click 1100 878 -right; Shot 3-c; Tap 27; Stop-Bar
+Key 78; Shot 3-b; Tap 27; Click 1100 878 -right; Click 1140 788; Start-Sleep 2; Shot 3-c; Tap 27; Stop-Bar
 Scene 4 Blocks PixelHills Dark '"autohide":false,"desktop":[{"kind":"Clock","position":[40,40],"size":null}]'
-Key 81; Shot 4-b; Tap 27; Stop-Bar; State end
+Tap 91; Start-Sleep 2; Shot 4-b; Tap 27; Stop-Bar; State end
