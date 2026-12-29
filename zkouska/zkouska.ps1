@@ -33,6 +33,10 @@ $t=New-Object Windows.UI.Notifications.ToastNotification $x
 '@ | Set-Content C:\toast.ps1
 function Toast { powershell.exe -NoProfile -File C:\toast.ps1 }
 
+$k='HKCU:\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\userNotificationListener'
+New-Item -Force $k | Out-Null; Set-ItemProperty $k Value Allow
+$adv='HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
+Write-Host "icons only $((Get-ItemProperty $adv).IconsOnly)"; Set-ItemProperty $adv IconsOnly 0
 Start-Bar '{"theme":"Light","language":"Czech","took_pins":true,"guide_seen":true,"version":"0.0.7","news":1,"autohide":false,"overlay":true,"tiles":["ScreenTime","Bin","Battery"],"bar_pins":[{"name":"Poznamky","path":"C:\\Windows\\System32\\notepad.exe"}],"profiles":[{"name":"Work","content":null},{"name":"Gaming","content":null,"full_screen":true}]}'
 Start-Sleep 8; Shut "Performance Options"; Shut "System Properties"
 Get-Process | ? { $_.MainWindowHandle -ne 0 -and $_.Id -ne $p.Id } | % { [U]::ShowWindow($_.MainWindowHandle, 6)|Out-Null }
@@ -44,21 +48,10 @@ Tap 32; Start-Sleep 2; Shot 03-nahled; Tap 40; Start-Sleep 1; Shot 04-dalsi; Tap
 $e=[U]::GetForegroundWindow(); [M]::SendMessageW($e,16,0,0)|Out-Null
 
 Toast; Start-Sleep 2; Shot 10-oznameni; Click 172 744; Start-Sleep 1; Shot 11-klik-oznameni; Tap 27; Start-Sleep 5
-Tap 91; Start-Sleep 1; Keys "pripomen mi za 1 min caj"; Start-Sleep 1; Shot 14-pripominka; Keys "{ENTER}"; $start=Get-Date; Start-Sleep 1; Shot 14-potom; Tap 27
-$d=Start-Process powershell.exe "-NoProfile -File zkouska/prubeh.ps1" -PassThru -WindowStyle Hidden; Start-Sleep 7; Shot 20-stahovani; Stop-Process $d.Id
 
-$n=Start-Process notepad -PassThru; Start-Sleep 3; $f=[U]::GetForegroundWindow(); [U]::MoveWindow($f,200,100,500,300,$true)|Out-Null; Start-Sleep 1
-Drag 400 112 172 740 21-okno
-Write-Host "window $([U]::Rect($f))"
-Click 838 744; Start-Sleep 1; Shot 22-kos; Click 838 640; Start-Sleep 1; Shot 23-stazene; Tap 27; Start-Sleep 1
-Click 806 744; Start-Sleep 1; Shot 24-cas; Tap 27; Start-Sleep 1
-Click 256 718; Start-Sleep -m 300; Shot 25-liska; Click 256 718 -right; Shot 26-liska-nabidka; Tap 27; Start-Sleep 1
-while (((Get-Date)-$start).TotalSeconds -lt 58) { Start-Sleep 1 }
-for ($i=0;$i -lt 3;$i++) { Start-Sleep 3; Shot "27-caj-$i" }
-Click 300 744 -right; Click 280 554; Start-Sleep 1; Shot 28-rozlozeni; Tap 27; Start-Sleep 1
-Click 300 744 -right; Click 280 654; Start-Sleep 1; Click 243 496; Start-Sleep 1
-Click 481 392; Start-Sleep 1; Shot 29-rok
-Click 300 744 -right; Click 280 654; Start-Sleep 1; Click 243 496; Start-Sleep 1; Click 481 349; Start-Sleep 3; Shot 30-ulozit
-Keys "C:\t\vse.listazaloha{ENTER}"; Start-Sleep 2; Shot 31-ulozeno
-Get-ChildItem C:\t, $dir | % { Write-Host "$($_.Name) $($_.Length)" }
+Toast; Start-Sleep 1; Start-Process powershell.exe "-NoProfile -File C:\toast.ps1" -WindowStyle Hidden; Start-Sleep 3; Click 960 744; Start-Sleep 1; Shot 12-hodiny; Tap 27; Start-Sleep 1
+Start-Process notepad; Start-Sleep 3; $f=[U]::GetForegroundWindow(); [U]::MoveWindow($f,200,100,500,300,$true)|Out-Null; Start-Sleep 1
+Click 400 744 -right; Shot 27-nabidka; Click 440 554; Start-Sleep 1; Shot 28-rozlozeni; Tap 27; Start-Sleep 1
+Click 400 744 -right; Click 440 654; Start-Sleep 1; Click 243 496; Start-Sleep 1; Click 481 392; Start-Sleep 1; Shot 29-rok; Tap 27; Start-Sleep 1
+Click 400 744 -right; Click 440 520; Start-Sleep 1; Shot 30-upravy; Tap 27; Start-Sleep 1; Shot 31-potom
 Say "end"; Stop-Bar; State "end"
