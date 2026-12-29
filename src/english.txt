@@ -510,8 +510,8 @@ Uložit vzhled
 Save look
 Načíst vzhled
 Load look
-Světlo podle denní doby
-Light by the time of day
+Podle denní doby
+By time of day
 Statistiky
 Statistics
 Přehrávač

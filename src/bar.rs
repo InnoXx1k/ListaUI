@@ -1115,7 +1115,10 @@ impl Bar {
                     (Font::Strong, status.date.clone())
                 };
                 let place = area(x, middle.1 - 17.0, width, 18.0);
-                self.text(&status.time, centered(time), place, opacity)?;
+                // Neither does AM or PM.
+                let hours = status.time.split_whitespace().next().unwrap_or_default();
+                let text = if upright { hours } else { &status.time };
+                self.text(text, centered(time), place, opacity)?;
                 let place = area(x, middle.1 - 1.0, width, 16.0);
                 self.text(&date, centered(Font::Small), place, opacity * 0.7)?;
                 if !model.notifications.list.is_empty() {

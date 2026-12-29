@@ -137,6 +137,8 @@ impl App {
         let media = Media::start();
         let mut loads = Loads::new();
         let mut settings = Settings::load()?;
+        // Older versions had no guide, but they took over the pinned apps.
+        settings.guide_seen |= settings.took_pins;
         system::free_taskbar_space(&mut settings)?;
         lang::choose(settings.language);
         let clipboard = Clipboard::load()?;
@@ -272,13 +274,13 @@ impl App {
         settings.version = VERSION.into();
         settings.guide_seen = true;
         settings.save()?;
-        if is_new {
-            self.show_notice(Details::Updated(0), UPDATED_POLLS)?;
-        }
         if first && let Some(&screen) = self.screens.first() {
-            self.open_panel(screen, Widget::Guide, Place::Center)?;
+            self.open_panel(screen, Widget::Guide, Place::Center)
+        } else if is_new {
+            self.show_notice(Details::Updated(0), UPDATED_POLLS)
+        } else {
+            Ok(())
         }
-        Ok(())
     }
 
     /// Compares everything with the current state of Windows.
@@ -851,6 +853,7 @@ impl App {
         let point = point(msg.lParam);
         if msg.message == WM_MOUSEMOVE && bar.drag(point) {
             self.model.slots = bar.slots(&self.model);
+            self.model.settings.bar_order = bar.names(&self.model);
             return Ok(());
         }
         if msg.message == WM_LBUTTONUP {
@@ -1527,6 +1530,9 @@ impl App {
             Action::Delete(id) => self.clipboard.delete(id)?,
             // The rest only changes what the open panel shows.
             action => {
+                if matches!(action, Action::ChooseTiles(_)) {
+                    self.close_side();
+                }
                 if let Some(panel) = self.current() {
                     panel.state.change(action);
                 }

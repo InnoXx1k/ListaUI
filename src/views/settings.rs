@@ -95,7 +95,7 @@ pub fn settings(model: &Model, page: Page, input: &str) -> View {
                 .map(|(name, live)| (name, Action::SetLive(live), settings.live == live)),
             );
             let light = (
-                t("Světlo podle denní doby"),
+                t("Podle denní doby"),
                 settings.time_of_day,
                 Action::ToggleTimeOfDay,
             );

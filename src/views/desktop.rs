@@ -149,7 +149,9 @@ fn clock(view: &mut View, model: &Model) {
     } else {
         let large = width >= 260.0 && time_height >= 96.0;
         let font = if large { Font::Clock } else { Font::Huge };
-        view.text(place, &model.status.time, middle(font), 1.0);
+        // AM and PM have no room next to such large numbers.
+        let time = model.status.time.split_whitespace().next();
+        view.text(place, time.unwrap_or_default(), middle(font), 1.0);
     }
     if with_date {
         let place = line(view, height - 36.0, 20.0);
