@@ -89,7 +89,7 @@ fn timer(view: &mut View, model: &Model, length: u32) {
     let place = button(INNER - 127.0, 120.0);
     view.button(
         place,
-        t("Soustředění"),
+        t("Spustit časovač"),
         Font::Strong,
         true,
         Action::StartTimer,

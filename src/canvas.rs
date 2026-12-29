@@ -180,8 +180,10 @@ impl Canvas {
         let Some(place) = self.input() else {
             return Ok(());
         };
-        let caret = self.surface.width_of(&field[..field.caret()])?;
-        let whole = self.surface.width_of(field)?;
+        let caret = self
+            .surface
+            .width_of(&field[..field.caret()], Font::Normal)?;
+        let whole = self.surface.width_of(field, Font::Normal)?;
         let room = place.right - place.left - CARET;
         self.shift = self.shift.min(caret).max(caret - room);
         self.shift = self.shift.min((whole - room).max(0.0));
@@ -214,7 +216,7 @@ impl Canvas {
         let places = self.field.char_indices().map(|(place, _)| place);
         let mut nearest = (f32::MAX, 0);
         for place in places.chain([self.field.len()]) {
-            let away = (self.surface.width_of(&self.field[..place])? - x).abs();
+            let away = (self.surface.width_of(&self.field[..place], Font::Normal)? - x).abs();
             if away < nearest.0 {
                 nearest = (away, place);
             }
@@ -700,9 +702,9 @@ impl Canvas {
                     bottom: place.top + (height + LINE) / 2.0,
                 };
                 let selection = self.field.selection();
-                let from = surface.width_of(&self.field[..selection.start])?;
-                let to = surface.width_of(&self.field[..selection.end])?;
-                let caret = surface.width_of(&self.field[..self.field.caret()])?;
+                let from = surface.width_of(&self.field[..selection.start], Font::Normal)?;
+                let to = surface.width_of(&self.field[..selection.end], Font::Normal)?;
+                let caret = surface.width_of(&self.field[..self.field.caret()], Font::Normal)?;
                 surface.clipped(inside, || {
                     surface.fill(line(from, to), 3.0, palette.accent, 0.45);
                     let whole = Area {

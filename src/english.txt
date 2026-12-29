@@ -284,8 +284,6 @@ Oznámení
 Notifications
 Zrušit
 Cancel
-Soustředění
-Focus
 Přidat k vybranému dni: oběd 13:00
 Add to the chosen day: lunch 13:00
 Žádné úkoly

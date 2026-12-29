@@ -629,9 +629,9 @@ impl Surface {
         Ok(())
     }
 
-    /// Width of text in the usual font.
-    pub fn width_of(&self, text: &str) -> Result<f32> {
-        self.graphics.width_of(text, Font::Normal)
+    /// Width of one line of text.
+    pub fn width_of(&self, text: &str, font: Font) -> Result<f32> {
+        self.graphics.width_of(text, font)
     }
 
     /// Only what is inside the area is drawn.

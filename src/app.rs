@@ -51,7 +51,7 @@ use crate::wallpaper::{self, Motif, Wallpaper};
 use crate::weather::Forecast;
 use crate::windows_list::Window;
 use crate::{
-    autostart, backup, calc, crash, custom, jump_list, keyboard, keys, lang, network, peek,
+    autostart, backup, calc, crash, custom, focus, jump_list, keyboard, keys, lang, network, peek,
     privacy, share, sound, system, temperature, views, window, windows_list,
 };
 use std::rc::Rc;
@@ -1358,10 +1358,7 @@ impl App {
             *polls = BANNER_POLLS;
         }
         let settings = &self.model.settings;
-        // Until then Windows shows them.
-        let ours =
-            self.model.quick.of(Part::Focus) == Some(true) && settings.windows_quiet.is_some();
-        if !ours || settings.is_quiet() || self.gaming || reads {
+        if settings.windows_quiet.is_none() || settings.is_quiet() || self.gaming || reads {
             return Ok(());
         }
         let now = clipboard::now();
@@ -1374,6 +1371,15 @@ impl App {
             .cloned()
             .collect();
         if new.is_empty() {
+            return Ok(());
+        }
+        // Asked just now: when Windows is not silent, it shows them itself.
+        let silent = focus::is_on();
+        // Only for the test version.
+        focus::write_down(&new, &silent)?;
+        if !matches!(silent, Ok(true)) {
+            // It should be silent again, that is up to `follow_focus`.
+            self.quick.refresh();
             return Ok(());
         }
         if settings.banner_sound {

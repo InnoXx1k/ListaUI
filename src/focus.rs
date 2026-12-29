@@ -2,7 +2,11 @@
 //! object that its own settings use.
 
 use crate::apps::text;
-use crate::settings::Settings;
+use crate::notifications::Notification;
+use crate::settings::{self, Settings};
+use crate::system;
+use std::fs::OpenOptions;
+use std::io::Write;
 use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
 use windows::core::{GUID, HRESULT, IUnknown, PCWSTR, PWSTR, Result, interface, w};
 
@@ -16,12 +20,29 @@ const QUIET_HOURS: GUID = GUID::from_u128(0xF53321FA_34F8_4B7F_B9A3_361877CB94CF
 const OFF: &str = "Microsoft.QuietHoursProfile.Unrestricted";
 
 pub fn is_on() -> Result<bool> {
+    Ok(profile()? != OFF)
+}
+
+fn profile() -> Result<String> {
     unsafe {
         let settings: IQuietHoursSettings = CoCreateInstance(&QUIET_HOURS, None, CLSCTX_ALL)?;
         let mut profile = PWSTR::null();
         settings.profile(&mut profile).ok()?;
-        Ok(text(profile)? != OFF)
+        text(profile)
     }
+}
+
+/// Only for the test version: who has sent something and what Windows said.
+pub fn write_down(new: &[Notification], silent: &Result<bool>) -> Result<()> {
+    let mut file = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(settings::file("oznameni.txt")?)?;
+    for one in new {
+        let (time, profile) = (system::time_text(), profile());
+        writeln!(file, "{time} {} silent: {silent:?} {profile:?}", one.app)?;
+    }
+    Ok(())
 }
 
 pub fn set(on: bool) -> Result<()> {

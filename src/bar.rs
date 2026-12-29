@@ -154,8 +154,30 @@ const METER: f32 = 66.0;
 /// Height of one meter in a bar on the side.
 const SIDE_METER: f32 = 44.0;
 
+/// Where the text next to a symbol starts, and the space behind it.
+const LABEL: f32 = 28.0;
+const LABEL_END: f32 = 8.0;
+
 impl Kind {
     /// Space along the bar.
+    /// Text next to the symbol; its length decides how long the button is.
+    fn label(self, model: &Model) -> Option<(String, Font)> {
+        match self {
+            Kind::Widget(Widget::Weather) => {
+                let report = model.weather.report.as_ref()?;
+                Some((format!("{}°", report.temperature), Font::Strong))
+            }
+            Kind::Widget(Widget::Bin) if model.bin.files > 0 => {
+                Some((stats::bytes(model.bin.bytes as f32), Font::Small))
+            }
+            Kind::Widget(Widget::Battery) => {
+                let battery = model.status.battery.as_ref()?;
+                Some((format!("{} %", battery.percent), Font::Small))
+            }
+            _ => None,
+        }
+    }
+
     fn length(self, model: &Model, upright: bool) -> f32 {
         let meters = model.settings.meters.len();
         match self {
@@ -165,19 +187,18 @@ impl Kind {
             Kind::Widget(widget) => match (widget, upright) {
                 (Widget::System, false) => meters as f32 * METER,
                 (Widget::System, true) => meters as f32 * SIDE_METER,
-                (Widget::Weather, false) => 62.0,
                 (Widget::Weather | Widget::Battery, true) => 46.0,
                 (Widget::Timer, false) => 58.0,
-                (Widget::Bin, false) if model.bin.files > 0 => 78.0,
                 (Widget::Bin, true) if model.bin.files > 0 => 46.0,
                 (Widget::Music, false) => 180.0,
                 (Widget::Music, true) => 40.0,
-                (Widget::Battery, false) => 62.0,
                 (Widget::Clock, false) => 80.0,
                 (Widget::Clock, true) => 46.0,
                 (
                     Widget::Quick
                     | Widget::Bin
+                    | Widget::Weather
+                    | Widget::Battery
                     | Widget::Privacy
                     | Widget::Sound
                     | Widget::Clipboard
@@ -973,7 +994,12 @@ impl Bar {
             button.active.target = if active { 1.0 } else { 0.0 };
             button.length = match button.kind {
                 Kind::Widget(Widget::Island) => self.island - 2.0 * PADDING,
-                kind => kind.length(model, self.edge.is_upright()),
+                kind => match kind.label(model).filter(|_| !self.edge.is_upright()) {
+                    Some((text, font)) => {
+                        LABEL + self.surface.width_of(&text, font)?.ceil() + LABEL_END
+                    }
+                    None => kind.length(model, self.edge.is_upright()),
+                },
             };
             if !button.windows.is_empty() {
                 let mut marks = taskband::marks_of(&model.marks, &button.windows);
@@ -1394,8 +1420,8 @@ impl Bar {
                         let icon = area(middle.0 - 10.0, y + 5.0, 20.0, 20.0);
                         (icon, text, centered(Font::Small))
                     } else {
-                        let text = area(x + 32.0, y, width - 32.0, height);
-                        let icon = area(x + 6.0, middle.1 - 11.0, 22.0, 22.0);
+                        let text = area(x + LABEL, y, width - LABEL, height);
+                        let icon = area(x + 3.0, middle.1 - 11.0, 22.0, 22.0);
                         (icon, text, (Font::Strong, Align::Left))
                     };
                     self.surface.sky(report.sky, report.is_day, icon)?;
@@ -1447,8 +1473,9 @@ impl Bar {
                 self.symbol("\u{E74D}", place, opacity)?;
             }
             Kind::Widget(Widget::Bin) => {
-                let size = stats::bytes(model.bin.bytes as f32);
-                self.symbol_and_text("\u{E74D}", &size, place, opacity)?;
+                if let Some((size, _)) = button.kind.label(model) {
+                    self.symbol_and_text("\u{E74D}", &size, place, opacity)?;
+                }
             }
             Kind::Widget(Widget::Battery) => {
                 if let Some(battery) = status.battery {
@@ -1641,7 +1668,7 @@ impl Bar {
             let text = area(x, y + 26.0, width, 16.0);
             (area(x, y + 4.0, width, 24.0), text, Align::Center)
         } else {
-            let text = area(x + 27.0, y, width - 27.0, height);
+            let text = area(x + LABEL, y, width - LABEL, height);
             (area(x, y, 28.0, height), text, Align::Left)
         };
         self.symbol(symbol, icon, opacity)?;
