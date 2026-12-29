@@ -1,17 +1,16 @@
 //! Notifications of other programs, read from Windows on their own thread.
 //!
-//! Windows tells only packaged apps that a notification has come. The time of
-//! the last one is in the registry though, so the list is read again only when
-//! that time changes. Reading it all the time would keep the disk busy.
+//! Windows tells only packaged apps that a notification has come. It keeps them
+//! in a database though, so the list is read again only when that file changes.
 
+use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 use windows::UI::Notifications::Management::*;
 use windows::UI::Notifications::{KnownNotificationBindings, NotificationKinds, UserNotification};
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
-use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_ANY, RegGetValueW};
-use windows::core::{Result, w};
+use windows::core::Result;
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct Notification {
@@ -82,7 +81,7 @@ fn watch(shared: &Mutex<Notifications>, requests: &Receiver<Request>) -> Result<
     listener.RequestAccessAsync()?.join()?;
     let mut last = None;
     loop {
-        let newest = last_time();
+        let newest = last_change()?;
         if last != Some(newest) {
             last = Some(newest);
             let notifications = read(&listener)?;
@@ -102,24 +101,12 @@ fn watch(shared: &Mutex<Notifications>, requests: &Receiver<Request>) -> Result<
     }
 }
 
-/// None before the first notification ever; then only `Refresh` helps.
-fn last_time() -> Option<u64> {
-    let mut time = 0u64;
-    let mut size = size_of::<u64>() as u32;
-    let key = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Notifications\\Settings");
-    let name = w!("LastNotificationAddedTime");
-    let result = unsafe {
-        RegGetValueW(
-            HKEY_CURRENT_USER,
-            key,
-            name,
-            RRF_RT_ANY,
-            None,
-            Some(&raw mut time as *mut _),
-            Some(&mut size),
-        )
-    };
-    result.is_ok().then_some(time)
+/// Windows writes every notification at the end of this file at once.
+fn last_change() -> std::io::Result<(SystemTime, u64)> {
+    let folder = std::env::var_os("LOCALAPPDATA").ok_or(std::io::ErrorKind::NotFound)?;
+    let file = "Microsoft\\Windows\\Notifications\\wpndatabase.db-wal";
+    let file = std::fs::metadata(PathBuf::from(folder).join(file))?;
+    Ok((file.modified()?, file.len()))
 }
 
 fn read(listener: &UserNotificationListener) -> Result<Notifications> {
