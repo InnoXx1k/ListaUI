@@ -29,11 +29,10 @@ function Probe($t) {
   $f=Get-ChildItem $n -File -EA 0 | % { try { $h=[IO.File]::Open($_.FullName,'Open','Read','ReadWrite,Delete'); $q="$($_.Name)=$($h.Length)@$([IO.File]::GetLastWriteTime($_.FullName).ToString('HH:mm:ss.f'))"; $h.Close(); $q } catch { "$($_.Name) $($_.Exception.Message)" } }
   Write-Host "$t $(Get-Date -f HH:mm:ss.f) last=$($r.LastNotificationAddedTime) toasts=$($r.NOC_GLOBAL_SETTING_TOASTS_ENABLED) | $($f -join ' ')"
 }
-Get-ItemProperty 'HKCU:/Software/Microsoft/Windows/CurrentVersion/Notifications/Settings','HKCU:/Software/Microsoft/Windows/CurrentVersion/PushNotifications' -EA 0 | Out-String | Write-Host
-Probe "0"; Toast "Windows" "jedna"; Start-Sleep 1; Probe "after toast"; Shot 01-windows; Start-Sleep 4; Probe "idle"
-Toast "Windows" "dva"; Start-Sleep 1; Probe "after toast"
-Start-Bar '{"theme":"Dark","language":"Czech","took_pins":true,"guide_seen":true,"version":"0.0.7","autohide":false,"tiles":["Clipboard","Sound","Notifications"]}'
-Start-Sleep 8; Probe "bar"; State "bar"
-Toast "Ola" "tri"; Start-Sleep 1; Probe "after toast"; Start-Sleep 3; Probe "idle"; Shot 02-nase
-Toast "Ola" "ctyri"; Start-Sleep 1; Probe "after toast"; Start-Sleep 6; Probe "idle"
-Stop-Bar; Probe "quit"; Toast "Ola" "pet"; Start-Sleep 1; Probe "after toast"; Shot 03-windows
+function Svc($t) { $x=Get-CimInstance Win32_Service -Filter "Name like 'WpnUserService%' or Name='WpnService'"; Write-Host "$t $(Get-Date -f HH:mm:ss.f) $(($x|%{"$($_.Name) $($_.State) $($_.ProcessId)"}) -join ' | ')" }
+$since=Get-Date
+$json='{"theme":"Dark","language":"Czech","took_pins":true,"guide_seen":true,"version":"0.0.7","autohide":false'
+Svc "0"; Toast "W" "jedna"; Svc "toast"
+Start-Bar "$json,`"own_banners`":false}"; Start-Sleep 5; Svc "bar without banners"; Toast "W" "dva"; Stop-Bar; Svc "quit"; Toast "W" "tri"; Svc "toast"
+Start-Bar "$json}"; Start-Sleep 7; State "bar"; Svc "bar with banners"; Toast "W" "ctyri"; Svc "toast"; Stop-Bar; Svc "quit"; Toast "W" "pet"; Start-Sleep 3; Svc "3 s"; Toast "W" "sest"; Shot 01
+Get-WinEvent -FilterHashtable @{LogName='Application','System';StartTime=$since;Level=1,2,3} -EA 0 | % { Write-Host "$($_.TimeCreated.ToString('HH:mm:ss')) $($_.ProviderName) $($_.Message.Substring(0,[Math]::Min(500,$_.Message.Length)))" }
