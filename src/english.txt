@@ -1318,8 +1318,8 @@ Tlačítka na liště
 Buttons on the bar
 Widgety na ploše
 Widgets on the desktop
-Přesouváš tažením, křížek na liště nebo widgetu ho skryje.
-Drag to move, the cross on the bar or on a widget hides it.
+Tažením přesouváš, křížkem skryješ.
+Drag to move, the cross hides it.
 Otevře uložená okna tam, kde byla.
 Opens saved windows where they were.
 Kdy se má profil přepnout sám

@@ -43,15 +43,20 @@ Get-Process | ? { $_.MainWindowHandle -ne 0 -and $_.Id -ne $p.Id } | % { [U]::Sh
 Start-Sleep 2; Shot 01-zaklad; Say "start"
 
 
-Start-Process explorer C:\t; Start-Sleep 4; Click 353 250; Shot 02-pruzkumnik
-Tap 32; Start-Sleep 2; Shot 03-nahled; Tap 40; Start-Sleep 1; Shot 04-dalsi; Tap 32; Start-Sleep 1; Shot 05-zavreno
-$e=[U]::GetForegroundWindow(); [M]::SendMessageW($e,16,0,0)|Out-Null
 
-Toast; Start-Sleep 2; Shot 10-oznameni; Click 172 744; Start-Sleep 1; Shot 11-klik-oznameni; Tap 27; Start-Sleep 5
-
-Toast; Start-Sleep 1; Start-Process powershell.exe "-NoProfile -File C:\toast.ps1" -WindowStyle Hidden; Start-Sleep 3; Click 960 744; Start-Sleep 1; Shot 12-hodiny; Tap 27; Start-Sleep 1
-Start-Process notepad; Start-Sleep 3; $f=[U]::GetForegroundWindow(); [U]::MoveWindow($f,200,100,500,300,$true)|Out-Null; Start-Sleep 1
-Click 400 744 -right; Shot 27-nabidka; Click 440 554; Start-Sleep 1; Shot 28-rozlozeni; Tap 27; Start-Sleep 1
-Click 400 744 -right; Click 440 654; Start-Sleep 1; Click 243 496; Start-Sleep 1; Click 481 392; Start-Sleep 1; Shot 29-rok; Tap 27; Start-Sleep 1
-Click 400 744 -right; Click 440 520; Start-Sleep 1; Shot 30-upravy; Tap 27; Start-Sleep 1; Shot 31-potom
-Say "end"; Stop-Bar; State "end"
+function Pads { @(Get-Process notepad -EA 0).Count }
+Start-Process notepad; Start-Sleep 3; $f=[U]::GetForegroundWindow(); [U]::MoveWindow($f,220,120,460,280,$true)|Out-Null; Start-Sleep 1
+Click 400 744 -right; Click 440 554; Start-Sleep 1; Click 400 641; Keys "prace"; Shot 01-nazev; Click 400 691; Start-Sleep 1; Shot 02-ulozeno; Tap 27; Say "saved"
+Get-Process notepad | Stop-Process; Start-Sleep 2; Write-Host "notepads $(Pads)"
+Click 400 744 -right; Click 440 554; Start-Sleep 1; Shot 03-seznam; Click 380 598; Start-Sleep 5; Shot 04-obnoveno
+$f=(Get-Process notepad -EA 0).MainWindowHandle; Write-Host "notepads $(Pads) at $([U]::Rect($f))"
+Click 400 744 -right; Click 440 520; Start-Sleep 1; Shot 05-upravy; Tap 27; Start-Sleep 1
+Click 400 744 -right; Click 440 654; Start-Sleep 1; Click 243 496; Start-Sleep 1; Click 481 349; Start-Sleep 3
+Keys "C:\t\vse.listazaloha{ENTER}"; Start-Sleep 2; Tap 27; Start-Sleep 1
+Tap 91; Start-Sleep 1; Keys "nerusit"; Start-Sleep 1; Shot 06-hledani; Tap 27
+Click 400 744 -right; Click 330 484; Start-Sleep 2; Say "other profile"; Shot 07-profil
+Click 400 744 -right; Click 440 654; Start-Sleep 1; Click 243 496; Start-Sleep 1; Click 744 349; Start-Sleep 3; Keys "C:\t\vse.listazaloha{ENTER}"; Start-Sleep 3; Shot 08-nacteno; Say "loaded"; Tap 27
+Start-Sleep 1; Say "end"; Stop-Bar; State "end"
+Start-Bar '{"theme":"Dark","style":"Neon","language":"English","took_pins":true,"guide_seen":false,"version":"0.0.7","news":1,"autohide":true,"island":"Top"}'
+Start-Sleep 8; Shot 09-pruvodce; Tap 27; Start-Sleep 2; Point 512 767; Start-Sleep 1; Shot 10-ostrovy; Say "english"
+Stop-Bar; State "end"

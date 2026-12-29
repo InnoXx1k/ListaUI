@@ -31,7 +31,7 @@ use crate::screen_time::{self, ScreenTime, Watch};
 use crate::screens::{self, Screen};
 use crate::settings::{
     Countdown, DesktopWidget, Does, IslandPlace, Meter, Placed, Profile, Settings, Side, Speed,
-    Tile, Topic, WidgetLook,
+    Topic, WidgetLook,
 };
 use crate::shelf::Shelf;
 use crate::sound::Output;
@@ -1603,15 +1603,16 @@ impl App {
         if let Some(bar) = self.bars.iter_mut().find(|bar| bar.hwnd == window) {
             bar.forget_press();
         }
-        self.start_editing()
+        self.start_editing(None)
     }
 
-    fn start_editing(&mut self) -> Result<()> {
+    /// Without a place the panel opens in the middle of the bar.
+    fn start_editing(&mut self, place: Option<Place>) -> Result<()> {
         match self.bar_with_pointer() {
             Some(index) => {
                 let bar = &self.bars[index];
-                let (screen, place) = (bar.screen, Place::Bar(bar.middle()));
-                self.open_panel(screen, Widget::Edit, place)
+                let (screen, middle) = (bar.screen, Place::Bar(bar.middle()));
+                self.open_panel(screen, Widget::Edit, place.unwrap_or(middle))
             }
             None => Ok(()),
         }
@@ -3576,15 +3577,13 @@ impl App {
             }
             Choice::Rename(app) => return self.open_naming(screen, app),
             Choice::Layouts => {
-                return match self.bars.iter().position(|bar| bar.screen == screen) {
-                    Some(index) => {
-                        let button = Kind::Tile(Tile::Layouts);
-                        self.toggle_panel(index, Widget::Layouts, button)
-                    }
-                    None => Ok(()),
-                };
+                let place = self.menu_place.take().unwrap_or(Place::Center);
+                return self.open_panel(screen, Widget::Layouts, place);
             }
-            Choice::Edit => return self.start_editing(),
+            Choice::Edit => {
+                let place = self.menu_place.take();
+                return self.start_editing(place);
+            }
             Choice::UnpinTray(program) => settings.tray_pins.retain(|pin| *pin != program),
             Choice::Trigger { index, app, on } => {
                 let apps = &mut settings.profiles[index].apps;
