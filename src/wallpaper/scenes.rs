@@ -1,11 +1,12 @@
 //! What the wallpapers show. All lengths are in heights of the screen, so
 //! nothing is stretched on wide ones.
 
-mod travel;
-mod winter;
+mod lighthouse;
+mod water;
+mod woods;
 
 use super::paint::*;
-use super::{Motif, Wallpaper};
+use super::{Daylight, Motif, Wallpaper};
 
 /// Colours of an evening sky from the top down, and of its light.
 const EVENINGS: [[u32; 4]; 6] = [
@@ -15,6 +16,21 @@ const EVENINGS: [[u32; 4]; 6] = [
     [0x10183A, 0x3C4F8F, 0xC7A6D8, 0xFFE6D0],
     [0x14261F, 0x3F6B57, 0xE9C98B, 0xFFEBB5],
     [0x2A1A2B, 0x8C4A4A, 0xF5B58A, 0xFFE0B8],
+];
+const MORNINGS: [[u32; 4]; 3] = [
+    [0x3D5A80, 0x98A9C9, 0xF7D3BE, 0xFFF0D8],
+    [0x47607A, 0xA9B8BF, 0xF9DFB8, 0xFFF3D6],
+    [0x4F5482, 0xB79CBF, 0xFBC9B4, 0xFFEAD2],
+];
+const DAYS: [[u32; 4]; 3] = [
+    [0x2E6BA8, 0x77AEDB, 0xDDEDF5, 0xFFFBEA],
+    [0x2F7F94, 0x82BFC9, 0xE6F0E4, 0xFFFBE4],
+    [0x4470A6, 0x94B4DA, 0xEEE9E6, 0xFFF8E6],
+];
+const NIGHTS: [[u32; 4]; 3] = [
+    [0x070B1C, 0x15213F, 0x33466E, 0xC9D6F2],
+    [0x060F17, 0x102C38, 0x2C5560, 0xCFE6E4],
+    [0x0D0A1E, 0x241C42, 0x4C4272, 0xD9CFF0],
 ];
 /// Light behind windows and in lanterns.
 const FIRE: Rgb = rgb(0xFFB84D);
@@ -30,6 +46,8 @@ pub struct Scene {
     middle: Rgb,
     horizon: Rgb,
     light: Rgb,
+    /// How bright the stars are.
+    stars_shine: f32,
     lanterns: Vec<Lantern>,
     crown: Vec<(f32, f32, f32)>,
 }
@@ -52,8 +70,14 @@ impl Scene {
             .wrapping_mul(31)
             .wrapping_add(wallpaper.motif as u32) as i32;
         let random = |salt| hash(salt, 1, seed);
-        let pick = |salt| EVENINGS[(random(salt) * EVENINGS.len() as f32) as usize];
-        // Two evenings blended together give many more.
+        let (skies, stars_shine): (&[[u32; 4]], f32) = match wallpaper.light {
+            Some(Daylight::Morning) => (&MORNINGS, 0.0),
+            Some(Daylight::Day) => (&DAYS, 0.0),
+            None | Some(Daylight::Evening) => (&EVENINGS, 1.0),
+            Some(Daylight::Night) => (&NIGHTS, 1.6),
+        };
+        let pick = |salt| skies[(random(salt) * skies.len() as f32) as usize];
+        // Two skies blended together give many more.
         let (main, other, part) = (pick(1), pick(2), 0.45 * random(3));
         let blend = |index: usize| mix(rgb(main[index]), rgb(other[index]), part);
         let mut scene = Self {
@@ -66,6 +90,7 @@ impl Scene {
             middle: blend(1),
             horizon: blend(2),
             light: blend(3),
+            stars_shine,
             lanterns: Vec::new(),
             crown: Vec::new(),
         };
@@ -81,13 +106,13 @@ impl Scene {
     pub fn color(&self, x: f32, y: f32) -> Rgb {
         let (x, y) = (x / self.height, y / self.height);
         match self.motif {
-            Motif::Tree => self.christmas_tree(x, y),
-            Motif::Ornaments => self.ornaments(x, y),
-            Motif::Window => self.window(x, y),
-            Motif::Train => self.train(x, y),
-            Motif::Balloons => self.balloons(x, y),
+            Motif::Deer => self.deer(x, y),
+            Motif::Tent => self.tent(x, y),
+            Motif::Peaks => self.peaks(x, y),
+            Motif::Bridge => self.bridge(x, y),
+            Motif::Boat => self.boat(x, y),
             Motif::Lighthouse => self.lighthouse(x, y),
-            Motif::City => self.city(x, y),
+            Motif::Lamp => self.lamp(x, y),
             Motif::Lanterns => self.sky_lanterns(x, y),
             Motif::Meadow => self.meadow(x, y),
         }
@@ -119,7 +144,7 @@ impl Scene {
         color = add(
             color,
             rgb(0xFFF6E0),
-            self.stars(x, y) * (1.0 - part).powi(2),
+            self.stars_shine.min(1.0) * self.stars(x, y) * (1.0 - part).powf(3.0 - self.stars_shine),
         );
         // Long thin clouds.
         let cloud = fractal(x * 1.3 + 3.0, y * 9.0, self.seed + 5);
@@ -152,6 +177,42 @@ impl Scene {
         let shadow = (x - cx + shift).hypot(y - cy + shift * 0.35);
         let lit = self.cover(distance - radius) * self.outside(shadow - radius);
         mix(color, rgb(0xFFF4DC), lit)
+    }
+
+    /// Silhouettes close to the viewer.
+    fn dark(&self) -> Rgb {
+        scale(self.top, 0.42)
+    }
+
+    fn fog(&self) -> Rgb {
+        mix(self.horizon, mix(self.middle, self.light, 0.5), 0.45)
+    }
+
+    /// The sky of a motif lit by a lamp is darker than the others.
+    fn night_sky(&self, x: f32, y: f32, horizon: f32) -> Rgb {
+        mix(self.sky(x, y, horizon), scale(self.top, 0.75), 0.42)
+    }
+
+    fn low_sun(&self, color: Rgb, x: f32, y: f32, at: (f32, f32), radius: f32) -> Rgb {
+        let distance = (x - at.0).hypot(y - at.1);
+        let color = add(color, self.light, 0.50 * (-distance / 0.16).exp());
+        let sun = mix(self.light, [1.0; 3], 0.45);
+        mix(color, sun, 1.0 - smooth(radius - 0.002, radius + 0.002, distance))
+    }
+
+    /// Hills that fade into mist with distance.
+    fn misty_hills(&self, color: Rgb, x: f32, y: f32, first: f32, last: f32) -> Rgb {
+        const COUNT: i32 = 4;
+        let mut color = color;
+        for layer in 0..COUNT {
+            let near = layer as f32 / (COUNT - 1) as f32;
+            let rough = fractal(x * (1.0 + near) + 8.0, 0.0, self.seed + 300 + layer);
+            let ridge = first + (last - first) * near - 0.26 * (rough - 0.45);
+            let rock = mix(self.fog(), scale(self.top, 0.75), 0.16 + 0.55 * near);
+            let mist = smooth(ridge, ridge + 0.15, y) * 0.8 * (1.0 - 0.5 * near);
+            color = mix(color, mix(rock, self.fog(), mist), self.cover(ridge - y));
+        }
+        color
     }
 
     /// A row of pines on the ground at height `ground`.
@@ -442,6 +503,14 @@ fn boxed(x: f32, y: f32, half_width: f32, half_height: f32) -> f32 {
 
 fn rounded(x: f32, y: f32, half_width: f32, half_height: f32, radius: f32) -> f32 {
     boxed(x, y, half_width - radius, half_height - radius) - radius
+}
+
+/// Distance from a thick line with round ends.
+fn capsule(x: f32, y: f32, from: (f32, f32), to: (f32, f32), radius: f32) -> f32 {
+    let (ax, ay) = (x - from.0, y - from.1);
+    let (bx, by) = (to.0 - from.0, to.1 - from.1);
+    let along = ((ax * bx + ay * by) / (bx * bx + by * by)).clamp(0.0, 1.0);
+    (ax - bx * along).hypot(ay - by * along) - radius
 }
 
 fn scale(color: Rgb, by: f32) -> Rgb {

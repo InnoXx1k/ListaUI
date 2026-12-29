@@ -431,7 +431,7 @@ mod tests {
     #[test]
     fn old_wallpapers_are_replaced() {
         let settings: Settings = serde_json::from_str(r#"{"motif":"Cabin"}"#).unwrap();
-        assert_eq!(settings.motif, Some(Motif::Window));
+        assert_eq!(settings.motif, Some(Motif::Peaks));
     }
 
     #[test]
