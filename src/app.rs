@@ -1187,11 +1187,16 @@ impl App {
         let toggled = |part| self.model.quick.of(part).map(|on| !on);
         match shortcut.does.clone() {
             Does::Microphone => {
-                let Some(on) = toggled(Part::Microphone) else {
+                // What is said must be true, so it does not wait for the tile.
+                let Ok(before) = sound::is_microphone_on() else {
                     return self.say("\u{EC54}", t("Počítač nemá mikrofon").into());
                 };
-                self.perform(Action::SetPart(Part::Microphone, on))?;
-                if on {
+                let result = sound::set_microphone(!before);
+                self.quick.refresh();
+                if let Err(error) = result {
+                    return self.notify_failure(&error);
+                }
+                if !before {
                     self.say("\u{E720}", t("Mikrofon je zapnutý").into())
                 } else {
                     self.say("\u{EC54}", t("Mikrofon je ztlumený").into())

@@ -1,17 +1,20 @@
 //! Volume of the default output and of the programs that use it.
 //! Every call can fail when the device is unplugged at that moment.
 
-use crate::lang::t;
+use crate::lang::{fill, t};
 use crate::routes;
 use crate::windows_list::process_path;
 use std::path::Path;
 use std::ptr::null;
+use std::sync::Mutex;
 use windows::Win32::Devices::Properties::DEVPKEY_Device_FriendlyName;
-use windows::Win32::Foundation::{PROPERTYKEY, S_OK};
+use windows::Win32::Foundation::{E_FAIL, ERROR_NOT_FOUND, PROPERTYKEY, S_OK};
 use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
 use windows::Win32::Media::Audio::*;
 use windows::Win32::System::Com::*;
-use windows::core::{GUID, HRESULT, HSTRING, IUnknown, Interface, PCWSTR, Result, interface};
+use windows::core::{
+    Error, GUID, HRESULT, HSTRING, IUnknown, Interface, PCWSTR, Result, interface,
+};
 
 #[derive(Clone, Copy, PartialEq)]
 pub struct Volume {
@@ -139,21 +142,90 @@ pub fn toggle_mute() -> Result<()> {
     }
 }
 
-fn microphone() -> Result<IAudioEndpointVolume> {
-    unsafe {
-        let devices: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
-        let device = devices.GetDefaultAudioEndpoint(eCapture, eCommunications)?;
-        device.Activate(CLSCTX_ALL, None)
+struct Microphone {
+    id: String,
+    name: String,
+    /// None when the device does not let others change it.
+    volume: Option<IAudioEndpointVolume>,
+}
+
+impl Microphone {
+    /// None when the device does not say.
+    fn is_on(&self) -> Option<bool> {
+        let volume = self.volume.as_ref()?;
+        let muted = unsafe { volume.GetMute() }.ok()?;
+        Some(!muted.as_bool())
+    }
+
+    fn mute(&self, mute: bool) -> Result<()> {
+        self.volume
+            .as_ref()
+            .map_or(Ok(()), |volume| unsafe { volume.SetMute(mute, null()) })
     }
 }
 
-/// Fails without a microphone.
-pub fn is_microphone_on() -> Result<bool> {
-    unsafe { Ok(!microphone()?.GetMute()?.as_bool()) }
+/// The microphones that we have muted.
+static MUTED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// All connected ones, programs can listen to any of them. Fails when there
+/// is none.
+fn microphones() -> Result<Vec<Microphone>> {
+    let mut microphones = Vec::new();
+    unsafe {
+        let devices: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
+        let list = devices.EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE)?;
+        for index in 0..list.GetCount()? {
+            let device = list.Item(index)?;
+            microphones.push(Microphone {
+                id: id(&device)?,
+                name: name(&device)?,
+                volume: device.Activate(CLSCTX_ALL, None).ok(),
+            });
+        }
+    }
+    if microphones.is_empty() {
+        return Err(ERROR_NOT_FOUND.into());
+    }
+    Ok(microphones)
 }
 
+/// Whether anything can be heard through any of them.
+pub fn is_microphone_on() -> Result<bool> {
+    let microphones = microphones()?;
+    Ok(microphones.iter().any(|one| one.is_on() == Some(true)))
+}
+
+/// Mutes all microphones, or turns on those that were on before. Fails when
+/// some of them can still be heard.
 pub fn set_microphone(on: bool) -> Result<()> {
-    unsafe { microphone()?.SetMute(!on, null()) }
+    let microphones = microphones()?;
+    let mut muted = MUTED.lock().unwrap();
+    if on {
+        // Somebody else has muted them when we know about none.
+        let ours = microphones.iter().any(|one| muted.contains(&one.id));
+        for microphone in &microphones {
+            if !ours || muted.contains(&microphone.id) {
+                microphone.mute(false)?;
+            }
+        }
+        muted.clear();
+        return Ok(());
+    }
+    muted.clear();
+    for microphone in &microphones {
+        if microphone.is_on() == Some(true) {
+            // One that refuses must not leave the others on.
+            let _ = microphone.mute(true);
+            muted.push(microphone.id.clone());
+        }
+    }
+    // Asked again, what counts is what other programs get.
+    let microphones = self::microphones()?;
+    let refuses = microphones.iter().find(|one| one.is_on() != Some(false));
+    refuses.map_or(Ok(()), |one| {
+        let text = fill(t("Pořád slyší {}"), &[&one.name]);
+        Err(Error::new(E_FAIL, text))
+    })
 }
 
 fn name(device: &IMMDevice) -> Result<String> {
@@ -263,15 +335,21 @@ fn controls(flow: EDataFlow) -> Result<Vec<IAudioSessionControl2>> {
         let devices: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
         let devices = devices.EnumAudioEndpoints(flow, DEVICE_STATE_ACTIVE)?;
         for index in 0..devices.GetCount()? {
-            let device = devices.Item(index)?;
-            let manager: IAudioSessionManager2 = device.Activate(CLSCTX_ALL, None)?;
-            let list = manager.GetSessionEnumerator()?;
-            for index in 0..list.GetCount()? {
-                controls.push(list.GetSession(index)?.cast()?);
-            }
+            // Some virtual devices refuse this, the others still count.
+            controls.extend(controls_of(&devices.Item(index)?).unwrap_or_default());
         }
     }
     Ok(controls)
+}
+
+fn controls_of(device: &IMMDevice) -> Result<Vec<IAudioSessionControl2>> {
+    unsafe {
+        let manager: IAudioSessionManager2 = device.Activate(CLSCTX_ALL, None)?;
+        let list = manager.GetSessionEnumerator()?;
+        (0..list.GetCount()?)
+            .map(|index| list.GetSession(index)?.cast())
+            .collect()
+    }
 }
 
 /// Name and path, None when the program has just ended.

@@ -1180,6 +1180,8 @@ Mikrofon je zapnutý
 The microphone is on
 Mikrofon je ztlumený
 The microphone is muted
+Pořád slyší {}
+{} can still hear
 Oznámení zase vyskakují
 Notifications pop up again
 Okno zůstane navrchu
