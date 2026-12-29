@@ -28,7 +28,7 @@ It speaks Czech and English. Get `ListaUI-setup.exe` from the
 
 **Dynamický ostrůvek**
 - hudba, časovač, stahování, oznámení, hlasitost a nabíječka na jednom místě
-- okno přetažené na ostrůvek se zmenší do rohu
+- ukáže každý přehrávač zvlášť, okno na něj přetažené se zmenší do rohu
 
 **Start a hledání**
 - aplikace, soubory, otevřená okna, schránka, nastavení i web
@@ -38,7 +38,7 @@ It speaks Czech and English. Get `ListaUI-setup.exe` from the
 **Rychlé nastavení a oznámení**
 - Wi-Fi, Bluetooth, hotspot, letadlo, nerušit, spořič, noční světlo, promítání, hlasitost, jas
   a další dlaždice, které si přidáš a přeskládáš
-- hlasitost i výstup zvuku pro každou aplikaci
+- hlasitost, ztlumení i výstup zvuku pro každou aplikaci, výstupy jdou pojmenovat a skrýt
 - kdo právě používá mikrofon nebo kameru, vypnutí mikrofonu zkratkou
 - oznámení v našem vzhledu, seskupená podle aplikace, jdou pozastavit
 
@@ -48,7 +48,7 @@ It speaks Czech and English. Get `ListaUI-setup.exe` from the
 - barvy podle tapety nebo obalu písničky
 - widgety na ploše: hodiny, kalendář, počasí, hudba, poznámky, odpočet, fotky,
   vizualizér, baterie zařízení; každému nastavíš velikost a průhlednost
-- liška, která bydlí na liště; jde schovat
+- liška, která bydlí na liště, chodí po widgetech a hýbe se do hudby; jde schovat
 
 **Práce**
 - rozložení oken: uloží, co je otevřené a kde, a jedním klikem to vrátí

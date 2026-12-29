@@ -336,7 +336,7 @@ impl Canvas {
                     } else {
                         gap((from.left, from.right), (place.left, place.right))
                     };
-                    (ahead > 1.0).then_some((ahead + aside * 8.0, place))
+                    (ahead > 1.0 && aside <= ahead).then_some((ahead + aside * 8.0, place))
                 };
                 let found = self.buttons().filter_map(|item| far(&item));
                 // In a column only what is right above or below, the rest scrolls.

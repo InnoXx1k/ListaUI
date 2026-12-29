@@ -1,13 +1,15 @@
-- Dynamický ostrůvek: hudba, časovač, stahování, oznámení a hlasitost na jednom místě. Okno na něj přetažené se zmenší do rohu.
+- Dynamický ostrůvek: hudba, časovač, stahování, oznámení a hlasitost na jednom místě. Ukáže každý přehrávač zvlášť. Nahoře na ploše se sám schovává.
 - Oznámení vyskakují v našem vzhledu a jdou pozastavit.
 - 13 motivů pro lištu, okna i widgety a 31 tapet. Barvy můžou jít podle obalu písničky, tapeta podle počasí.
-- Na liště bydlí liška. Provede tě nastavením a jde schovat.
+- Na liště bydlí liška. Chodí i po widgetech, hýbe se do hudby, provede tě nastavením a jde schovat.
 - Koš na liště s velikostí a vysypáním.
 - Víc oken jedné aplikace je vidět za sebou, aplikace jdou dát do skupiny, přejmenovat a změnit jim ikonu.
 - Hledání umí příkazy, připomínky, otevřená okna, schránku a nastavení.
 - Rozložení oken a profily, které se přepnou samy.
 - Velikost lišty, úpravy na jednom místě, přesouvání dlaždic, popisky po najetí.
-- Náhled souboru mezerníkem, vlastní zkratky, okno vždy navrchu, vypnutí mikrofonu, zvuk podle aplikace.
+- Náhled souboru mezerníkem, vlastní zkratky, okno vždy navrchu, vypnutí mikrofonu.
+- Zvuk: výstup a ztlumení pro každou aplikaci, výstupy jdou pojmenovat a skrýt, prostřední klik je přepíná.
+- Co omylem odepneš nebo smažeš, jde chvíli vrátit. Panely jdou ovládat šipkami.
 - Ukazatel ve hře, čas u obrazovky, úklid Stažených, šetření na baterii.
 - Celé nastavení jde uložit do jednoho souboru. Po pádu se lišta spustí sama.
 - Opravy: dlaždice spořiče už nezešedne, Nedávné jde sbalit.
