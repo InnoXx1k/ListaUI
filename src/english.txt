@@ -1348,3 +1348,75 @@ Dát do skupiny
 Put in a group
 Přepnout sám, když běží
 Turn on when this runs
+Čas u obrazovky
+Screen time
+Dnes zatím nic
+Nothing yet today
+Zůstává jen v tomhle počítači
+It stays on this computer only
+Zatím tu nic není, vrať se později
+Nothing here yet, come back later
+Tvůj rok {}
+Your {}
+{} s ListaUI
+{} with ListaUI
+Nejvíc používané
+Most used
+Nejvíc hrálo
+Most played
+Pohlazení lišky: {}
+Fox strokes: {}
+Úklid Stažených
+Clean up Downloads
+staré a velké soubory
+old and large files
+Procházím složku…
+Looking through the folder…
+Čisto, není co uklízet
+All clean
+{}, {} dní
+{}, {} days
+Vyber, co už nepotřebuješ
+Choose what you no longer need
+Přesunout do koše: {} · {}
+Move to the bin: {} · {}
+složka
+folder
+soubor není záloha ListaUI: {}
+the file is not a ListaUI backup: {}
+Čas
+Time
+Kolik času trávíš v jaké aplikaci.
+How much time you spend in which app.
+Uklidit Stažené
+Clean up Downloads
+Ukazatel ve hře
+Game overlay
+Vytížení, teplota grafiky a čas v rohu, když je něco přes celou obrazovku
+Load, graphics temperature and time in the corner of anything in full screen
+Náhled mezerníkem
+Preview with Space
+V Průzkumníku vyber soubor a zmáčkni mezerník
+Select a file in Explorer and press Space
+Počítá čas v aplikacích, nic neopustí tenhle počítač
+Counts the time in apps, nothing leaves this computer
+Šetřit na baterii
+Save the battery
+Bez nabíječky se nic nehýbe a data se čtou méně často
+Without the charger nothing moves and data is read less often
+Celé nastavení, poznámky a úkoly v jednom souboru, třeba na nový počítač:
+All settings, notes and to-dos in one file, for example for a new computer:
+Uložit všechno
+Save everything
+Načíst všechno
+Load everything
+Rok v ListaUI
+Year in ListaUI
+Záloha ListaUI
+ListaUI backup
+Moje ListaUI
+My ListaUI
+Ukazatel ve hře je zapnutý
+The game overlay is on
+Ukazatel ve hře je vypnutý
+The game overlay is off

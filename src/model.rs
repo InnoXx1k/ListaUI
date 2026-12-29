@@ -3,11 +3,13 @@
 use crate::apps::{App, Installed};
 use crate::bar::Slot;
 use crate::clipboard::Entry;
+use crate::lyrics::Line;
 use crate::notifications::Notifications;
 use crate::planner::{Planned, Planner, Timer};
 use crate::privacy::Use;
 use crate::processes::Usage;
 use crate::rates::Rates;
+use crate::screen_time::ScreenTime;
 use crate::settings::{Does, Settings};
 use crate::shelf::Shelf;
 use crate::status::Status;
@@ -16,7 +18,8 @@ use crate::update::Update;
 use crate::wallpaper::{Daylight, Motif, Wallpaper};
 use crate::weather::{Sky, Weather};
 use crate::windows_list::Window;
-use crate::{bin, quick, tray};
+use crate::{bin, downloads, quick, tray};
+use std::sync::Arc;
 
 #[derive(Clone, PartialEq)]
 pub struct Model {
@@ -68,6 +71,12 @@ pub struct Model {
     pub can_undo: bool,
     /// The user arranges the bar and the desktop, parts have a cross.
     pub editing: bool,
+    /// Of the graphics card, read only for the overlay.
+    pub temperature: Option<u32>,
+    pub time: ScreenTime,
+    /// Words of the playing song.
+    pub lyrics: Option<Arc<Vec<Line>>>,
+    pub downloads: downloads::Found,
 }
 
 impl Model {

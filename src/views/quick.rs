@@ -164,6 +164,10 @@ pub fn look(tile: Tile, model: &Model) -> Look {
             let show = Action::ShowPanel(Widget::Layouts);
             plain("\u{F246}", t("Rozložení"), false, show)
         }
+        Tile::ScreenTime => {
+            let show = Action::ShowPanel(Widget::ScreenTime);
+            plain("\u{E81C}", t("Čas"), false, show)
+        }
         Tile::Shuffle => {
             let shuffle = Action::ShuffleWallpapers;
             plain("\u{E8B1}", t("Jiná tapeta"), false, shuffle)

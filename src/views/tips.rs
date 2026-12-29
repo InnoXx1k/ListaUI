@@ -46,6 +46,7 @@ pub fn of_tile(tile: Tile) -> &'static str {
         Tile::Game => t("Zastaví widgety a animace, ať má hra víc výkonu."),
         Tile::Profile => t("Přepne sadu ikon a widgetů."),
         Tile::Layouts => t("Otevře uložená okna tam, kde byla."),
+        Tile::ScreenTime => t("Kolik času trávíš v jaké aplikaci."),
         Tile::Shuffle => t("Namaluje novou variantu tapety."),
         Tile::Timer => t("Odpočet, na konci se ozve."),
         Tile::Lock => t("Zamkne počítač."),

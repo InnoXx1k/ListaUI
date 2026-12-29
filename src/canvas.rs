@@ -244,7 +244,9 @@ impl Canvas {
                     let picture = self.surface.load_thumbnail(bmp.bytes());
                     self.thumbnails.insert(*id, picture.ok());
                 }
-                Look::Photo(path) if self.photo.as_ref().is_none_or(|(known, _)| known != path) => {
+                Look::Photo(path) | Look::WholePhoto(path)
+                    if self.photo.as_ref().is_none_or(|(known, _)| known != path) =>
+                {
                     let picture = windows_list::picture(path)
                         .and_then(|picture| self.surface.load_icon(picture));
                     self.photo = Some((path.clone(), picture.ok()));
@@ -535,6 +537,11 @@ impl Canvas {
                 Some((_, Some(picture))) => surface.photo(picture, place, RADIUS - 6.0)?,
                 _ => surface.shade(place, RADIUS - 6.0, 0.06),
             },
+            Look::WholePhoto(_) => {
+                if let Some((_, Some(picture))) = &self.photo {
+                    surface.whole_picture(picture, place);
+                }
+            }
             Look::Bars(values, shape) => self.bars(place, values, *shape)?,
             Look::Style(palette) => surface.style_sample(palette, place)?,
             Look::Swatch(color) => surface.fill(place, 10.0, *color, 1.0),

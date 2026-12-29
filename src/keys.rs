@@ -4,7 +4,7 @@
 //! waits for it.
 
 use crate::settings::Settings;
-use crate::system;
+use crate::{peek, system};
 use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
@@ -30,6 +30,10 @@ pub const OPEN_NUMBER: u32 = WM_APP + 10;
 pub const SHORTCUT: u32 = WM_APP + 11;
 /// The keys that the user has chosen for a shortcut; zero when nothing.
 pub const RECORDED: u32 = WM_APP + 12;
+/// Space over a file in Explorer.
+pub const PEEK: u32 = WM_APP + 13;
+/// Space or Escape while its preview is open.
+pub const PEEK_CLOSE: u32 = WM_APP + 14;
 /// Comes with the new brightness in percent.
 pub const BRIGHTNESS: u32 = WM_APP + 9;
 
@@ -38,6 +42,9 @@ static SWITCHER: AtomicBool = AtomicBool::new(false);
 static VOLUME: AtomicBool = AtomicBool::new(false);
 /// The windows to switch between are on the screen.
 static SWITCHING: AtomicBool = AtomicBool::new(false);
+static PEEK_ON: AtomicBool = AtomicBool::new(false);
+/// The preview of a file is on the screen.
+static PEEKING: AtomicBool = AtomicBool::new(false);
 static MAIN_THREAD: AtomicU32 = AtomicU32::new(0);
 /// V was already handled; holding it repeats it.
 static V_HELD: AtomicBool = AtomicBool::new(false);
@@ -154,6 +161,11 @@ pub fn enable(settings: &Settings) {
     START.store(settings.take_keys, Relaxed);
     SWITCHER.store(settings.own_switcher, Relaxed);
     VOLUME.store(settings.own_indicator, Relaxed);
+    PEEK_ON.store(settings.peek, Relaxed);
+}
+
+pub fn set_peeking(peeking: bool) {
+    PEEKING.store(peeking, Relaxed);
 }
 
 pub fn set_switching(switching: bool) {
@@ -193,7 +205,7 @@ fn takes(key: VIRTUAL_KEY, is_down: bool) -> bool {
     if takes_shortcut(key, is_down) {
         return true;
     }
-    if is_down && (takes_volume(key) || takes_switching(key)) {
+    if is_down && (takes_volume(key) || takes_switching(key) || takes_peek(key)) {
         return true;
     }
     START.load(Relaxed) && takes_start(key, is_down)
@@ -278,6 +290,22 @@ fn takes_switching(key: VIRTUAL_KEY) -> bool {
         tell(if back { SWITCH_BACK } else { SWITCH_NEXT }, 0);
     }
     taken
+}
+
+/// As on a Mac: the space bar shows the selected file and hides it again.
+fn takes_peek(key: VIRTUAL_KEY) -> bool {
+    let others = [VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN];
+    let wanted = key == VK_SPACE || key == VK_ESCAPE && PEEKING.load(Relaxed);
+    if !wanted || !PEEK_ON.load(Relaxed) || others.into_iter().any(is_held) || !peek::is_in_files()
+    {
+        return false;
+    }
+    // Holding the key repeats it.
+    if !is_held(key) {
+        let open = PEEKING.load(Relaxed);
+        tell(if open { PEEK_CLOSE } else { PEEK }, 0);
+    }
+    true
 }
 
 fn takes_start(key: VIRTUAL_KEY, is_down: bool) -> bool {

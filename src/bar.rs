@@ -103,6 +103,15 @@ pub enum Widget {
     Refresh,
     Profiles,
     Layouts,
+    ScreenTime,
+    /// The most used programs and songs of this year.
+    Year,
+    /// Load and temperature over a game.
+    Overlay,
+    /// Old and large files.
+    Downloads,
+    /// The file selected in Explorer.
+    Peek,
     /// Programs in the group with this number.
     Group(u64),
     /// A new name for a program or a group.

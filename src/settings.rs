@@ -174,10 +174,11 @@ pub enum Tile {
     Notifications,
     Bin,
     Layouts,
+    ScreenTime,
 }
 
 impl Tile {
-    pub const ALL: [Tile; 28] = [
+    pub const ALL: [Tile; 29] = [
         Tile::Wifi,
         Tile::Bluetooth,
         Tile::Airplane,
@@ -206,6 +207,7 @@ impl Tile {
         Tile::Notifications,
         Tile::Bin,
         Tile::Layouts,
+        Tile::ScreenTime,
     ];
 
     /// Adds the tile after the others, or takes it away.
@@ -337,6 +339,8 @@ pub enum Does {
     Dark,
     Quiet,
     Settings,
+    /// Load and temperature over a game.
+    Overlay,
     Open(App),
 }
 
@@ -460,6 +464,14 @@ pub struct Settings {
     pub own_switcher: bool,
     /// Widgets and animations stop while something covers the whole screen.
     pub game_mode: bool,
+    /// Load and temperature in the corner of a game.
+    pub overlay: bool,
+    /// Space shows the file selected in Explorer.
+    pub peek: bool,
+    /// How long the user works with which program.
+    pub screen_time: bool,
+    /// Without the charger nothing moves and everything is read less often.
+    pub save_power: bool,
     pub profiles: Vec<Profile>,
     /// Number of the profile in use.
     pub profile: usize,
@@ -557,6 +569,10 @@ impl Default for Settings {
             own_indicator: true,
             own_switcher: true,
             game_mode: true,
+            overlay: false,
+            peek: true,
+            screen_time: true,
+            save_power: true,
             profiles: [t("Práce"), t("Hraní")].map(Profile::new).into(),
             profile: 0,
             profile_before: None,

@@ -482,6 +482,26 @@ fn rows(page: Page, model: &Model) -> Vec<Row> {
                 t("Widgety a animace stojí, když je něco přes celou obrazovku"),
                 Switch::GameMode,
             ),
+            switch(
+                t("Ukazatel ve hře"),
+                t("Vytížení, teplota grafiky a čas v rohu, když je něco přes celou obrazovku"),
+                Switch::Overlay,
+            ),
+            switch(
+                t("Náhled mezerníkem"),
+                t("V Průzkumníku vyber soubor a zmáčkni mezerník"),
+                Switch::Peek,
+            ),
+            switch(
+                t("Čas u obrazovky"),
+                t("Počítá čas v aplikacích, nic neopustí tenhle počítač"),
+                Switch::ScreenTime,
+            ),
+            switch(
+                t("Šetřit na baterii"),
+                t("Bez nabíječky se nic nehýbe a data se čtou méně často"),
+                Switch::SavePower,
+            ),
             Row::Switch {
                 name: t("Spouštět s Windows").into(),
                 note: t("Lišta naběhne sama po přihlášení"),
@@ -511,6 +531,7 @@ fn shortcuts(model: &Model) -> Vec<Row> {
         row(t("Světlý nebo tmavý režim"), Does::Dark),
         row(t("Nerušit"), Does::Quiet),
         row(t("Nastavení ListaUI"), Does::Settings),
+        row(t("Ukazatel ve hře"), Does::Overlay),
     ];
     if !settings.bar_pins.is_empty() {
         rows.push(Row::Title(t("Připnuté aplikace")));
@@ -546,6 +567,15 @@ fn about(model: &Model, switch: impl Fn(&'static str, &'static str, Switch) -> R
         (t("Ukázat průvodce").into(), false, Action::ShowGuide),
         (t("Nahlásit chybu").into(), false, Action::ReportBug),
     ]));
+    rows.push(Row::Note(
+        t("Celé nastavení, poznámky a úkoly v jednom souboru, třeba na nový počítač:").into(),
+    ));
+    rows.push(Row::Buttons(vec![
+        (t("Uložit všechno").into(), false, Action::SaveAll),
+        (t("Načíst všechno").into(), false, Action::LoadAll),
+    ]));
+    let year = (t("Rok v ListaUI").into(), false, Action::ShowYear);
+    rows.push(Row::Buttons(vec![year]));
     rows.push(Row::Note(
         t("Otevřený program v Rustu s licencí GPLv3.").into(),
     ));

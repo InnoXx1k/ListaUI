@@ -128,6 +128,10 @@ fn look(words: &[&str], model: &Model) -> Option<Found> {
             let note = super::bin::note(model);
             Some(Found::new("\u{E74D}", t("Koš"), &note, show))
         }
+        ["uklid" | "uklidit" | "stazene", ..] | ["clean", ..] => {
+            let show = Action::ShowPanel(Widget::Downloads);
+            Some(Found::new("\u{E896}", t("Úklid Stažených"), "", show))
+        }
         ["listaui"] | ["nastaveni", "listy" | "listaui"] => {
             let name = t("Nastavení ListaUI");
             Some(Found::new(FOX, name, "", Action::OpenSettings))

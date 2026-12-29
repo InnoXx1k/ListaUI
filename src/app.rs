@@ -7,6 +7,7 @@ use crate::brightness::Brightness;
 use crate::clipboard::{self, Clipboard, Content};
 use crate::desktop::{self, Placement};
 use crate::dialogs::{Dialogs, Question};
+use crate::downloads::Downloads;
 use crate::dragging::{self, Event};
 use crate::fox::Fox;
 use crate::graphics::{self, Font, Graphics};
@@ -15,6 +16,7 @@ use crate::keys::Keys;
 use crate::lang::{fill, t};
 use crate::layouts::{self, Arranger, Layout};
 use crate::live::Snowfall;
+use crate::lyrics::Lyrics;
 use crate::media::{Command, Media};
 use crate::model::Model;
 use crate::notifications::{Center, Notification};
@@ -25,10 +27,11 @@ use crate::planner::{Planned, Planner, Timer};
 use crate::processes::Processes;
 use crate::quick::{Part, Quick};
 use crate::rates::Exchange;
+use crate::screen_time::{self, ScreenTime, Watch};
 use crate::screens::{self, Screen};
 use crate::settings::{
-    Countdown, DesktopWidget, Does, IslandPlace, Meter, Placed, Profile, Settings, Side, Tile,
-    Topic, WidgetLook,
+    Countdown, DesktopWidget, Does, IslandPlace, Meter, Placed, Profile, Settings, Side, Speed,
+    Tile, Topic, WidgetLook,
 };
 use crate::shelf::Shelf;
 use crate::sound::Output;
@@ -48,8 +51,8 @@ use crate::wallpaper::{self, Motif, Wallpaper};
 use crate::weather::Forecast;
 use crate::windows_list::Window;
 use crate::{
-    autostart, calc, crash, custom, jump_list, keyboard, keys, lang, network, privacy, share,
-    sound, system, views, window, windows_list,
+    autostart, backup, calc, crash, custom, jump_list, keyboard, keys, lang, network, peek,
+    privacy, share, sound, system, temperature, views, window, windows_list,
 };
 use std::rc::Rc;
 use windows::Win32::Foundation::*;
@@ -180,6 +183,15 @@ pub struct App {
     held: Option<(HWND, POINT, u32)>,
     /// Where the last menu was, its panels open there.
     menu_place: Option<Place>,
+    /// The battery feeds the computer and the user wants to save it.
+    saving: bool,
+    lyrics: Lyrics,
+    downloads: Downloads,
+    watch: Watch,
+    /// Numbers in the corner of a game.
+    overlay: Option<Panel>,
+    /// Preview of the file selected in Explorer.
+    peek: Option<Panel>,
 }
 
 /// Pictures of the windows of one button.
@@ -268,6 +280,10 @@ impl App {
                 usage: Vec::new(),
                 can_undo: false,
                 editing: false,
+                temperature: None,
+                time: ScreenTime::load()?,
+                lyrics: None,
+                downloads: None,
             },
             clipboard,
             center: Center::start(),
@@ -325,6 +341,12 @@ impl App {
             triggered: None,
             held: None,
             menu_place: None,
+            saving: false,
+            lyrics: Lyrics::default(),
+            downloads: Downloads::default(),
+            watch: Watch::start(),
+            overlay: None,
+            peek: None,
         })
     }
 
@@ -384,14 +406,21 @@ impl App {
         let covered = self.screens.iter().any(system::is_covered);
         self.gaming = self.model.playing || self.model.settings.game_mode && covered;
         let before = self.model.clone();
-        // Nobody watches the numbers during a game.
-        let rarely = if self.gaming { 5 } else { 1 };
+        // Nobody watches the numbers during a game, unless they are over it.
+        let rarely = match (self.gaming, self.saving) {
+            _ if self.overlay.is_some() => 1,
+            (true, _) => 5,
+            (false, true) => 3,
+            (false, false) => 1,
+        };
         let reading = self.polls.is_multiple_of(POLLS_PER_READING * rarely);
         self.polls += 1;
         if reading {
             self.model.status = Status::read(&mut self.loads, &self.media)?;
             self.model.sensors = privacy::read(&self.model.installed.apps);
             self.read_usage()?;
+            self.follow_time_spent()?;
+            self.follow_power();
             self.follow_colors()?;
             self.follow_taskbar()?;
             self.follow_wallpaper()?;
@@ -427,6 +456,10 @@ impl App {
         self.follow_time()?;
         self.follow_updates()?;
         self.follow_layout()?;
+        self.model.lyrics = self.lyrics.follow(self.model.status.track.as_ref());
+        self.model.downloads = self.downloads.get();
+        self.follow_overlay()?;
+        self.follow_peek()?;
         let changed = self.model != before;
         self.follow_island()?;
         self.follow_fox()?;
@@ -441,8 +474,12 @@ impl App {
         for widget in &mut self.widgets {
             widget.update(&windows, &self.model, changed, self.gaming)?;
         }
-        self.snowfall
-            .update(&self.screens, &windows, &self.model, self.gaming)?;
+        self.snowfall.update(
+            &self.screens,
+            &windows,
+            &self.model,
+            self.gaming || self.saving,
+        )?;
         if let Some((_, polls)) = &mut self.indicator {
             *polls -= 1;
             if *polls == 0 {
@@ -456,6 +493,125 @@ impl App {
                 panel.rebuild(&self.model)?;
             }
         }
+        Ok(())
+    }
+
+    /// Counts the time in the active program and the played songs.
+    fn follow_time_spent(&mut self) -> Result<()> {
+        /// How often it is saved, in seconds.
+        const SAVED: u32 = 60;
+        let seconds = self.watch.seconds();
+        if !self.model.settings.screen_time || seconds == 0 {
+            return Ok(());
+        }
+        let track = self
+            .model
+            .status
+            .track
+            .clone()
+            .filter(|track| track.playing);
+        if let Some(track) = &track {
+            self.model.time.listen(track, seconds);
+        }
+        let window = unsafe { GetForegroundWindow() };
+        // Who watches a video does not touch anything.
+        let away = screen_time::is_idle() && track.is_none();
+        if !away && windows_list::belongs_on_bar(window) {
+            let app = self.program(&windows_list::owner(window));
+            if !app.name.is_empty() && windows_list::process(window) != std::process::id() {
+                self.model.time.work(&app, seconds);
+            }
+        }
+        if self.polls.is_multiple_of(SAVED * 1000 / POLL_MS) {
+            self.model.time.save()?;
+        }
+        Ok(())
+    }
+
+    /// Without the charger nothing moves.
+    fn follow_power(&mut self) {
+        let battery = self.model.status.battery;
+        let saving =
+            self.model.settings.save_power && battery.is_some_and(|battery| !battery.plugged_in);
+        if self.saving != saving {
+            self.saving = saving;
+            self.use_speed();
+        }
+    }
+
+    fn use_speed(&self) {
+        let speed = self.model.settings.speed;
+        bar::set_speed(if self.saving { Speed::None } else { speed });
+    }
+
+    /// Numbers over a game, on the same screen.
+    fn follow_overlay(&mut self) -> Result<()> {
+        let covered = self
+            .screens
+            .iter()
+            .find(|screen| system::is_covered(screen));
+        let Some(&screen) = covered.filter(|_| self.model.settings.overlay) else {
+            self.overlay = None;
+            return Ok(());
+        };
+        if self.polls.is_multiple_of(POLLS_PER_READING) || self.overlay.is_none() {
+            self.model.temperature = temperature::graphics();
+        }
+        match &mut self.overlay {
+            Some(panel) if panel.screen == screen => {
+                panel.rebuild(&self.model)?;
+                panel.animate()
+            }
+            _ => {
+                let graphics = self.graphics.clone();
+                let (widget, place) = (Widget::Overlay, Place::Corner);
+                let details = Details::None;
+                let panel = Panel::open(graphics, screen, widget, place, details, &self.model)?;
+                self.overlay = Some(panel);
+                Ok(())
+            }
+        }
+    }
+
+    /// The preview shows what the user selects by arrows.
+    fn follow_peek(&mut self) -> Result<()> {
+        let Some(panel) = &mut self.peek else {
+            return Ok(());
+        };
+        let file = if peek::is_in_files() {
+            peek::selected().ok()
+        } else {
+            None
+        };
+        match file {
+            Some(file) => {
+                let details = Details::Peek(file);
+                if panel.state.details != details {
+                    panel.state.details = details;
+                    panel.rebuild(&self.model)?;
+                }
+            }
+            None => self.close_peek(),
+        }
+        Ok(())
+    }
+
+    fn close_peek(&mut self) {
+        self.peek = None;
+        keys::set_peeking(false);
+    }
+
+    fn open_peek(&mut self) -> Result<()> {
+        // Nothing is selected, or it is no file, such as This PC.
+        let (Ok(file), Some(screen)) = (peek::selected(), self.screen_with_pointer()) else {
+            return Ok(());
+        };
+        let graphics = self.graphics.clone();
+        let (widget, place) = (Widget::Peek, Place::Center);
+        let details = Details::Peek(file);
+        let panel = Panel::open(graphics, screen, widget, place, details, &self.model)?;
+        self.peek = Some(panel);
+        keys::set_peeking(true);
         Ok(())
     }
 
@@ -564,7 +720,10 @@ impl App {
             return Ok(());
         };
         match msg.message {
-            WM_LBUTTONUP => fox.rejoice(),
+            WM_LBUTTONUP => {
+                fox.rejoice();
+                self.model.time.stroke();
+            }
             WM_RBUTTONUP => {
                 let (screen, place) = (fox.screen, Place::Above(fox.rect()));
                 let switches = [Switch::FoxOutfits, Switch::ShowFox];
@@ -968,6 +1127,14 @@ impl App {
                     self.say("\u{E7ED}", name)
                 } else {
                     self.say("\u{EA8F}", t("Oznámení zase vyskakují").into())
+                }
+            }
+            Does::Overlay => {
+                self.perform(Action::Toggle(Switch::Overlay))?;
+                if self.model.settings.overlay {
+                    self.say("\u{E9D9}", t("Ukazatel ve hře je zapnutý").into())
+                } else {
+                    self.say("\u{E9D9}", t("Ukazatel ve hře je vypnutý").into())
                 }
             }
             Does::Settings => self.perform(Action::OpenSettings),
@@ -1496,6 +1663,7 @@ impl App {
             .chain(preview)
             .chain(tip)
             .chain(&mut self.switcher)
+            .chain(&mut self.peek)
         {
             panel.animate()?;
         }
@@ -1568,7 +1736,7 @@ impl App {
             let slot = bar.place_of(Kind::Widget(Widget::Island));
             island.animate(slot, bar.hidden(), &self.topics, &self.model)?;
         }
-        if let (Some(fox), Some(bar)) = (&mut self.fox, self.bars.first()) {
+        if let (Some(fox), Some(bar), false) = (&mut self.fox, self.bars.first(), self.saving) {
             fox.animate(bar, &self.model, self.frames)?;
         }
         // The bars of the music widget move with every second frame.
@@ -1577,7 +1745,8 @@ impl App {
         let plays = |widget: &desktop::Widget| {
             widget.kind == DesktopWidget::Visualizer && widget.is_visible()
         };
-        self.spectrum.want(self.widgets.iter().any(plays));
+        self.spectrum
+            .want(!self.saving && self.widgets.iter().any(plays));
         for widget in &mut self.widgets {
             if even && plays(widget) {
                 self.model.spectrum = self.spectrum.get();
@@ -1626,6 +1795,11 @@ impl App {
                 }
                 keys::SHORTCUT => self.press_shortcut(msg.wParam.0),
                 keys::RECORDED => self.take_keys(Keys::unpacked(msg.wParam.0)),
+                keys::PEEK => self.open_peek(),
+                keys::PEEK_CLOSE => {
+                    self.close_peek();
+                    Ok(())
+                }
                 keys::BRIGHTNESS => self.show_brightness(msg.wParam.0),
                 _ => Ok(()),
             };
@@ -1643,6 +1817,17 @@ impl App {
         let passing = passing.chain(&mut self.banner).map(|(panel, _)| panel);
         let preview = self.preview.iter_mut().map(|preview| &mut preview.panel);
         let mut passing = passing.chain(preview).chain(&mut self.switcher);
+        if self
+            .peek
+            .as_ref()
+            .is_some_and(|panel| panel.hwnd == msg.hwnd)
+        {
+            if msg.message == WM_LBUTTONUP {
+                self.peek = None;
+                keys::set_peeking(false);
+            }
+            return Ok(());
+        }
         if let Some(panel) = passing.find(|panel| panel.hwnd == msg.hwnd) {
             match msg.message {
                 WM_MOUSEMOVE => panel.mouse_move(point(msg.lParam), &self.brightness),
@@ -1943,6 +2128,16 @@ impl App {
                 }
                 Question::SaveTheme => share::save(&self.model.settings, &path),
                 Question::OpenTheme => self.use_theme(&path),
+                Question::SaveAll => {
+                    let Model {
+                        settings,
+                        planner,
+                        time,
+                        ..
+                    } = &self.model;
+                    backup::save(settings, planner, time, &path)
+                }
+                Question::OpenAll => self.use_backup(&path),
                 Question::Picture(app) => custom::keep(&path).and_then(|picture| {
                     self.model.settings.use_picture(&app, picture);
                     self.use_custom()
@@ -1953,6 +2148,16 @@ impl App {
             }
         }
         Ok(())
+    }
+
+    fn use_backup(&mut self, path: &str) -> Result<()> {
+        let backup = backup::load(path)?;
+        self.model.planner = backup.planner;
+        self.model.planner.save()?;
+        self.model.time = backup.time;
+        self.model.time.save()?;
+        self.use_settings(backup.settings)?;
+        self.use_custom()
     }
 
     /// New names and icons show at once.
@@ -2271,6 +2476,19 @@ impl App {
                 self.model.settings.live = live;
                 self.model.settings.save()?;
             }
+            Action::ShowYear => {
+                if let Some(screen) = self.screen_with_pointer() {
+                    self.open_panel(screen, Widget::Year, Place::Center)?;
+                }
+            }
+            Action::SaveAll => self.dialogs.ask(Question::SaveAll),
+            Action::LoadAll => self.dialogs.ask(Question::OpenAll),
+            Action::BinDownloads => {
+                if let Some(Details::Downloads(chosen)) = self.details() {
+                    self.bin.add(chosen);
+                    self.close_panels();
+                }
+            }
             Action::SaveTheme => self.dialogs.ask(Question::SaveTheme),
             Action::LoadTheme => self.dialogs.ask(Question::OpenTheme),
             Action::ChoosePhotos => self.dialogs.ask(Question::PhotoFolder),
@@ -2380,7 +2598,7 @@ impl App {
             Action::SetSpeed(speed) => {
                 self.model.settings.speed = speed;
                 self.model.settings.save()?;
-                bar::set_speed(speed);
+                self.use_speed();
             }
             Action::SetBars(kind, bars) => {
                 let settings = &mut self.model.settings;
@@ -2870,7 +3088,8 @@ impl App {
         settings.save()?;
         lang::choose(settings.language);
         keys::enable(settings);
-        bar::set_speed(settings.speed);
+        self.use_speed();
+        let settings = &self.model.settings;
         let look = |settings: &Settings| {
             let light = (settings.time_of_day, settings.weather_wallpaper);
             (settings.motif, settings.variant, light)
@@ -2999,6 +3218,7 @@ impl App {
                 self.quick.refresh()
             }
             Widget::System => self.model.usage.clear(),
+            Widget::Downloads => self.downloads.refresh(),
             _ => {}
         }
         let details = Details::first(widget, &self.model);

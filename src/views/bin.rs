@@ -1,6 +1,7 @@
 //! The recycle bin: how much is in it, and emptying.
 
 use super::{Action, EDGE, INNER, View};
+use crate::bar::Widget;
 use crate::bin::FOLDER;
 use crate::graphics::{Align, Font, area};
 use crate::lang::{fill, t};
@@ -31,6 +32,10 @@ pub fn bin(view: &mut View, model: &Model, sure: bool) {
         (Font::Small, Align::Left),
         0.7,
     );
+    let top = view.block(34.0);
+    let clean = Action::ShowPanel(Widget::Downloads);
+    let place = area(EDGE, top, INNER, 34.0);
+    view.button(place, t("Uklidit Stažené"), Font::Normal, false, clean);
     let open = (t("Otevřít"), Action::Launch(FOLDER.into()));
     if empty {
         view.buttons(&[open]);

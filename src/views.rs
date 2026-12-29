@@ -16,6 +16,7 @@ pub mod search;
 pub mod settings;
 mod start;
 mod system;
+mod time;
 pub mod tips;
 mod weather;
 mod windows;
@@ -29,10 +30,12 @@ use crate::displays::Projection;
 use crate::fox::Pose;
 use crate::graphics::{Align, Area, Color, Font, area};
 use crate::lang::{fill, t};
+use crate::lyrics::Line;
 use crate::media::Command;
 use crate::model::Model;
 use crate::network::Networks;
 use crate::notifications::Notification;
+use crate::peek::File;
 use crate::quick::Part;
 use crate::settings::{
     Bars, DesktopWidget, Dock, Does, Edge, IslandPlace, Language, Live, Meter, Settings, Speed,
@@ -117,6 +120,13 @@ pub enum Action {
     SaveTheme,
     LoadTheme,
     ShowGuide,
+    ShowYear,
+    /// Everything that the user has set up, in one file.
+    SaveAll,
+    LoadAll,
+    /// Marks a file for the bin, or not.
+    ChooseDownload(String),
+    BinDownloads,
     GuideStep(usize),
     ChooseDate(Date),
     DeleteNote(usize),
@@ -235,6 +245,10 @@ pub enum Switch {
     CoverColors,
     TimeOfDay,
     WeatherWallpaper,
+    Overlay,
+    Peek,
+    ScreenTime,
+    SavePower,
 }
 
 impl Switch {
@@ -267,6 +281,10 @@ impl Switch {
             Switch::CoverColors => &mut settings.cover_colors,
             Switch::TimeOfDay => &mut settings.time_of_day,
             Switch::WeatherWallpaper => &mut settings.weather_wallpaper,
+            Switch::Overlay => &mut settings.overlay,
+            Switch::Peek => &mut settings.peek,
+            Switch::ScreenTime => &mut settings.screen_time,
+            Switch::SavePower => &mut settings.save_power,
         }
     }
 }
@@ -453,6 +471,8 @@ pub enum Look {
     Bars(Vec<f32>, Bars),
     /// Picture from the disk, fills the area.
     Photo(String),
+    /// The same, but nothing of it is cut off.
+    WholePhoto(String),
     Wallpaper(Wallpaper),
     Sky(Sky, bool),
     Cover,
@@ -549,6 +569,13 @@ impl State {
                 *month = month.plus(step);
             }
             (Details::Tray { choosing }, Action::ChooseTray(new)) => *choosing = new,
+            (Details::Downloads(chosen), Action::ChooseDownload(path)) => {
+                if chosen.contains(&path) {
+                    chosen.retain(|known| *known != path);
+                } else {
+                    chosen.push(path);
+                }
+            }
             (Details::Clipboard(filter), Action::Show(new)) => {
                 *filter = new;
                 (self.selected, self.scroll) = (0, 0);
@@ -618,6 +645,10 @@ pub enum Details {
     UpdateReady(String),
     /// Program or group that gets a new name.
     Naming(App),
+    /// Paths of the files that should go to the bin.
+    Downloads(Vec<String>),
+    /// The file selected in Explorer.
+    Peek(File),
     Menu(Vec<menu::Row>),
     /// Volume or brightness from 0 to 1.
     Level {
@@ -676,6 +707,7 @@ impl Details {
                 Details::Countdown { month: date.month }
             }
             Widget::Tray => Details::Tray { choosing: false },
+            Widget::Downloads => Details::Downloads(Vec::new()),
             Widget::Clipboard => Details::Clipboard(Filter::All),
             _ => Details::None,
         }
@@ -704,6 +736,13 @@ pub fn build(widget: Widget, model: &Model, state: &State) -> View {
             groups::naming(&mut view, app, state, &model.settings);
         }
         (Widget::Layouts, _) => groups::layouts(&mut view, model, state),
+        (Widget::ScreenTime, _) => time::screen_time(&mut view, model),
+        (Widget::Year, _) => time::year(&mut view, model),
+        (Widget::Overlay, _) => return time::overlay(model),
+        (Widget::Downloads, Details::Downloads(chosen)) => {
+            time::downloads(&mut view, model, chosen, state.scroll);
+        }
+        (Widget::Peek, Details::Peek(file)) => return time::peek(file),
         (Widget::Edit, _) => groups::edit(&mut view, model),
         (Widget::Shelf, _) => quick::shelf(&mut view, model, state),
         (Widget::Picker, Details::Color(color)) => return quick::picker(*color),
@@ -725,7 +764,7 @@ pub fn build(widget: Widget, model: &Model, state: &State) -> View {
             home::home(&mut view, model, state)
         }
         (Widget::Weather, _) => weather::weather(&mut view, model, &state.input),
-        (Widget::Music, _) => music(&mut view, status),
+        (Widget::Music, _) => music(&mut view, status, model.lyrics.as_deref()),
         (Widget::Tray, Details::Tray { choosing }) => tray_icons(&mut view, model, *choosing),
         (Widget::Bin, Details::Bin { sure }) => bin::bin(&mut view, model, *sure),
         (Widget::Notice, Details::Leaving) => leaving(&mut view, model),
@@ -958,7 +997,7 @@ fn said(symbol: &str, text: &str) -> View {
     view
 }
 
-fn music(view: &mut View, status: &Status) {
+fn music(view: &mut View, status: &Status, words: Option<&Vec<Line>>) {
     let Some(track) = &status.track else {
         return view.message(t("Nic nehraje"));
     };
@@ -1021,6 +1060,33 @@ fn music(view: &mut View, status: &Status) {
             (Font::Small, Align::Right),
             0.6,
         );
+    }
+    if let Some(words) = words {
+        let top = view.card(140.0);
+        let place = area(EDGE + 10.0, top + 10.0, INNER - 20.0, 120.0);
+        lyrics(view, words, track.position, place);
+    }
+}
+
+/// As many lines as fit, the sung one in the middle.
+fn lyrics(view: &mut View, words: &[Line], position: u32, place: Area) {
+    const LINE: f32 = 24.0;
+    let rows = ((place.bottom - place.top) / LINE) as usize;
+    let sung = crate::lyrics::current(words, position);
+    let first = sung.unwrap_or(0) as isize - (rows / 2) as isize;
+    for row in 0..rows {
+        let index = usize::try_from(first + row as isize);
+        let Some((index, (_, text))) = index.ok().and_then(|i| Some((i, words.get(i)?))) else {
+            continue;
+        };
+        let top = place.top + row as f32 * LINE;
+        let line = area(place.left, top, place.right - place.left, LINE);
+        let (font, opacity) = if Some(index) == sung {
+            (Font::Strong, 1.0)
+        } else {
+            (Font::Normal, 0.5)
+        };
+        view.text(line, text, (font, Align::Center), opacity);
     }
 }
 

@@ -14,6 +14,8 @@ pub enum Question {
     PhotoFolder,
     SaveTheme,
     OpenTheme,
+    SaveAll,
+    OpenAll,
     /// Own icon of the program.
     Picture(App),
 }
@@ -41,7 +43,7 @@ fn show(question: &Question) -> Result<String> {
     unsafe {
         CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
         let dialog: IFileDialog = match question {
-            Question::SaveTheme => {
+            Question::SaveTheme | Question::SaveAll => {
                 let dialog: IFileSaveDialog = CoCreateInstance(&FileSaveDialog, None, CLSCTX_ALL)?;
                 dialog.cast()?
             }
@@ -58,6 +60,13 @@ fn show(question: &Question) -> Result<String> {
                 pszName: PCWSTR(name.as_ptr()),
                 pszSpec: w!("*.png;*.ico;*.jpg;*.jpeg;*.webp;*.bmp;*.gif"),
             }])?;
+        } else if matches!(question, Question::SaveAll | Question::OpenAll) {
+            let name = HSTRING::from(t("Záloha ListaUI"));
+            dialog.SetFileTypes(&[COMDLG_FILTERSPEC {
+                pszName: PCWSTR(name.as_ptr()),
+                pszSpec: w!("*.listazaloha"),
+            }])?;
+            dialog.SetDefaultExtension(w!("listazaloha"))?;
         } else {
             let name = HSTRING::from(t("Vzhled ListaUI"));
             dialog.SetFileTypes(&[COMDLG_FILTERSPEC {
@@ -68,6 +77,9 @@ fn show(question: &Question) -> Result<String> {
         }
         if *question == Question::SaveTheme {
             dialog.SetFileName(&HSTRING::from(t("Můj vzhled")))?;
+        }
+        if *question == Question::SaveAll {
+            dialog.SetFileName(&HSTRING::from(t("Moje ListaUI")))?;
         }
         dialog.Show(None)?;
         text(dialog.GetResult()?.GetDisplayName(SIGDN_FILESYSPATH)?)

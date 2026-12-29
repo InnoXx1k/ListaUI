@@ -32,6 +32,8 @@ pub enum Place {
     Above(RECT),
     /// In the middle of the screen.
     Center,
+    /// The upper left corner of the screen.
+    Corner,
 }
 
 impl Place {
@@ -96,7 +98,9 @@ impl Panel {
         let hwnd = window::create(match widget {
             Widget::Settings | Widget::Guide => WINDOW_EX_STYLE(0),
             // Clicks go through to what is under it.
-            Widget::Tip => WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT,
+            Widget::Tip | Widget::Overlay => {
+                WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT
+            }
             _ if !takes_focus(widget) => WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
             _ => WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
         })?;
@@ -245,6 +249,7 @@ impl Panel {
                     middle(rect.top, rect.bottom, height),
                 )
             }
+            Place::Corner => (self.screen.rect.left, self.screen.rect.top),
             // Pushed out of the bar into the free space below.
             Place::Bar(button) if self.dock.edge.is_upright() => {
                 (button.left, middle(button.top, button.bottom, height))
@@ -553,6 +558,8 @@ fn takes_focus(widget: Widget) -> bool {
             | Widget::Preview
             | Widget::Switcher
             | Widget::Picker
+            | Widget::Overlay
+            | Widget::Peek
     )
 }
 

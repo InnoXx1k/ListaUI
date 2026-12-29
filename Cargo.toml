@@ -30,6 +30,7 @@ features = [
     "UI_Notifications",
     "UI_Notifications_Management",
     "UI_ViewManagement",
+    "Wdk_Graphics_Direct3D",
     "Wdk_System_SystemInformation",
     "Wdk_System_SystemServices",
     "Win32_Devices_DeviceAndDriverInstallation",

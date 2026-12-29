@@ -32,6 +32,7 @@ const MONTHS_IN_DATE: [&str; 12] = [
     "listopadu",
     "prosince",
 ];
+pub const SHORT_DAYS: [&str; 7] = ["Po", "Út", "St", "Čt", "Pá", "So", "Ne"];
 const DAYS: [&str; 7] = [
     "pondělí",
     "úterý",
@@ -112,11 +113,16 @@ impl Date {
     }
 
     pub fn weekday(self) -> &'static str {
-        t(DAYS[((self.month.first_weekday() + self.day - 1) % 7) as usize])
+        t(DAYS[self.weekday_index() as usize])
+    }
+
+    /// 0 is Monday.
+    pub fn weekday_index(self) -> i32 {
+        (self.month.first_weekday() + self.day - 1) % 7
     }
 
     pub fn is_weekend(self) -> bool {
-        (self.month.first_weekday() + self.day - 1) % 7 > 4
+        self.weekday_index() > 4
     }
 
     /// Days from this day to the other one.
