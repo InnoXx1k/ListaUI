@@ -4,6 +4,7 @@ use super::notifications::Pause;
 use super::{Action, Look, State, Switch, View};
 use crate::apps::App;
 use crate::bar::{Kind, Widget};
+use crate::bin;
 use crate::graphics::{Align, FOX, Font, area};
 use crate::jump_list::Entry;
 use crate::lang::t;
@@ -59,6 +60,8 @@ pub enum Choice {
     },
     ShowDesktop,
     ClearShelf,
+    /// Asks before it deletes everything.
+    EmptyBin,
     ChooseTrayIcons,
     /// Where to show the weather for.
     City,
@@ -135,6 +138,7 @@ impl Choice {
             Choice::Page { symbol, name, .. } => (symbol, t(name)),
             Choice::ShowDesktop => ("\u{E8FC}", t("Zobrazit plochu")),
             Choice::ClearShelf => ("\u{E74D}", t("Vyprázdnit poličku")),
+            Choice::EmptyBin => ("\u{E74D}", t("Vysypat koš")),
             Choice::ChooseTrayIcons => ("\u{E718}", t("Vybrat ikony pro lištu")),
             Choice::Words(on) => (if *on { "\u{E73E}" } else { "" }, t("Čas slovy")),
             Choice::WriteNotes => ("\u{E70F}", t("Upravit poznámky")),
@@ -219,6 +223,14 @@ pub fn part_rows(kind: Option<Kind>, model: &Model) -> Vec<Row> {
             ],
             Widget::Tray => vec![Choice::ChooseTrayIcons],
             Widget::Shelf => vec![Choice::ClearShelf],
+            Widget::Bin => {
+                let open = page("\u{E8B7}", "Otevřít koš", bin::FOLDER);
+                let mut choices = vec![open, Choice::RemoveTile(Tile::Bin)];
+                if model.bin.files > 0 {
+                    choices.insert(1, Choice::EmptyBin);
+                }
+                choices
+            }
             Widget::Quick => vec![page("\u{E774}", "Nastavení sítě", "ms-settings:network")],
             Widget::Clock => {
                 let mut rows = pauses(model);

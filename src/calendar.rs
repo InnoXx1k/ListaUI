@@ -98,6 +98,19 @@ impl Date {
         }
     }
 
+    pub fn next(self) -> Self {
+        if self.day < self.month.days() {
+            return Self {
+                day: self.day + 1,
+                ..self
+            };
+        }
+        Self {
+            month: self.month.plus(1),
+            day: 1,
+        }
+    }
+
     pub fn weekday(self) -> &'static str {
         t(DAYS[((self.month.first_weekday() + self.day - 1) % 7) as usize])
     }

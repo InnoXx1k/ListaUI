@@ -5,6 +5,7 @@ mod apps;
 mod autostart;
 mod bar;
 mod battery;
+mod bin;
 mod brightness;
 mod calc;
 mod calendar;

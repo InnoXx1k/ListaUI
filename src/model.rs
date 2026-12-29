@@ -4,7 +4,7 @@ use crate::apps::{App, Installed};
 use crate::bar::Slot;
 use crate::clipboard::Entry;
 use crate::notifications::Notifications;
-use crate::planner::{Planner, Timer};
+use crate::planner::{Planned, Planner, Timer};
 use crate::processes::Usage;
 use crate::rates::Rates;
 use crate::settings::Settings;
@@ -14,7 +14,8 @@ use crate::taskband::Mark;
 use crate::update::Update;
 use crate::wallpaper::{Daylight, Motif, Wallpaper};
 use crate::weather::{Sky, Weather};
-use crate::{quick, tray};
+use crate::windows_list::Window;
+use crate::{bin, quick, tray};
 
 #[derive(Clone, PartialEq)]
 pub struct Model {
@@ -28,6 +29,12 @@ pub struct Model {
     pub weather: Weather,
     pub planner: Planner,
     pub timer: Option<Timer>,
+    /// Turning the computer off that was ordered ahead.
+    pub planned: Option<Planned>,
+    /// How much is in the recycle bin.
+    pub bin: bin::Content,
+    /// Open windows for the search, read when it opens.
+    pub windows: Vec<Window>,
     pub notifications: Notifications,
     pub installed: Installed,
     /// What programs show on their buttons.

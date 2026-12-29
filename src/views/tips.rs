@@ -50,6 +50,7 @@ pub fn of_tile(tile: Tile) -> &'static str {
         Tile::Lock => t("Zamkne počítač."),
         Tile::Desktop => t("Schová okna a ukáže plochu, podruhé je vrátí."),
         Tile::Notifications => t("Seznam oznámení."),
+        Tile::Bin => t("Co je v koši a kolik to zabírá. Soubory do něj můžeš přetáhnout."),
     }
 }
 
@@ -100,6 +101,7 @@ pub fn of_button(kind: Kind, model: &Model) -> Option<String> {
             Widget::Weather => t("Počasí a předpověď"),
             Widget::Quick => t("Rychlé nastavení"),
             Widget::Clipboard => t("Schránka"),
+            Widget::Bin => return Some(format!("{}: {}", t("Koš"), super::bin::note(model))),
             Widget::Shelf => t("Polička na soubory"),
             Widget::Keyboard => t("Jazyk klávesnice, kliknutím další"),
             Widget::Tray => t("Aplikace na pozadí"),

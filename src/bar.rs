@@ -10,7 +10,7 @@ use crate::screens::Screen;
 use crate::settings::{DesktopWidget, Dock, Edge, Meter, Settings, Speed, Tile};
 use crate::status::Status;
 use crate::taskband::{self, Progress};
-use crate::{dragging, system, tray, views, window, windows_list};
+use crate::{dragging, stats, system, tray, views, window, windows_list};
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
@@ -73,6 +73,8 @@ pub enum Widget {
     Switcher,
     /// Files put aside.
     Shelf,
+    /// The recycle bin.
+    Bin,
     /// Language of the keyboard.
     Keyboard,
     /// The end of the bar, shows the desktop.
@@ -118,8 +120,9 @@ const METER: f32 = 66.0;
 const SIDE_METER: f32 = 44.0;
 
 impl Kind {
-    /// Space along the bar. The first island grows with the number of `meters`.
-    fn length(self, meters: usize, upright: bool) -> f32 {
+    /// Space along the bar.
+    fn length(self, model: &Model, upright: bool) -> f32 {
+        let meters = model.settings.meters.len();
         match self {
             Kind::Widget(Widget::Start | Widget::Search) | Kind::App(_) | Kind::Pinned(_) => 40.0,
             Kind::Tray(_) => 32.0,
@@ -130,6 +133,8 @@ impl Kind {
                 (Widget::Weather, false) => 62.0,
                 (Widget::Weather | Widget::Battery, true) => 46.0,
                 (Widget::Timer, false) => 58.0,
+                (Widget::Bin, false) if model.bin.files > 0 => 78.0,
+                (Widget::Bin, true) if model.bin.files > 0 => 46.0,
                 (Widget::Music, false) => 180.0,
                 (Widget::Music, true) => 40.0,
                 (Widget::Battery, false) => 62.0,
@@ -137,6 +142,7 @@ impl Kind {
                 (Widget::Clock, true) => 46.0,
                 (
                     Widget::Quick
+                    | Widget::Bin
                     | Widget::Sound
                     | Widget::Clipboard
                     | Widget::Shelf
@@ -793,8 +799,7 @@ impl Bar {
         for button in &mut self.buttons {
             let active = button.windows.iter().copied().any(windows_list::is_active);
             button.active.target = if active { 1.0 } else { 0.0 };
-            let meters = model.settings.meters.len();
-            button.length = button.kind.length(meters, self.edge.is_upright());
+            button.length = button.kind.length(model, self.edge.is_upright());
             if !button.windows.is_empty() {
                 let mut marks = taskband::marks_of(&model.marks, &button.windows);
                 let badge = marks.find_map(|mark| mark.badge.clone());
@@ -1168,18 +1173,18 @@ impl Bar {
                 let symbol = if muted { "\u{E74F}" } else { "\u{E767}" };
                 self.symbol(symbol, place, opacity)?;
             }
+            Kind::Widget(Widget::Bin) if model.bin.files == 0 => {
+                self.symbol("\u{E74D}", place, opacity)?;
+            }
+            Kind::Widget(Widget::Bin) => {
+                let size = stats::bytes(model.bin.bytes as f32);
+                self.symbol_and_text("\u{E74D}", &size, place, opacity)?;
+            }
             Kind::Widget(Widget::Battery) => {
                 if let Some(battery) = status.battery {
                     let text = format!("{} %", battery.percent);
-                    let (icon, text_place, align) = if upright {
-                        let text = area(x, y + 26.0, width, 16.0);
-                        (area(x, y + 4.0, width, 24.0), text, Align::Center)
-                    } else {
-                        let text = area(x + 27.0, y, width - 27.0, height);
-                        (area(x, y, 28.0, height), text, Align::Left)
-                    };
-                    self.symbol(&battery_symbol(battery.percent), icon, opacity)?;
-                    self.text(&text, (Font::Small, align), text_place, opacity)?;
+                    let symbol = battery_symbol(battery.percent);
+                    self.symbol_and_text(&symbol, &text, place, opacity)?;
                 }
             }
             Kind::Widget(Widget::Clock) => {
@@ -1347,6 +1352,21 @@ impl Bar {
         )
     }
 
+    /// The text is next to the symbol, or below it in a bar on the side.
+    fn symbol_and_text(&self, symbol: &str, text: &str, place: Area, opacity: f32) -> Result<()> {
+        let (x, y) = (place.left, place.top);
+        let (width, height) = (place.right - x, place.bottom - y);
+        let (icon, text_place, align) = if self.edge.is_upright() {
+            let text = area(x, y + 26.0, width, 16.0);
+            (area(x, y + 4.0, width, 24.0), text, Align::Center)
+        } else {
+            let text = area(x + 27.0, y, width - 27.0, height);
+            (area(x, y, 28.0, height), text, Align::Left)
+        };
+        self.symbol(symbol, icon, opacity)?;
+        self.text(text, (Font::Small, align), text_place, opacity)
+    }
+
     fn symbol(&self, symbol: &str, place: Area, opacity: f32) -> Result<()> {
         self.text(symbol, (Font::Symbol, Align::Center), place, opacity)
     }
@@ -1392,6 +1412,7 @@ fn last_island(model: &Model) -> Vec<Kind> {
         Tile::Clipboard => Kind::Widget(Widget::Clipboard),
         Tile::Sound => Kind::Widget(Widget::Sound),
         Tile::Battery => Kind::Widget(Widget::Battery),
+        Tile::Bin => Kind::Widget(Widget::Bin),
         other => Kind::Tile(other),
     }));
     last.push(Kind::Widget(Widget::Quick));

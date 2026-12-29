@@ -168,10 +168,11 @@ pub enum Tile {
     Lock,
     Desktop,
     Notifications,
+    Bin,
 }
 
 impl Tile {
-    pub const ALL: [Tile; 26] = [
+    pub const ALL: [Tile; 27] = [
         Tile::Wifi,
         Tile::Bluetooth,
         Tile::Airplane,
@@ -198,6 +199,7 @@ impl Tile {
         Tile::Lock,
         Tile::Desktop,
         Tile::Notifications,
+        Tile::Bin,
     ];
 
     /// Adds the tile after the others, or takes it away.
@@ -406,6 +408,8 @@ pub struct Settings {
     pub clock_in_words: bool,
     pub language: Language,
     pub guide_seen: bool,
+    /// How many times new parts were added to older settings.
+    pub news: u32,
     /// Version that ran the last time.
     pub version: String,
 }
@@ -424,7 +428,8 @@ impl Default for Settings {
             show_meters: true,
             show_keyboard: true,
             show_corner: true,
-            tiles: vec![Tile::Clipboard, Tile::Sound, Tile::Battery],
+            tiles: vec![Tile::Bin, Tile::Clipboard, Tile::Sound, Tile::Battery],
+            news: 0,
             quick_tiles: Tile::ALL[..12].to_vec(),
             bar_order: Vec::new(),
             badges: true,
@@ -479,6 +484,14 @@ impl Settings {
         load(FILE)
     }
 
+    /// Shows what came with a new version to those who have used an older one.
+    pub fn add_news(&mut self) {
+        if self.news < 1 && !self.tiles.contains(&Tile::Bin) {
+            self.tiles.insert(0, Tile::Bin);
+        }
+        self.news = 1;
+    }
+
     pub fn dock(&self) -> Dock {
         Dock {
             edge: self.edge,
@@ -514,6 +527,7 @@ impl Settings {
             seen_until: other.seen_until,
             quiet_until: other.quiet_until,
             guide_seen: other.guide_seen,
+            news: other.news,
             version: other.version,
             ..self
         }

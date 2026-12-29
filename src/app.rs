@@ -2,6 +2,7 @@
 
 use crate::apps::{self, APPS_FOLDER, App as Program, Apps, Owner};
 use crate::bar::{self, Bar, Kind, Widget};
+use crate::bin::Bin;
 use crate::brightness::Brightness;
 use crate::clipboard::{self, Clipboard, Content};
 use crate::desktop::{self, Placement};
@@ -16,7 +17,7 @@ use crate::notifications::{Center, Notification};
 use crate::panel::{Panel, Place};
 use crate::photos::Photos;
 use crate::picker::Picker;
-use crate::planner::{Planner, Timer};
+use crate::planner::{Planned, Planner, Timer};
 use crate::processes::Processes;
 use crate::quick::{Part, Quick};
 use crate::rates::Exchange;
@@ -36,7 +37,7 @@ use crate::tray::{self, Click, Tray};
 use crate::update::{Update, Updates};
 use crate::views::menu::{Choice, Row, part_rows, pauses};
 use crate::views::notifications::Pause;
-use crate::views::{Action, Details, Page, Slide, State, Switch, Tab, quick, tips};
+use crate::views::{Action, Details, Page, Slide, State, Switch, Tab, quick, search, tips};
 use crate::wallpaper::{self, Motif, Wallpaper};
 use crate::weather::Forecast;
 use crate::windows_list::Window;
@@ -100,6 +101,7 @@ pub struct App {
     tray: Tray,
     exchange: Exchange,
     dialogs: Dialogs,
+    bin: Bin,
     photos: Photos,
     spectrum: Spectrum,
     snowfall: Snowfall,
@@ -193,6 +195,7 @@ impl App {
         let mut settings = Settings::load()?;
         // Older versions had no guide, but they took over the pinned apps.
         settings.guide_seen |= settings.took_pins;
+        settings.add_news();
         system::free_taskbar_space(&mut settings)?;
         lang::choose(settings.language);
         let clipboard = Clipboard::load()?;
@@ -217,6 +220,9 @@ impl App {
                 weather: Default::default(),
                 planner: Planner::load()?,
                 timer: None,
+                planned: None,
+                bin: Default::default(),
+                windows: Vec::new(),
                 notifications: Default::default(),
                 installed: apps.get(),
                 marks: Vec::new(),
@@ -243,6 +249,7 @@ impl App {
             tray,
             exchange: Exchange::default(),
             dialogs: Dialogs::default(),
+            bin: Bin::start(),
             photos: Photos::default(),
             spectrum: Spectrum::default(),
             snowfall: Snowfall::default(),
@@ -360,6 +367,10 @@ impl App {
         self.model.marks = taskband::marks();
         self.model.keyboard = keyboard::language();
         self.model.rates = self.exchange.get();
+        self.model.bin = self.bin.get();
+        if let Some(error) = self.bin.take_error() {
+            self.notify(fill(t("Nepovedlo se: {}"), &[&error]))?;
+        }
         self.model.photo = self.photos.current(self.model.settings.photos.as_ref());
         self.take_answers()?;
         self.model.quick = self.quick.get();
@@ -481,13 +492,43 @@ impl App {
         }
         if let Some(event) = self.model.planner.starting() {
             self.model.planner.save()?;
-            self.notify(fill(t("Začíná: {}"), &[&event]))?;
+            let text = if event.reminder {
+                t("Připomínka: {}")
+            } else {
+                t("Začíná: {}")
+            };
+            self.notify(fill(text, &[&event.text]))?;
         }
+        self.follow_plan()?;
         if let Some((_, polls)) = &mut self.notice {
             *polls -= 1;
             if *polls == 0 {
                 self.notice = None;
             }
+        }
+        Ok(())
+    }
+
+    /// Turns the computer off when it was ordered, and warns before it.
+    fn follow_plan(&mut self) -> Result<()> {
+        const WARNING: u64 = 60;
+        let Some(planned) = &mut self.model.planned else {
+            return Ok(());
+        };
+        let before = planned.timer.left;
+        let how = planned.how;
+        if planned.timer.tick() {
+            self.model.planned = None;
+            self.notice = None;
+            return system::leave(how);
+        }
+        if before > WARNING && planned.timer.left <= WARNING {
+            self.show_notice(Details::Leaving, WARNING as u32 * 5)?;
+        }
+        if let Some((panel, _)) = &mut self.notice
+            && panel.state.details == Details::Leaving
+        {
+            panel.rebuild(&self.model)?;
         }
         Ok(())
     }
@@ -1316,6 +1357,10 @@ impl App {
     fn drop_files(&mut self, window: HWND, point: (i32, i32), files: Vec<String>) -> Result<()> {
         let bar = self.bars.iter().find(|bar| bar.hwnd == window);
         let kind = bar.and_then(|bar| Some((bar, bar.kind_on_screen(point)?)));
+        if matches!(kind, Some((_, Kind::Widget(Widget::Bin)))) {
+            self.bin.add(files);
+            return Ok(());
+        }
         let program = match kind {
             Some((bar, Kind::App(window))) => Some(self.program(&bar.owner_of(window))),
             Some((_, Kind::Pinned(number))) => self.pinned(number).cloned(),
@@ -1826,6 +1871,45 @@ impl App {
                 }
             }
             Action::StopTimer => self.model.timer = None,
+            Action::Timer(minutes) => {
+                self.close_panels();
+                self.model.timer = Some(Timer::start(minutes as u64));
+            }
+            Action::Remind(text, minutes) => {
+                self.close_panels();
+                self.model.planner.remind(search::moment(minutes), text);
+                self.model.planner.save()?;
+            }
+            Action::PlanLeaving(how @ (Leave::Lock | Leave::Sleep), 0) => {
+                self.close_panels();
+                system::leave(how)?;
+            }
+            Action::PlanLeaving(how, minutes) => {
+                // Time to change one's mind.
+                const SECONDS: u64 = 10;
+                self.close_panels();
+                let timer = Timer::of_seconds((minutes as u64 * 60).max(SECONDS));
+                self.model.planned = Some(Planned { how, timer });
+                self.show_notice(Details::Leaving, NOTICE_POLLS)?;
+            }
+            Action::CancelLeaving => {
+                self.close_panels();
+                self.model.planned = None;
+                self.notice = None;
+            }
+            Action::LeaveNow => {
+                if let Some(planned) = self.model.planned.take() {
+                    system::leave(planned.how)?;
+                }
+            }
+            Action::SetVolume(level) => {
+                self.close_panels();
+                sound::set_volume(level)?;
+            }
+            Action::EmptyBin => {
+                self.bin.empty();
+                self.close_panels();
+            }
             Action::ToggleTodo(index) => {
                 let todo = &mut self.model.planner.todos[index];
                 todo.done = !todo.done;
@@ -2234,6 +2318,8 @@ impl App {
         match widget {
             Widget::Start | Widget::Search => {
                 self.model.recent = apps::recent_files()?;
+                let windows = windows_list::open_windows()?.into_iter();
+                self.model.windows = windows.map(windows_list::describe).collect();
                 self.apps.refresh();
             }
             Widget::Clock | Widget::Notifications => self.center.refresh(),
@@ -2520,11 +2606,10 @@ impl App {
             Choice::ShowDesktop => system::show_desktop(),
             Choice::ClearShelf => return self.try_to_perform(Action::ClearShelf),
             Choice::ChooseTrayIcons => {
-                let index = self.bars.iter().position(|bar| bar.screen == screen);
-                if let Some(index) = index {
-                    self.toggle_panel(index, Widget::Tray, Kind::Widget(Widget::Tray))?;
-                    return self.try_to_perform(Action::ChooseTray(true));
-                }
+                return self.open_from_menu(screen, Widget::Tray, Action::ChooseTray(true));
+            }
+            Choice::EmptyBin => {
+                return self.open_from_menu(screen, Widget::Bin, Action::AskEmptyBin(true));
             }
             Choice::Words(on) => {
                 settings.clock_in_words = !on;
@@ -2560,6 +2645,16 @@ impl App {
             Choice::Quit => unsafe { PostQuitMessage(0) },
         }
         self.model.settings.save()
+    }
+
+    /// Opens the panel of a button on the bar and does something in it.
+    fn open_from_menu(&mut self, screen: Screen, widget: Widget, action: Action) -> Result<()> {
+        let index = self.bars.iter().position(|bar| bar.screen == screen);
+        if let Some(index) = index {
+            self.toggle_panel(index, widget, Kind::Widget(widget))?;
+            self.try_to_perform(action)?;
+        }
+        Ok(())
     }
 
     /// Settings of a widget open next to it, or above the bar when they were
@@ -2624,7 +2719,7 @@ fn show_next(windows: &[HWND]) {
 fn takes_files(kind: Kind) -> bool {
     matches!(
         kind,
-        Kind::App(_) | Kind::Pinned(_) | Kind::Widget(Widget::Shelf)
+        Kind::App(_) | Kind::Pinned(_) | Kind::Widget(Widget::Shelf | Widget::Bin)
     )
 }
 

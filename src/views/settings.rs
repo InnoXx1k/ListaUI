@@ -155,7 +155,7 @@ fn last_page(rows: &[Row]) -> usize {
 fn sidebar(view: &mut View, model: &Model, page: Page, searching: bool) {
     for (index, target) in Page::ALL.into_iter().enumerate() {
         let look = Look::Row {
-            symbol: target.symbol(),
+            symbol: target.symbol().into(),
             text: target.name().into(),
             note: String::new(),
             selected: page == target && !searching,
@@ -163,9 +163,9 @@ fn sidebar(view: &mut View, model: &Model, page: Page, searching: bool) {
         let place = area(EDGE, TOP + index as f32 * 42.0, SIDEBAR, 36.0);
         view.add(place, look, Some(Action::Page(target)));
     }
-    let mut button = |bottom: f32, symbol, text: &str, action| {
+    let mut button = |bottom: f32, symbol: &str, text: &str, action| {
         let look = Look::Row {
-            symbol,
+            symbol: symbol.into(),
             text: text.into(),
             note: String::new(),
             selected: false,
@@ -731,7 +731,7 @@ fn pictures(view: &mut View, top: f32, motifs: &[Motif], model: &Model) {
 
 fn profile(view: &mut View, top: f32, index: usize, name: &str, used: bool) {
     let look = Look::Row {
-        symbol: if used { "\u{E73E}" } else { "\u{E77B}" },
+        symbol: if used { "\u{E73E}" } else { "\u{E77B}" }.into(),
         text: name.into(),
         note: String::new(),
         selected: used,

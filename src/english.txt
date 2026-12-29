@@ -1024,3 +1024,131 @@ Pixelové město
 Pixel city
 Pixelová krajina
 Pixel hills
+Zrušit naplánované vypnutí
+Cancel the planned shutdown
+Vypnout počítač
+Shut down
+Restartovat počítač
+Restart
+Uspat počítač
+Sleep
+Zamknout počítač
+Lock
+v {}
+at {}
+Hlasitost {} %
+Volume {}%
+Světlý režim
+Light mode
+Koš
+Recycle bin
+Vypnuto
+Off
+Časovač na {} min
+Timer for {} min
+zítra v {}
+tomorrow at {}
+pozítří v {}
+in two days at {}
+Připomenout: {}
+Remind: {}
+Připomínka: {}
+Reminder: {}
+Obrazovka
+Display
+Napájení a spánek
+Power and sleep
+Úložiště
+Storage
+Více oken
+Multitasking
+Aktivace
+Activation
+Odstraňování potíží
+Troubleshoot
+Obnovení
+Recovery
+Vzdálená plocha
+Remote Desktop
+Bluetooth a zařízení
+Bluetooth and devices
+Tiskárny a skenery
+Printers and scanners
+Myš
+Mouse
+Touchpad
+Touchpad
+Pero
+Pen
+Automatické přehrávání
+AutoPlay
+USB
+USB
+Síť a internet
+Network and internet
+Wi-Fi
+Wi-Fi
+Ethernet
+Ethernet
+VPN
+VPN
+Proxy
+Proxy
+Mobilní hotspot
+Mobile hotspot
+Režim Letadlo
+Airplane mode
+Barvy
+Colors
+Motivy
+Themes
+Zamykací obrazovka
+Lock screen
+Písma
+Fonts
+Výchozí aplikace
+Default apps
+Aplikace po spuštění
+Startup apps
+Možnosti přihlášení
+Sign-in options
+Datum a čas
+Date and time
+Jazyk a oblast
+Language and region
+Soukromí a zabezpečení
+Privacy and security
+Windows Update
+Windows Update
+Prázdný
+Empty
+Položek: {} · {}
+Items: {} · {}
+Otevřít
+Open
+Smazat všechno natrvalo?
+Delete everything for good?
+Vysypat
+Empty
+Vysypat koš
+Empty the bin
+Otevřít koš
+Open the bin
+Vypnutí je zrušené
+The shutdown is cancelled
+Počítač se vypne
+The computer will shut down
+Počítač se restartuje
+The computer will restart
+Odhlášení
+Signing out
+Počítač se uspí
+The computer will sleep
+Hned
+Now
+Otevřené okno
+Open window
+Co je v koši a kolik to zabírá. Soubory do něj můžeš přetáhnout.
+What is in the bin and how much space it takes. You can drag files into it.
+Zapnuto
+On

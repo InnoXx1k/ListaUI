@@ -48,6 +48,11 @@ pub fn t(czech: &'static str) -> &'static str {
     }
 }
 
+#[cfg(test)]
+pub fn has_english(czech: &str) -> bool {
+    TEXTS.contains_key(czech)
+}
+
 /// Puts the values in place of `{}`.
 pub fn fill(text: &str, values: &[&dyn Display]) -> String {
     let mut parts = text.split("{}");

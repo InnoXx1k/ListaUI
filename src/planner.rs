@@ -2,6 +2,7 @@
 
 use crate::calendar::{self, Date};
 use crate::settings;
+use crate::system::Leave;
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant};
 use windows::core::Result;
@@ -22,6 +23,9 @@ pub struct Event {
     pub text: String,
     /// The user has already been told that it starts.
     pub announced: bool,
+    /// Written into the search, not into the calendar.
+    #[serde(default)]
+    pub reminder: bool,
 }
 
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
@@ -58,19 +62,31 @@ impl Planner {
             time,
             text: words.join(" "),
             announced: past || time.is_none(),
+            reminder: false,
         });
         self.events.sort_by_key(|event| (event.date, event.time));
     }
 
-    /// Text of an event that starts just now.
-    pub fn starting(&mut self) -> Option<String> {
+    pub fn remind(&mut self, (date, minute): (Date, u16), text: String) {
+        self.events.push(Event {
+            date,
+            time: Some(minute),
+            text,
+            announced: false,
+            reminder: true,
+        });
+        self.events.sort_by_key(|event| (event.date, event.time));
+    }
+
+    /// An event that starts just now.
+    pub fn starting(&mut self) -> Option<Event> {
         let now = (calendar::today(), calendar::minute_of_day());
         let mut events = self.events.iter_mut();
         let event = events.find(|event| {
             !event.announced && event.time.is_some_and(|time| (event.date, time) <= now)
         })?;
         event.announced = true;
-        Some(event.text.clone())
+        Some(event.clone())
     }
 }
 
@@ -84,6 +100,13 @@ fn parse_time(word: &str) -> Option<u16> {
     (hours < 24 && minutes < 60).then_some(hours * 60 + minutes)
 }
 
+/// The computer turns off or restarts at this time.
+#[derive(Clone, PartialEq)]
+pub struct Planned {
+    pub how: Leave,
+    pub timer: Timer,
+}
+
 #[derive(Clone, PartialEq)]
 pub struct Timer {
     pub total: Duration,
@@ -94,7 +117,11 @@ pub struct Timer {
 
 impl Timer {
     pub fn start(minutes: u64) -> Self {
-        let total = Duration::from_secs(minutes * 60);
+        Self::of_seconds(minutes * 60)
+    }
+
+    pub fn of_seconds(seconds: u64) -> Self {
+        let total = Duration::from_secs(seconds);
         Self {
             total,
             end: Instant::now() + total,

@@ -1,6 +1,7 @@
 //! What each panel contains. A view is a list of items; the canvas draws it
 //! and uses the same list to find what was clicked.
 
+mod bin;
 mod clipboard;
 pub mod desktop;
 pub mod extras;
@@ -8,6 +9,7 @@ mod home;
 pub mod menu;
 pub mod notifications;
 pub mod quick;
+pub mod search;
 pub mod settings;
 mod start;
 mod system;
@@ -123,6 +125,19 @@ pub enum Action {
     ChangeMinutes(i32),
     StartTimer,
     StopTimer,
+    /// Starts a timer for so many minutes.
+    Timer(u32),
+    /// Reminds of the text in so many minutes.
+    Remind(String, u32),
+    /// Turns the computer off in so many minutes.
+    PlanLeaving(Leave, u32),
+    CancelLeaving,
+    /// Skips the rest of the waiting.
+    LeaveNow,
+    SetVolume(f32),
+    /// Asks whether to really delete everything in the bin.
+    AskEmptyBin(bool),
+    EmptyBin,
     ToggleTodo(usize),
     DeleteTodo(usize),
     DeleteEvent(usize),
@@ -348,7 +363,7 @@ pub enum Look {
         selected: bool,
     },
     Row {
-        symbol: &'static str,
+        symbol: String,
         text: String,
         note: String,
         selected: bool,
@@ -494,6 +509,7 @@ impl State {
                 self.scroll = 0;
             }
             (Details::Quick(mode), Action::ChooseTiles(new)) => *mode = new,
+            (Details::Bin { sure }, Action::AskEmptyBin(new)) => *sure = new,
             (Details::Guide(step), Action::GuideStep(new)) => *step = new,
             (Details::Countdown { month, .. }, Action::ChangeMonth(step)) => {
                 *month = month.plus(step);
@@ -558,6 +574,12 @@ pub enum Details {
         choosing: bool,
     },
     Notice(String),
+    /// The computer is about to turn off.
+    Leaving,
+    Bin {
+        /// The user is asked before everything is deleted.
+        sure: bool,
+    },
     /// Version that can be installed.
     UpdateReady(String),
     Menu(Vec<menu::Row>),
@@ -604,6 +626,7 @@ impl Details {
             }
             Widget::Settings => Details::Page(Page::Look),
             Widget::Quick => Details::Quick(quick::Mode::Use),
+            Widget::Bin => Details::Bin { sure: false },
             Widget::Wifi => Details::Networks(Networks::Found(Vec::new())),
             Widget::Guide => Details::Guide(0),
             Widget::Countdown => {
@@ -657,6 +680,8 @@ pub fn build(widget: Widget, model: &Model, state: &State) -> View {
         (Widget::Weather, _) => weather::weather(&mut view, model, &state.input),
         (Widget::Music, _) => music(&mut view, status),
         (Widget::Tray, Details::Tray { choosing }) => tray_icons(&mut view, model, *choosing),
+        (Widget::Bin, Details::Bin { sure }) => bin::bin(&mut view, model, *sure),
+        (Widget::Notice, Details::Leaving) => leaving(&mut view, model),
         (Widget::Notice, Details::Notice(text)) => notice(&mut view, text),
         (Widget::Notice, Details::UpdateReady(version)) => update_ready(&mut view, version),
         (Widget::Indicator, Details::Level { symbol, value }) => return level(symbol, *value),
@@ -815,7 +840,7 @@ fn sound(view: &mut View, status: &Status, outputs: &[Output], apps: &[AppVolume
         for output in outputs.iter().take(6) {
             let top = view.block(38.0);
             let look = Look::Row {
-                symbol: "\u{E7F5}",
+                symbol: "\u{E7F5}".into(),
                 text: output.name.clone(),
                 note: String::new(),
                 selected: output.used,
@@ -988,4 +1013,26 @@ fn notice(view: &mut View, text: &str) {
     view.text(place, text, (Font::Strong, Align::Left), 1.0);
     let place = area(EDGE + INNER - 40.0, top + 13.0, 30.0, 30.0);
     view.button(place, "\u{E711}", Font::Symbol, false, Action::Close);
+}
+
+/// How long remains until the computer turns off.
+fn leaving(view: &mut View, model: &Model) {
+    let Some(planned) = &model.planned else {
+        return view.message(t("Vypnutí je zrušené"));
+    };
+    let what = match planned.how {
+        Leave::ShutDown => t("Počítač se vypne"),
+        Leave::Restart => t("Počítač se restartuje"),
+        Leave::SignOut => t("Odhlášení"),
+        Leave::Sleep | Leave::Lock => t("Počítač se uspí"),
+    };
+    view.title(what, "");
+    let top = view.card(50.0);
+    let place = area(EDGE, top, INNER, 50.0);
+    let left = minutes(planned.timer.left as u32);
+    view.text(place, &left, (Font::Title, Align::Center), 1.0);
+    view.buttons(&[
+        (t("Zrušit"), Action::CancelLeaving),
+        (t("Hned"), Action::LeaveNow),
+    ]);
 }

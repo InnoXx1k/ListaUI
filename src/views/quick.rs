@@ -121,6 +121,10 @@ pub fn look(tile: Tile, model: &Model) -> Look {
             let show = Action::ShowPanel(Widget::Notifications);
             plain(symbol, t("Oznámení"), false, show)
         }
+        Tile::Bin => {
+            let show = Action::ShowPanel(Widget::Bin);
+            plain("\u{E74D}", t("Koš"), false, show)
+        }
         Tile::Project => {
             let show = Action::ShowPanel(Widget::Project);
             plain("\u{EBC6}", t("Promítat"), false, show)
@@ -366,7 +370,7 @@ fn row(
 ) {
     let top = view.block(38.0);
     let look = Item::Row {
-        symbol,
+        symbol: symbol.into(),
         text: text.into(),
         note,
         selected,

@@ -40,7 +40,7 @@ fn choose_city(view: &mut View, model: &Model, input: &str) {
     for city in found.clone() {
         let top = view.block(38.0);
         let look = Look::Row {
-            symbol: "\u{E753}",
+            symbol: "\u{E753}".into(),
             text: city.name.clone(),
             note: city.admin1.clone(),
             selected: false,

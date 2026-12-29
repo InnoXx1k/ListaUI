@@ -1,14 +1,16 @@
 //! Start: search, pinned programs and recent files, and ways to turn the
 //! computer off.
 
+use super::search::{self, Found};
 use super::{Action, Look, State, Switch, View};
-use crate::apps::{App, search};
+use crate::apps::{App, plain, search};
 use crate::calc;
 use crate::graphics::{Align, Area, FOX, Font, area};
 use crate::http::encode;
 use crate::lang::{fill, t};
 use crate::model::Model;
 use crate::system::{Leave, user_name};
+use crate::windows_list::Window;
 use windows::Win32::UI::Input::KeyboardAndMouse::VK_RETURN;
 
 const WIDTH: f32 = 500.0;
@@ -76,7 +78,7 @@ pub fn search_only(model: &Model, state: &State) -> View {
         recent_heading(&mut view, &mut top, model);
         for file in shown_files(model) {
             let place = area(EDGE, top, INNER, ROW - 4.0);
-            result(&mut view, place, file, false);
+            result(&mut view, place, file);
             top += ROW;
         }
     }
@@ -129,7 +131,7 @@ fn overview(view: &mut View, model: &Model, scroll: usize) {
             let left = EDGE + (index % 2) as f32 * INNER / 2.0;
             let row = top + (index / 2) as f32 * 38.0;
             let place = area(left, row, INNER / 2.0 - 6.0, 36.0);
-            result(view, place, file, false);
+            result(view, place, file);
         }
     }
 }
@@ -180,10 +182,7 @@ fn launcher(view: &mut View, place: Area, path: &str) {
     view.add(place, Look::Hover, Some(Action::Launch(path.to_string())));
 }
 
-fn result(view: &mut View, place: Area, app: &App, selected: bool) {
-    if selected {
-        view.add(place, Look::Outline, None);
-    }
+fn result(view: &mut View, place: Area, app: &App) {
     launcher(view, place, &app.path);
     let icon = area(place.left + 8.0, place.top + 6.0, 24.0, 24.0);
     view.icon(icon, &app.path, &app.name);
@@ -197,9 +196,72 @@ fn result(view: &mut View, place: Area, app: &App, selected: bool) {
     view.text(text, &app.name, (Font::Normal, Align::Left), 1.0);
 }
 
+/// One line of what was found.
+enum Line<'a> {
+    App(&'a App),
+    Window(&'a Window),
+    Other(Found),
+    /// Says that the rates of currencies are on their way.
+    Waiting(String),
+}
+
 fn results(view: &mut View, model: &Model, state: &State) {
-    let text = state.input.trim();
-    let found = search(&model.installed.apps, text);
+    if let Some(error) = &model.installed.error {
+        let place = area(EDGE, view.height - 88.0, INNER, 24.0);
+        let text = fill(t("Aplikace se nenačetly: {}"), &[error]);
+        view.text(place, &text, (Font::Small, Align::Center), 0.7);
+    }
+    let lines = lines(state.input.trim(), model);
+    view.count = lines.len();
+    view.visible = ROWS;
+    let shown = lines.iter().enumerate().skip(state.scroll).take(ROWS);
+    for (row, (index, line)) in shown.enumerate() {
+        let place = area(EDGE, 72.0 + row as f32 * ROW, INNER, ROW - 4.0);
+        let action = one_line(view, model, place, line);
+        if index == state.selected {
+            view.add(place, Look::Outline, None);
+            view.keys = action
+                .map(|action| (VK_RETURN, false, action))
+                .into_iter()
+                .collect();
+        }
+    }
+}
+
+/// Everything that fits the text, the best first.
+fn lines<'a>(text: &str, model: &'a Model) -> Vec<Line<'a>> {
+    const FIRST_APPS: usize = 5;
+    const WINDOWS: usize = 3;
+    let mut lines = Vec::new();
+    match calc::answer(text, &model.rates) {
+        Some(answer) => lines.push(Line::Other(Found {
+            symbol: "\u{E8EF}".into(),
+            text: format!("= {answer}"),
+            note: t("Enter zkopíruje").into(),
+            action: Action::CopyText(answer),
+        })),
+        None if calc::needs_rates(text) => lines.push(Line::Waiting(match &model.rates.error {
+            Some(error) => fill(t("Kurzy se nenačetly: {}"), &[error]),
+            None => t("Načítám kurzy ČNB…").into(),
+        })),
+        None => {}
+    }
+    lines.extend(search::orders(text, model).into_iter().map(Line::Other));
+    let mut apps = search(&model.installed.apps, text).into_iter();
+    lines.extend(apps.by_ref().take(FIRST_APPS).map(Line::App));
+    let wanted = plain(text);
+    let windows = model.windows.iter();
+    let windows = windows.filter(|window| plain(&window.title).contains(&wanted));
+    lines.extend(windows.take(WINDOWS).map(Line::Window));
+    // An order to turn a tile on or off already shows it.
+    for found in search::tiles(text, model)
+        .into_iter()
+        .chain(search::pages(text))
+        .chain(search::copied(text, model))
+    {
+        lines.push(Line::Other(found));
+    }
+    lines.extend(apps.map(Line::App));
     // Windows searches the files, the browser searches the web.
     let query = encode(text);
     let elsewhere = [
@@ -214,70 +276,55 @@ fn results(view: &mut View, model: &Model, state: &State) {
             format!("https://www.google.com/search?q={query}"),
         ),
     ];
-    if let Some(error) = &model.installed.error {
-        let place = area(EDGE, view.height - 88.0, INNER, 24.0);
-        let text = fill(t("Aplikace se nenačetly: {}"), &[error]);
-        view.text(place, &text, (Font::Small, Align::Center), 0.7);
-    }
-    // The answer goes first, but only when there is one.
-    let answer = calc::answer(text, &model.rates);
-    let is_waiting = answer.is_none() && calc::needs_rates(text);
-    let first = usize::from(answer.is_some() || is_waiting);
-    view.count = first + found.len() + elsewhere.len();
-    view.visible = ROWS;
-    let rows = (0..view.count).skip(state.scroll).take(ROWS);
-    for (line, index) in rows.enumerate() {
-        let place = area(EDGE, 72.0 + line as f32 * ROW, INNER, ROW - 4.0);
-        let selected = index == state.selected;
-        if index < first {
-            let action = answer.clone().map(Action::CopyText);
-            let error = model.rates.error.as_ref();
-            let (text, note) = match (&answer, error) {
-                (Some(answer), _) => (format!("= {answer}"), t("Enter zkopíruje").to_string()),
-                (None, Some(error)) => (fill(t("Kurzy se nenačetly: {}"), &[error]), String::new()),
-                (None, None) => (t("Načítám kurzy ČNB…").into(), String::new()),
-            };
-            let look = Look::Row {
-                symbol: "\u{E8EF}",
-                text,
-                note,
-                selected: false,
-            };
-            view.add(place, look, action.clone());
-            if selected {
-                view.add(place, Look::Outline, None);
-                view.keys = action
-                    .map(|copy| (VK_RETURN, false, copy))
-                    .into_iter()
-                    .collect();
-            }
-            continue;
-        }
-        let index = index - first;
-        let target = if let Some(app) = found.get(index) {
-            result(view, place, app, selected);
+    lines.extend(elsewhere.map(|(symbol, name, target)| {
+        Line::Other(Found {
+            symbol: symbol.into(),
+            text: format!("{name}: {text}"),
+            note: String::new(),
+            action: Action::Launch(target),
+        })
+    }));
+    lines
+}
+
+/// Returns what a click on the line does.
+fn one_line(view: &mut View, model: &Model, place: Area, line: &Line) -> Option<Action> {
+    let row = |symbol: &str, text: &str, note: &str| Look::Row {
+        symbol: symbol.into(),
+        text: text.into(),
+        note: note.into(),
+        selected: false,
+    };
+    match line {
+        Line::App(app) => {
+            result(view, place, app);
             let pinned = model.settings.pinned.contains(app);
             let pin = Action::PinApp((*app).clone());
             let symbol = if pinned { "\u{E77A}" } else { "\u{E718}" };
             let place = area(place.right - 34.0, place.top + 4.0, 28.0, 28.0);
             view.button(place, symbol, Font::SmallSymbol, false, pin);
-            app.path.clone()
-        } else {
-            let (symbol, name, target) = &elsewhere[index - found.len()];
-            let look = Look::Row {
-                symbol,
-                text: format!("{name}: {text}"),
-                note: String::new(),
-                selected: false,
-            };
-            view.add(place, look, Some(Action::Launch(target.clone())));
-            if selected {
-                view.add(place, Look::Outline, None);
-            }
-            target.clone()
-        };
-        if selected {
-            view.keys = vec![(VK_RETURN, false, Action::Launch(target))];
+            Some(Action::Launch(app.path.clone()))
+        }
+        Line::Window(window) => {
+            let show = Action::ShowWindow(window.hwnd);
+            view.add(place, Look::Hover, Some(show.clone()));
+            let icon = area(place.left + 8.0, place.top + 6.0, 24.0, 24.0);
+            view.icon(icon, &window.path, &window.title);
+            let width = place.right - place.left;
+            let text = area(place.left + 42.0, place.top, width - 150.0, ROW - 4.0);
+            view.text(text, &window.title, (Font::Normal, Align::Left), 1.0);
+            let note = area(place.right - 104.0, place.top, 94.0, ROW - 4.0);
+            view.text(note, t("Otevřené okno"), (Font::Small, Align::Right), 0.6);
+            Some(show)
+        }
+        Line::Other(found) => {
+            let look = row(&found.symbol, &found.text, &found.note);
+            view.add(place, look, Some(found.action.clone()));
+            Some(found.action.clone())
+        }
+        Line::Waiting(text) => {
+            view.add(place, row("\u{E8EF}", text, ""), None);
+            None
         }
     }
 }

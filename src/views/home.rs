@@ -178,7 +178,7 @@ fn todo_list(view: &mut View, model: &Model, state: &State) {
     for (index, todo) in visible {
         let top = view.block(38.0);
         let look = Look::Row {
-            symbol: if todo.done { "\u{E73E}" } else { "\u{E739}" },
+            symbol: if todo.done { "\u{E73E}" } else { "\u{E739}" }.into(),
             text: todo.text.clone(),
             note: String::new(),
             selected: false,
