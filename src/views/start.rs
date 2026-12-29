@@ -214,6 +214,7 @@ fn results(view: &mut View, model: &Model, state: &State) {
     let lines = lines(state.input.trim(), model);
     view.count = lines.len();
     view.visible = ROWS;
+    view.is_list = true;
     let shown = lines.iter().enumerate().skip(state.scroll).take(ROWS);
     for (row, (index, line)) in shown.enumerate() {
         let place = area(EDGE, 72.0 + row as f32 * ROW, INNER, ROW - 4.0);

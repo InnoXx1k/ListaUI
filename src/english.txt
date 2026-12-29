@@ -714,8 +714,8 @@ Dokud je nezapnu
 Until I turn them on
 Historie toho, co kopíruješ.
 History of what you copy.
-Hlasitost, změníš ji i kolečkem
-Volume, the wheel changes it too
+Hlasitost, změníš ji i kolečkem. Prostřední tlačítko přepne výstup.
+Volume, the wheel changes it too. The middle button switches the output.
 Hledat v nastavení
 Search settings
 Jasnější a sytější obraz ve filmech a hrách, které HDR umí.
@@ -1245,7 +1245,7 @@ Show the window
 Zmenšené v rohu
 Small in the corner
 Vrátit
-Give back
+Restore
 Stahování
 Downloads
 Baterie je nabitá!
@@ -1420,3 +1420,37 @@ Ukazatel ve hře je zapnutý
 The game overlay is on
 Ukazatel ve hře je vypnutý
 The game overlay is off
+Skryté ({})
+Hidden ({})
+Název výstupu
+Name of the output
+Přejmenovat
+Rename
+Skrýt
+Hide
+Odepnuto
+Unpinned
+Odebráno z lišty
+Removed from the bar
+Vyndáno ze skupiny
+Taken out of the group
+Skupina je zrušená
+The group is gone
+Skryto
+Hidden
+Přejmenovat nebo skrýt
+Rename or hide
+Ztlumit aplikaci
+Mute the app
+Zapnout zvuk aplikace
+Unmute the app
+Úkol je smazaný
+Task deleted
+Událost je smazaná
+Event deleted
+Oznámení jsou smazaná
+Notifications cleared
+Méně možností
+Fewer options
+Další možnosti
+More options

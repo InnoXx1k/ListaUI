@@ -116,6 +116,8 @@ pub enum Widget {
     Group(u64),
     /// A new name for a program or a group.
     Naming,
+    /// Offers to return what was just removed.
+    TakeBack,
     /// Everything that can be on the bar and on the desktop.
     Edit,
     /// Settings of a desktop widget, next to it.

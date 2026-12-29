@@ -177,7 +177,20 @@ pub fn is_covered(screen: &Screen) -> bool {
     }
 }
 
-fn is_desktop(window: HWND) -> bool {
+/// Whether the first window is in front of the other one.
+pub fn is_above(window: HWND, other: HWND) -> bool {
+    let mut next = Some(window);
+    while let Some(window) = next {
+        if window == other {
+            return true;
+        }
+        // Fails behind the last one.
+        next = unsafe { GetWindow(window, GW_HWNDNEXT) }.ok();
+    }
+    false
+}
+
+pub fn is_desktop(window: HWND) -> bool {
     let mut buffer = [0u16; 64];
     let length = unsafe { GetClassNameW(window, &mut buffer) } as usize;
     let class = String::from_utf16_lossy(&buffer[..length]);

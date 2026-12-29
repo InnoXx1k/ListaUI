@@ -199,10 +199,13 @@ impl Panel {
         }
         match self.widget {
             Widget::Sound => {
+                // Empty without a sound device; the panel then says so.
+                let mut outputs = sound::outputs().unwrap_or_default();
+                model.settings.dress(&mut outputs);
                 self.state.details = Details::Sound {
-                    // Empty without a sound device; the panel then says so.
-                    outputs: sound::outputs().unwrap_or_default(),
+                    outputs,
                     apps: sound::apps().unwrap_or_default(),
+                    hidden: matches!(self.state.details, Details::Sound { hidden: true, .. }),
                 }
             }
             Widget::Battery => {
@@ -308,6 +311,7 @@ impl Panel {
     }
 
     pub fn mouse_down(&mut self, point: (i32, i32), brightness: &Brightness) {
+        self.canvas.focus = None;
         if let Some((tile, place)) = self.canvas.tile_at(point) {
             let (x, y) = self.dips(point);
             self.held = Some(Held {
@@ -469,6 +473,11 @@ impl Panel {
     /// Returns the action of a shortcut, for the app to do.
     pub fn key_down(&mut self, key: VIRTUAL_KEY) -> Option<Action> {
         let control = unsafe { GetKeyState(VK_CONTROL.0 as i32) } < 0;
+        if key == VK_RETURN
+            && let Some(item) = self.canvas.focused()
+        {
+            return item.action.clone();
+        }
         let view = &self.canvas.view;
         let shortcut = view
             .keys
@@ -479,8 +488,19 @@ impl Panel {
         }
         match key {
             VK_ESCAPE => return Some(Action::Close),
-            VK_UP => self.select(-1),
-            VK_DOWN => self.select(1),
+            VK_UP if view.is_list => self.select(-1),
+            VK_DOWN if view.is_list => self.select(1),
+            VK_UP | VK_DOWN | VK_LEFT | VK_RIGHT if !view.is_list => {
+                let way = match key {
+                    VK_UP => (0.0, -1.0),
+                    VK_DOWN => (0.0, 1.0),
+                    VK_LEFT => (-1.0, 0.0),
+                    _ => (1.0, 0.0),
+                };
+                if !self.canvas.move_focus(way) && way.0 == 0.0 {
+                    self.scroll(way.1 as i32);
+                }
+            }
             VK_V if control && view.takes_text => {
                 // Something else than text is ignored.
                 if let Ok(text) = clipboard::text() {
@@ -491,6 +511,31 @@ impl Panel {
             _ => {}
         }
         None
+    }
+
+    /// Moves the slider chosen by the keyboard. Returns the setting that it
+    /// changes, or None when no slider is chosen.
+    pub fn nudge(
+        &mut self,
+        key: VIRTUAL_KEY,
+        brightness: &Brightness,
+    ) -> Option<Option<(Slide, f32)>> {
+        const STEP: f32 = 0.05;
+        let step = match key {
+            VK_LEFT => -STEP,
+            VK_RIGHT => STEP,
+            _ => return None,
+        };
+        let item = self.canvas.focused()?;
+        let (Look::Slider { value, .. }, Some(action)) = (&item.look, &item.action) else {
+            return None;
+        };
+        let (value, action) = ((value + step).clamp(0.0, 1.0), action.clone());
+        self.apply(&action, value, brightness);
+        Some(match action {
+            Action::Slide(slide) => Some((slide, value)),
+            _ => None,
+        })
     }
 
     fn select(&mut self, step: isize) {
@@ -516,6 +561,7 @@ impl Panel {
     }
 
     fn type_text(&mut self, text: &str) {
+        self.canvas.focus = None;
         self.state.input.push_str(text);
         // Different results, so the list starts again from the top.
         self.state.selected = 0;
@@ -532,6 +578,10 @@ impl Panel {
         let Some(value) = self.canvas.slide_to(action, x) else {
             return;
         };
+        self.apply(action, value, brightness);
+    }
+
+    fn apply(&self, action: &Action, value: f32, brightness: &Brightness) {
         // Fails only if the device was unplugged just now.
         let _ = match action {
             Action::AppVolume(name) => sound::set_app_volume(name, value),
@@ -555,6 +605,7 @@ fn takes_focus(widget: Widget) -> bool {
             | Widget::Banner
             | Widget::Tip
             | Widget::Indicator
+            | Widget::TakeBack
             | Widget::Preview
             | Widget::Switcher
             | Widget::Picker
