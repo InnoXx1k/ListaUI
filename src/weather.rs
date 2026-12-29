@@ -2,6 +2,7 @@
 
 use crate::calendar::Date;
 use crate::http;
+use crate::lang::{fill, t};
 use serde::{Deserialize, Serialize};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex};
@@ -50,13 +51,13 @@ impl Sky {
 
     pub fn name(self) -> &'static str {
         match self {
-            Sky::Clear => "Jasno",
-            Sky::Partly => "Polojasno",
-            Sky::Cloudy => "Zataženo",
-            Sky::Fog => "Mlha",
-            Sky::Rain => "Déšť",
-            Sky::Snow => "Sníh",
-            Sky::Storm => "Bouřka",
+            Sky::Clear => t("Jasno"),
+            Sky::Partly => t("Polojasno"),
+            Sky::Cloudy => t("Zataženo"),
+            Sky::Fog => t("Mlha"),
+            Sky::Rain => t("Déšť"),
+            Sky::Snow => t("Sníh"),
+            Sky::Storm => t("Bouřka"),
         }
     }
 }
@@ -188,7 +189,7 @@ fn search(name: &str) -> Result<Vec<City>> {
 
 fn read_json<'a, T: Deserialize<'a>>(json: &'a [u8]) -> Result<T> {
     serde_json::from_slice(json)
-        .map_err(|error| Error::new(E_FAIL, format!("Nečekaná odpověď serveru: {error}")))
+        .map_err(|error| Error::new(E_FAIL, fill(t("Nečekaná odpověď serveru: {}"), &[&error])))
 }
 
 fn parse(json: &[u8]) -> Result<Report> {

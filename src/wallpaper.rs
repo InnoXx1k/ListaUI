@@ -4,6 +4,7 @@
 mod paint;
 mod scenes;
 
+use crate::calendar;
 use crate::settings;
 use paint::hash;
 use scenes::Scene;
@@ -20,44 +21,67 @@ use windows::core::{HSTRING, PCWSTR, Result};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum Motif {
-    /// The motifs of older versions turn into similar ones.
-    #[serde(alias = "Village")]
-    Tree,
-    Ornaments,
-    #[serde(alias = "Cabin")]
-    Window,
-    Train,
+    /// The motifs of older versions turn into the new ones.
+    #[serde(alias = "Tree", alias = "Village")]
+    Deer,
+    #[serde(alias = "Ornaments")]
+    Tent,
+    #[serde(alias = "Window", alias = "Cabin")]
+    Peaks,
+    #[serde(alias = "Train")]
+    Bridge,
     Lanterns,
     Meadow,
-    Balloons,
+    #[serde(alias = "Balloons")]
+    Boat,
     Lighthouse,
-    City,
+    #[serde(alias = "City")]
+    Lamp,
 }
 
 impl Motif {
     pub const ALL: [Motif; 9] = [
-        Motif::Tree,
-        Motif::Ornaments,
-        Motif::Window,
-        Motif::Train,
+        Motif::Deer,
+        Motif::Tent,
+        Motif::Peaks,
+        Motif::Bridge,
         Motif::Lanterns,
         Motif::Meadow,
-        Motif::Balloons,
+        Motif::Boat,
         Motif::Lighthouse,
-        Motif::City,
+        Motif::Lamp,
     ];
 
     pub fn name(self) -> &'static str {
         match self {
-            Motif::Tree => "Stromeček v lese",
-            Motif::Ornaments => "Vánoční ozdoby",
-            Motif::Window => "Okno do zimy",
-            Motif::Train => "Noční vlak",
+            Motif::Deer => "Jelen v mlze",
+            Motif::Tent => "Stan pod hvězdami",
+            Motif::Peaks => "Chata v horách",
+            Motif::Bridge => "Most v mlze",
             Motif::Lanterns => "Lampiony",
             Motif::Meadow => "Světlušky",
-            Motif::Balloons => "Balony",
+            Motif::Boat => "Loďka na jezeře",
             Motif::Lighthouse => "Maják",
-            Motif::City => "Večerní město",
+            Motif::Lamp => "Lampa ve sněhu",
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Daylight {
+    Morning,
+    Day,
+    Evening,
+    Night,
+}
+
+impl Daylight {
+    pub fn now() -> Self {
+        match calendar::minute_of_day() / 60 {
+            6..9 => Daylight::Morning,
+            9..16 => Daylight::Day,
+            16..21 => Daylight::Evening,
+            _ => Daylight::Night,
         }
     }
 }
@@ -67,6 +91,8 @@ pub struct Wallpaper {
     pub motif: Motif,
     /// Decides about colours, shapes and their places.
     pub variant: u32,
+    /// None keeps the light of the evening.
+    pub light: Option<Daylight>,
 }
 
 /// The variant that was chosen last.
@@ -99,7 +125,11 @@ impl Wallpaper {
     }
 
     fn file(self) -> Result<PathBuf> {
-        settings::file(&format!("{:?}-{}.bmp", self.motif, self.variant))
+        let light = self
+            .light
+            .map_or(String::new(), |light| format!("-{light:?}"));
+        // The number goes up when the motifs are drawn in another way.
+        settings::file(&format!("2-{:?}-{}{light}.bmp", self.motif, self.variant))
     }
 
     /// The desktop shows a picture of ours from an older version.

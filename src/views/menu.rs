@@ -1,10 +1,13 @@
 //! Menus that open after a right click.
 
-use super::{Action, Look, State, View};
+use super::{Action, Look, State, Switch, View};
 use crate::apps::App;
+use crate::bar::{Kind, Widget};
 use crate::graphics::{Align, Font, area};
 use crate::jump_list::Entry;
-use crate::settings::{DesktopWidget, Side};
+use crate::lang::t;
+use crate::model::Model;
+use crate::settings::{DesktopWidget, Meter, Side, Tile};
 use crate::system::Leave;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Input::KeyboardAndMouse::VK_RETURN;
@@ -33,8 +36,30 @@ pub enum Choice {
         name: String,
         used: bool,
     },
+    /// Shows or hides a part of the bar.
+    Part {
+        switch: Switch,
+        on: bool,
+    },
+    Meter(Meter, bool),
+    /// Takes a tile off the bar.
+    RemoveTile(Tile),
+    /// Opens a page or a program of Windows.
+    Page {
+        symbol: &'static str,
+        name: &'static str,
+        target: &'static str,
+    },
+    ShowDesktop,
+    ClearShelf,
+    ChooseTrayIcons,
     /// Where to show the weather for.
     City,
+    Words(bool),
+    WriteNotes,
+    ChooseDay,
+    ChoosePhotos,
+    NextPhoto,
     FirstSize(DesktopWidget),
     Align(DesktopWidget, Side),
     WidgetSettings,
@@ -69,29 +94,158 @@ impl Choice {
         match self {
             Choice::Open(entry) => ("", &entry.name),
             Choice::Launch(app) => ("", &app.name),
-            Choice::PinToBar(_) => ("\u{E718}", "Připnout na lištu"),
-            Choice::UnpinFromBar(_) => ("\u{E77A}", "Odepnout z lišty"),
-            Choice::PinToStart(_) => ("\u{E718}", "Připnout do Startu"),
-            Choice::UnpinFromStart(_) => ("\u{E77A}", "Odepnout ze Startu"),
-            Choice::CloseWindow(_) => ("\u{E8BB}", "Zavřít okno"),
+            Choice::PinToBar(_) => ("\u{E718}", t("Připnout na lištu")),
+            Choice::UnpinFromBar(_) => ("\u{E77A}", t("Odepnout z lišty")),
+            Choice::PinToStart(_) => ("\u{E718}", t("Připnout do Startu")),
+            Choice::UnpinFromStart(_) => ("\u{E77A}", t("Odepnout ze Startu")),
+            Choice::CloseWindow(_) => ("\u{E8BB}", t("Zavřít okno")),
             Choice::Leave(how) => match how {
-                Leave::Lock => ("\u{E72E}", "Zamknout"),
-                Leave::Sleep => ("\u{E708}", "Uspat"),
-                Leave::SignOut => ("\u{F3B1}", "Odhlásit"),
-                Leave::Restart => ("\u{E777}", "Restartovat"),
-                Leave::ShutDown => ("\u{E7E8}", "Vypnout"),
+                Leave::Lock => ("\u{E72E}", t("Zamknout")),
+                Leave::Sleep => ("\u{E708}", t("Uspat")),
+                Leave::SignOut => ("\u{F3B1}", t("Odhlásit")),
+                Leave::Restart => ("\u{E777}", t("Restartovat")),
+                Leave::ShutDown => ("\u{E7E8}", t("Vypnout")),
             },
             Choice::Profile { name, used, .. } => (if *used { "\u{E73E}" } else { "" }, name),
-            Choice::City => ("\u{E707}", "Změnit město"),
+            Choice::Part { switch, on } => (
+                if *on { "\u{ED1A}" } else { "\u{E890}" },
+                part_name(*switch, *on),
+            ),
+            Choice::Meter(meter, on) => (if *on { "\u{E73E}" } else { "" }, meter.name()),
+            Choice::RemoveTile(_) => ("\u{E77A}", t("Odebrat z lišty")),
+            Choice::Page { symbol, name, .. } => (symbol, t(name)),
+            Choice::ShowDesktop => ("\u{E8FC}", t("Zobrazit plochu")),
+            Choice::ClearShelf => ("\u{E74D}", t("Vyprázdnit poličku")),
+            Choice::ChooseTrayIcons => ("\u{E718}", t("Vybrat ikony pro lištu")),
+            Choice::Words(on) => (if *on { "\u{E73E}" } else { "" }, t("Čas slovy")),
+            Choice::WriteNotes => ("\u{E70F}", t("Upravit poznámky")),
+            Choice::ChooseDay => ("\u{E787}", t("Změnit den")),
+            Choice::ChoosePhotos => ("\u{E8B7}", t("Vybrat složku")),
+            Choice::NextPhoto => ("\u{E72A}", t("Další fotka")),
+            Choice::City => ("\u{E707}", t("Změnit město")),
             // Drawn as one of nine places.
             Choice::Align(..) => ("", ""),
-            Choice::FirstSize(_) => ("\u{E740}", "Původní velikost"),
-            Choice::WidgetSettings => ("\u{E713}", "Nastavení widgetů"),
-            Choice::HideWidget(_) => ("\u{ED1A}", "Skrýt widget"),
-            Choice::Settings => ("\u{E713}", "Nastavení"),
-            Choice::Quit => ("\u{E7E8}", "Ukončit ListaUI"),
+            Choice::FirstSize(_) => ("\u{E740}", t("Původní velikost")),
+            Choice::WidgetSettings => ("\u{E713}", t("Nastavení widgetů")),
+            Choice::HideWidget(_) => ("\u{ED1A}", t("Skrýt widget")),
+            Choice::Settings => ("\u{E713}", t("Nastavení")),
+            Choice::Quit => ("\u{E7E8}", t("Ukončit ListaUI")),
         }
     }
+}
+
+fn part_name(switch: Switch, on: bool) -> &'static str {
+    match (switch, on) {
+        (Switch::ShowMeters, true) => t("Skrýt statistiky"),
+        (Switch::ShowMeters, false) => t("Ukázat statistiky"),
+        (Switch::ShowMusic, true) => t("Skrýt přehrávač"),
+        (Switch::ShowMusic, false) => t("Ukázat přehrávač"),
+        (Switch::ShowSearch, true) => t("Skrýt hledání"),
+        (Switch::ShowSearch, false) => t("Ukázat hledání"),
+        (Switch::ShowWeather, true) => t("Skrýt počasí"),
+        (Switch::ShowWeather, false) => t("Ukázat počasí"),
+        (Switch::ShowKeyboard, true) => t("Skrýt jazyk klávesnice"),
+        (Switch::ShowKeyboard, false) => t("Ukázat jazyk klávesnice"),
+        (Switch::ShowCorner, true) => t("Vypnout roh s plochou"),
+        (Switch::ShowCorner, false) => t("Zapnout roh s plochou"),
+        // The rest is only in the settings.
+        _ => "",
+    }
+}
+
+/// What a right click on a part of the bar offers for it.
+pub fn part_rows(kind: Option<Kind>, model: &Model) -> Vec<Row> {
+    let settings = &model.settings;
+    let hide = |switch| Choice::Part { switch, on: true };
+    let page = |symbol, name, target| Choice::Page {
+        symbol,
+        name,
+        target,
+    };
+    let sound = [
+        page("\u{E9E9}", "Směšovač hlasitosti", "ms-settings:apps-volume"),
+        page("\u{E767}", "Nastavení zvuku", "ms-settings:sound"),
+        Choice::RemoveTile(Tile::Sound),
+    ];
+    let choices = match kind {
+        Some(Kind::Widget(widget)) => match widget {
+            Widget::System => {
+                let mut rows = vec![Row::Heading(t("Co ukazovat").into())];
+                rows.extend(Meter::ALL.map(|meter| {
+                    let shown = settings.meters.contains(&meter);
+                    Row::Choice(Choice::Meter(meter, shown))
+                }));
+                rows.push(Row::Choice(hide(Switch::ShowMeters)));
+                return rows;
+            }
+            Widget::Start => return start_rows(),
+            Widget::Music => vec![hide(Switch::ShowMusic)],
+            Widget::Search => vec![hide(Switch::ShowSearch)],
+            Widget::Weather => vec![Choice::City, hide(Switch::ShowWeather)],
+            Widget::Corner => vec![hide(Switch::ShowCorner)],
+            Widget::Keyboard => vec![
+                page(
+                    "\u{E765}",
+                    "Nastavení klávesnice",
+                    "ms-settings:regionlanguage",
+                ),
+                hide(Switch::ShowKeyboard),
+            ],
+            Widget::Sound => sound.into(),
+            Widget::Clipboard => vec![Choice::RemoveTile(Tile::Clipboard)],
+            Widget::Battery => vec![
+                page("\u{E83F}", "Nastavení napájení", "ms-settings:powersleep"),
+                Choice::RemoveTile(Tile::Battery),
+            ],
+            Widget::Tray => vec![Choice::ChooseTrayIcons],
+            Widget::Shelf => vec![Choice::ClearShelf],
+            Widget::Quick => vec![page("\u{E774}", "Nastavení sítě", "ms-settings:network")],
+            Widget::Clock => vec![
+                page(
+                    "\u{E787}",
+                    "Nastavení data a času",
+                    "ms-settings:dateandtime",
+                ),
+                page(
+                    "\u{EA8F}",
+                    "Nastavení oznámení",
+                    "ms-settings:notifications",
+                ),
+            ],
+            _ => Vec::new(),
+        },
+        Some(Kind::Tile(tile)) => vec![Choice::RemoveTile(tile)],
+        _ => Vec::new(),
+    };
+    choices.into_iter().map(Row::Choice).collect()
+}
+
+/// The same as Windows+X.
+fn start_rows() -> Vec<Row> {
+    let pages = [
+        (
+            "\u{E71D}",
+            "Nainstalované aplikace",
+            "ms-settings:appsfeatures",
+        ),
+        ("\u{E945}", "Možnosti napájení", "ms-settings:powersleep"),
+        ("\u{E770}", "O systému", "ms-settings:about"),
+        ("\u{E772}", "Správce zařízení", "devmgmt.msc"),
+        ("\u{EDA2}", "Správa disků", "diskmgmt.msc"),
+        ("\u{E756}", "Terminál", "powershell.exe"),
+        ("\u{E8B7}", "Průzkumník souborů", "explorer.exe"),
+        ("\u{E713}", "Nastavení Windows", "ms-settings:"),
+    ];
+    let pages = pages.map(|(symbol, name, target)| {
+        Row::Choice(Choice::Page {
+            symbol,
+            name,
+            target,
+        })
+    });
+    let ways = [Leave::Sleep, Leave::Restart, Leave::ShutDown];
+    let ways = ways.map(|way| Row::Choice(Choice::Leave(way)));
+    pages.into_iter().chain([Row::Line]).chain(ways).collect()
 }
 
 pub fn menu(rows: &[Row], state: &State) -> View {

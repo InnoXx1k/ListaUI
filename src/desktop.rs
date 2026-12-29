@@ -1,7 +1,7 @@
 //! Widgets on the desktop. As soon as a window opens on their screen they
 //! hide, and a hidden widget does no work at all.
 
-use crate::bar::{Animated, STRIP_HEIGHT};
+use crate::bar::Animated;
 use crate::canvas::Canvas;
 use crate::graphics::Graphics;
 use crate::model::Model;
@@ -106,7 +106,11 @@ impl Widget {
         Ok(())
     }
 
-    fn rebuild(&mut self, model: &Model) -> Result<()> {
+    pub fn is_visible(&self) -> bool {
+        self.visible
+    }
+
+    pub fn rebuild(&mut self, model: &Model) -> Result<()> {
         self.canvas
             .set_view(desktop::build(self.kind, self.size, model), model)
     }
@@ -295,26 +299,26 @@ impl Widget {
 pub type Placement = RECT;
 
 /// Corner of a widget of this size that holds on to a side of the screen.
+/// `free` is the part of the screen without the bar.
 /// It moves away from the edge until it covers none of the others.
 pub fn aligned(
     (horizontal, vertical): Side,
     (width, height): (i32, i32),
+    free: RECT,
     screen: &Screen,
     others: &[Placement],
 ) -> POINT {
-    const MARGIN: f32 = 24.0;
+    const MARGIN: f32 = 16.0;
     const SPACE: f32 = 12.0;
     let (margin, space) = (screen.pixels(MARGIN), screen.pixels(SPACE));
-    let rect = screen.rect;
-    let bottom = rect.bottom - screen.pixels(STRIP_HEIGHT);
     let along = |side: i8, from: i32, to: i32, length: i32| match side {
         -1 => from + margin,
         0 => (from + to - length) / 2,
         _ => to - margin - length,
     };
     let mut place = POINT {
-        x: along(horizontal, rect.left, rect.right, width),
-        y: along(vertical, rect.top, bottom, height),
+        x: along(horizontal, free.left, free.right, width),
+        y: along(vertical, free.top, free.bottom, height),
     };
     // Each step passes one of the others, so none comes twice.
     while let Some(other) = others.iter().find(|other| {
@@ -375,6 +379,7 @@ impl Drop for Widget {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::settings::Edge;
     use windows::Win32::Graphics::Gdi::HMONITOR;
 
     #[test]
@@ -389,7 +394,8 @@ mod tests {
             },
             scale: 1.0,
         };
-        let first = aligned((0, -1), (200, 100), &screen, &[]);
+        let free = crate::bar::free_space(&screen, Edge::Bottom);
+        let first = aligned((0, -1), (200, 100), free, &screen, &[]);
         assert_eq!((first.x, first.y), (860, 24));
         let other = RECT {
             left: first.x,
@@ -397,9 +403,9 @@ mod tests {
             right: first.x + 200,
             bottom: first.y + 100,
         };
-        let second = aligned((0, -1), (400, 100), &screen, &[other]);
+        let second = aligned((0, -1), (400, 100), free, &screen, &[other]);
         assert_eq!((second.x, second.y), (760, 136));
-        let corner = aligned((1, 1), (200, 100), &screen, &[other]);
+        let corner = aligned((1, 1), (200, 100), free, &screen, &[other]);
         assert_eq!((corner.x, corner.y), (1696, 908));
     }
 }

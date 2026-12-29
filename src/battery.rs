@@ -1,5 +1,6 @@
 //! Details that a battery tells about itself.
 
+use crate::lang::{fill, t};
 use windows::Win32::Devices::DeviceAndDriverInstallation::*;
 use windows::Win32::Foundation::{CloseHandle, E_FAIL, GENERIC_READ, HANDLE};
 use windows::Win32::Storage::FileSystem::*;
@@ -70,14 +71,17 @@ pub fn read() -> Result<Details> {
     batteries
         .into_iter()
         .reduce(Details::with)
-        .ok_or_else(|| Error::new(E_FAIL, "Baterie o sobě nic neříká"))
+        .ok_or_else(|| Error::new(E_FAIL, t("Baterie o sobě nic neříká")))
 }
 
 /// Devices that Windows lists as batteries.
 fn paths() -> Result<Vec<String>> {
     let check = |result: CONFIGRET| match result {
         CR_SUCCESS => Ok(()),
-        error => Err(Error::new(E_FAIL, format!("Chyba zařízení {}", error.0))),
+        error => Err(Error::new(
+            E_FAIL,
+            fill(t("Chyba zařízení {}"), &[&error.0]),
+        )),
     };
     let present = CM_GET_DEVICE_INTERFACE_LIST_PRESENT;
     let mut length = 0;

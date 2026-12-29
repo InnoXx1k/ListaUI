@@ -1,13 +1,14 @@
-//! The window that opens above a button of the bar.
+//! A window that opens right next to what the user clicked.
 
-use crate::bar::{Animated, STRIP_HEIGHT, Widget};
+use crate::bar::{self, Animated, Widget};
 use crate::battery;
 use crate::brightness::Brightness;
 use crate::canvas::{Canvas, NUMBER};
 use crate::graphics::Graphics;
 use crate::model::Model;
 use crate::screens::Screen;
-use crate::views::{self, Action, Details, Look, State, quick};
+use crate::settings::Edge;
+use crate::views::{self, Action, Details, Look, State};
 use crate::{clipboard, network, sound, system, window, windows_list};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -16,8 +17,34 @@ use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::Result;
 
-const DISTANCE_FROM_BAR: f32 = 6.0;
 const SLIDE: f32 = 14.0;
+/// Space between a panel and what it belongs to.
+const GAP: f32 = 6.0;
+
+/// Where a panel opens, in screen pixels.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Place {
+    /// Next to a button on the bar.
+    Bar(RECT),
+    /// On the right of something, or on the left when there is no room.
+    Beside(RECT),
+    /// Above something, or below it when there is no room.
+    Above(RECT),
+    /// In the middle of the screen.
+    Center,
+}
+
+impl Place {
+    /// Above the pointer.
+    pub fn point(POINT { x, y }: POINT) -> Self {
+        Place::Above(RECT {
+            left: x,
+            top: y,
+            right: x,
+            bottom: y,
+        })
+    }
+}
 
 pub struct Panel {
     pub hwnd: HWND,
@@ -27,14 +54,15 @@ pub struct Panel {
     pub previous: HWND,
     pub screen: Screen,
     canvas: Canvas,
-    /// Screen pixel above which the panel is centered.
-    middle: i32,
-    /// Lowest screen pixel that the panel may cover.
-    bottom: i32,
+    pub place: Place,
+    /// Where the bar is.
+    edge: Edge,
     dragged: Option<Action>,
     moved: Option<window::Drag>,
     opening: Animated,
     clicked: Option<Clicked>,
+    /// File under the pressed button of the mouse, and where it was pressed.
+    pulled: Option<(String, (i32, i32))>,
 }
 
 /// A program whose icon the user clicked. The panel waits for its window.
@@ -48,12 +76,12 @@ impl Panel {
         graphics: Rc<Graphics>,
         screen: Screen,
         widget: Widget,
-        (middle, bottom): (i32, i32),
+        place: Place,
         details: Details,
         model: &Model,
     ) -> Result<Self> {
         let hwnd = window::create(match widget {
-            Widget::Settings => WINDOW_EX_STYLE(0),
+            Widget::Settings | Widget::Guide => WINDOW_EX_STYLE(0),
             _ if !takes_focus(widget) => WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
             _ => WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
         })?;
@@ -66,12 +94,13 @@ impl Panel {
             previous: unsafe { GetForegroundWindow() },
             screen,
             canvas: Canvas::new(graphics, hwnd, screen)?,
-            middle,
-            bottom,
+            place,
+            edge: model.settings.edge,
             dragged: None,
             moved: None,
             opening,
             clicked: None,
+            pulled: None,
         };
         panel.reload(model)?;
         panel.animate()?;
@@ -86,10 +115,6 @@ impl Panel {
         Ok(panel)
     }
 
-    pub fn middle(&self) -> i32 {
-        self.middle
-    }
-
     /// The bar stays visible under a panel that belongs to it.
     pub fn keeps_bar(&self, screen: &Screen) -> bool {
         !self.is_window() && self.screen == *screen
@@ -97,24 +122,21 @@ impl Panel {
 
     /// Settings stay open like a normal window, other panels are only passing.
     pub fn is_window(&self) -> bool {
-        self.widget == Widget::Settings
-    }
-
-    /// Other panels belong to a place on the bar.
-    fn is_centered(&self) -> bool {
-        self.is_window() || self.widget == Widget::Switcher
+        matches!(self.widget, Widget::Settings | Widget::Guide)
     }
 
     /// The pointer is over the panel.
     pub fn is_pointed_at(&self) -> bool {
+        let cursor = system::cursor();
+        cursor.is_some_and(|cursor| system::contains(&self.rect(), cursor))
+    }
+
+    /// Screen pixels that the panel covers.
+    pub fn rect(&self) -> RECT {
         let mut place = RECT::default();
-        // Fails only while Windows shows the lock screen.
-        let known = unsafe { GetWindowRect(self.hwnd, &mut place) }.is_ok();
-        known
-            && system::cursor().is_some_and(|cursor| {
-                (place.left..place.right).contains(&cursor.x)
-                    && (place.top..place.bottom).contains(&cursor.y)
-            })
+        // Fails only for a window that is gone, and ours is not.
+        let _ = unsafe { GetWindowRect(self.hwnd, &mut place) };
+        place
     }
 
     /// The user went on to work elsewhere.
@@ -140,8 +162,7 @@ impl Panel {
     /// Screen pixels where the action is.
     pub fn place_of(&self, action: &Action) -> Option<RECT> {
         let place = self.canvas.place_of(action)?;
-        let mut window = RECT::default();
-        unsafe { GetWindowRect(self.hwnd, &mut window) }.ok()?;
+        let window = self.rect();
         Some(RECT {
             left: window.left + place.left,
             top: window.top + place.top,
@@ -168,13 +189,7 @@ impl Panel {
                 let details = battery::read().map_err(|error| error.message());
                 self.state.details = Details::Battery(details);
             }
-            Widget::Quick => {
-                if let Details::Quick { page, networks, .. } = &mut self.state.details
-                    && *page == quick::Page::Wifi
-                {
-                    *networks = network::networks();
-                }
-            }
+            Widget::Wifi => self.state.details = Details::Networks(network::networks()),
             _ => {}
         }
         self.rebuild(model)
@@ -199,36 +214,57 @@ impl Panel {
         self.canvas.show(position, opening)
     }
 
-    /// `hidden` goes from 1 to 0 as the panel slides up into place.
+    /// `hidden` goes from 1 to 0 as the panel slides away from the bar.
     fn position(&self, hidden: f32) -> POINT {
-        let rect = self.screen.rect;
-        let margin = self.screen.pixels(8.0);
+        let free = bar::free_space(&self.screen, self.edge);
+        let gap = self.screen.pixels(GAP);
         let width = self.screen.pixels(self.canvas.view.width);
         let height = self.screen.pixels(self.canvas.view.height);
+        let middle = |from: i32, to: i32, length: i32| (from + to - length) / 2;
+        let (x, y) = match self.place {
+            Place::Center => {
+                let rect = self.screen.rect;
+                (
+                    middle(rect.left, rect.right, width),
+                    middle(rect.top, rect.bottom, height),
+                )
+            }
+            // Pushed out of the bar into the free space below.
+            Place::Bar(button) if self.edge.is_upright() => {
+                (button.left, middle(button.top, button.bottom, height))
+            }
+            Place::Bar(button) => (middle(button.left, button.right, width), button.top),
+            Place::Beside(rect) => {
+                let right = rect.right + gap;
+                let fits = right + width <= free.right;
+                let left = rect.left - gap - width;
+                (if fits { right } else { left }, rect.top)
+            }
+            Place::Above(rect) => {
+                let above = rect.top - gap - height;
+                let below = rect.bottom + gap;
+                let fits = above >= free.top || below + height > free.bottom;
+                let x = middle(rect.left, rect.right, width);
+                (x, if fits { above } else { below })
+            }
+        };
         let slide = self.screen.pixels(SLIDE * hidden);
-        if self.is_centered() {
-            return POINT {
-                x: (rect.left + rect.right - width) / 2,
-                y: (rect.top + rect.bottom - height) / 2 + slide,
-            };
-        }
-        let above = self.bottom - height;
-        let top = rect.top + margin;
+        let (dx, dy) = match self.edge {
+            Edge::Bottom => (0, slide),
+            Edge::Top => (0, -slide),
+            Edge::Left => (-slide, 0),
+            Edge::Right => (slide, 0),
+        };
         POINT {
-            x: (self.middle - width / 2)
-                .min(rect.right - width - margin)
-                .max(rect.left + margin),
-            // A menu without space above the pointer opens under it.
-            y: slide
-                + if self.widget == Widget::Menu
-                    && above < top
-                    && self.bottom + height < rect.bottom
-                {
-                    self.bottom
-                } else {
-                    above.max(top)
-                },
+            x: x.min(free.right - width).max(free.left) + dx,
+            y: y.min(free.bottom - height).max(free.top) + dy,
         }
+    }
+
+    /// Moves the panel to the pointer.
+    pub fn follow(&mut self, cursor: POINT) {
+        self.place = Place::point(cursor);
+        self.canvas.dirty = true;
     }
 
     pub fn mouse_move(&mut self, point: (i32, i32), brightness: &Brightness) {
@@ -254,6 +290,7 @@ impl Panel {
                 self.slide(&action, point, brightness);
                 self.dragged = Some(action);
             }
+            Some(Action::DragOut(file)) => self.pulled = Some((file, point)),
             None if self.is_window() => {
                 self.moved = Some(window::Drag::start(self.hwnd, point));
             }
@@ -261,8 +298,30 @@ impl Panel {
         }
     }
 
+    /// The file that the user has just started to drag out of the panel.
+    pub fn pulled_out(&mut self, (x, y): (i32, i32)) -> Option<String> {
+        const FIRST_STEP: i32 = 6;
+        let (file, start) = self.pulled.as_ref()?;
+        let step = self.screen.pixels(FIRST_STEP as f32);
+        if (x - start.0).abs() < step && (y - start.1).abs() < step {
+            return None;
+        }
+        let file = file.clone();
+        self.pulled = None;
+        Some(file)
+    }
+
+    /// The panel shows something that the quick settings read.
+    pub fn shows_quick(&self) -> bool {
+        matches!(
+            self.widget,
+            Widget::Quick | Widget::Wifi | Widget::Bluetooth | Widget::Project | Widget::Refresh
+        )
+    }
+
     /// Returns what the user clicked, for the app to do.
     pub fn mouse_up(&mut self, point: (i32, i32)) -> Option<Action> {
+        self.pulled = None;
         if self.dragged.take().is_some() {
             unsafe {
                 let _ = ReleaseCapture();
@@ -378,13 +437,8 @@ impl Panel {
 fn takes_focus(widget: Widget) -> bool {
     !matches!(
         widget,
-        Widget::Notice | Widget::Indicator | Widget::Preview | Widget::Switcher
+        Widget::Notice | Widget::Indicator | Widget::Preview | Widget::Switcher | Widget::Picker
     )
-}
-
-/// Lowest screen pixel for a panel above the bar.
-pub fn above_bar(screen: &Screen) -> i32 {
-    screen.rect.bottom - screen.pixels(STRIP_HEIGHT + DISTANCE_FROM_BAR)
 }
 
 impl Clicked {

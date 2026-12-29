@@ -36,6 +36,8 @@ pub struct Canvas {
     /// Pictures that cannot be read are remembered as None and left out.
     icons: HashMap<String, Option<Bitmap>>,
     thumbnails: HashMap<u64, Option<Bitmap>>,
+    /// The last picture from the disk.
+    photo: Option<(String, Option<Bitmap>)>,
     wallpapers: HashMap<Wallpaper, Bitmap>,
     tray: Vec<(tray::Icon, Option<Bitmap>)>,
     cover: Option<(Arc<Vec<u8>>, Option<Bitmap>)>,
@@ -57,6 +59,7 @@ impl Canvas {
             surface: Surface::new(graphics, hwnd, screen.scale)?,
             icons: HashMap::new(),
             thumbnails: HashMap::new(),
+            photo: None,
             wallpapers: HashMap::new(),
             tray: Vec::new(),
             cover: None,
@@ -208,6 +211,11 @@ impl Canvas {
                     let picture = self.surface.load_thumbnail(bmp.bytes());
                     self.thumbnails.insert(*id, picture.ok());
                 }
+                Look::Photo(path) if self.photo.as_ref().is_none_or(|(known, _)| known != path) => {
+                    let picture = windows_list::picture(path)
+                        .and_then(|picture| self.surface.load_icon(picture));
+                    self.photo = Some((path.clone(), picture.ok()));
+                }
                 Look::Wallpaper(one) if !self.wallpapers.contains_key(one) => {
                     let height = self.screen.pixels(item.area.bottom - item.area.top);
                     let bmp = one.render(width as usize, height as usize);
@@ -273,7 +281,7 @@ impl Canvas {
     }
 
     fn draw(&self) -> Result<()> {
-        self.surface.begin(0.0)?;
+        self.surface.begin((0.0, 0.0))?;
         let (width, height) = self.size.unwrap_or((self.view.width, self.view.height));
         let all = area(0.0, 0.0, width, height);
         self.surface.glass(all, RADIUS, 1.0);
@@ -419,6 +427,29 @@ impl Canvas {
             Look::Wallpaper(one) => {
                 if let Some(picture) = self.wallpapers.get(one) {
                     surface.whole_picture(picture, place);
+                }
+            }
+            Look::Photo(_) => match &self.photo {
+                Some((_, Some(picture))) => surface.photo(picture, place, RADIUS - 6.0)?,
+                _ => surface.shade(place, RADIUS - 6.0, 0.06),
+            },
+            Look::Line { down, width } => {
+                let (top, bottom) = if *down {
+                    (place.top, place.bottom)
+                } else {
+                    (place.bottom, place.top)
+                };
+                surface.line((place.left, top), (place.right, bottom), *width);
+            }
+            Look::Circle => surface.fill(place, width / 2.0, palette.text, 1.0),
+            Look::Bars(values) => {
+                let step = width / values.len().max(1) as f32;
+                for (index, value) in values.iter().enumerate() {
+                    let tall = (height * value).max(3.0);
+                    let left = place.left + index as f32 * step + step * 0.18;
+                    let bar = area(left, place.bottom - tall, step * 0.64, tall);
+                    let radius = (step * 0.32).min(3.0);
+                    surface.fill(bar, radius, palette.accent, 0.55 + 0.45 * value);
                 }
             }
             Look::Swatch(color) => surface.fill(place, 10.0, *color, 1.0),

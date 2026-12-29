@@ -3,6 +3,7 @@
 use super::{Action, EDGE, INNER, Look, View};
 use crate::battery::Details;
 use crate::graphics::{Align, Font, area};
+use crate::lang::{fill, t};
 use crate::model::Model;
 use crate::settings::Meter;
 use crate::stats;
@@ -10,7 +11,7 @@ use crate::status::Status;
 
 pub fn meters(view: &mut View, model: &Model, opened: Meter) {
     let load = &model.status.load;
-    view.title("Systém", "");
+    view.title(t("Systém"), "");
     let top = view.card(96.0);
     let width = INNER / Meter::ALL.len() as f32;
     for (index, meter) in Meter::ALL.into_iter().enumerate() {
@@ -39,18 +40,18 @@ pub fn meters(view: &mut View, model: &Model, opened: Meter) {
     }
 
     match opened {
-        Meter::Processor => view.title("Co bere procesor", "podíl z celku"),
-        Meter::Memory => view.title("Co bere paměť", ""),
-        Meter::Graphics => view.title("Co bere grafiku", "podíl z celku"),
-        Meter::Disk => view.title("Co pracuje s diskem", "čtení a zápis"),
+        Meter::Processor => view.title(t("Co bere procesor"), t("podíl z celku")),
+        Meter::Memory => view.title(t("Co bere paměť"), ""),
+        Meter::Graphics => view.title(t("Co bere grafiku"), t("podíl z celku")),
+        Meter::Disk => view.title(t("Co pracuje s diskem"), t("čtení a zápis")),
         // Windows tells the traffic of a program only to administrators.
         Meter::Network => {
-            view.message("Provoz po programech ukáže Správce úloh");
+            view.message(t("Provoz po programech ukáže Správce úloh"));
         }
     }
     if opened != Meter::Network {
         if model.usage.is_empty() {
-            view.message("Teď nic");
+            view.message(t("Teď nic"));
         }
         for usage in &model.usage {
             let top = view.block(36.0);
@@ -70,28 +71,28 @@ pub fn meters(view: &mut View, model: &Model, opened: Meter) {
         }
     }
     view.buttons(&[
-        ("Správce úloh", Action::Open("taskmgr.exe".into())),
-        ("Co ukazovat", Action::OpenSettings),
+        (t("Správce úloh"), Action::Open("taskmgr.exe".into())),
+        (t("Co ukazovat"), Action::OpenSettings),
     ]);
 }
 
 pub fn battery(view: &mut View, status: &Status, details: &Result<Details, String>) {
-    view.title("Baterie", "");
+    view.title(t("Baterie"), "");
     let Some(battery) = status.battery else {
-        return view.message("Počítač nemá baterii");
+        return view.message(t("Počítač nemá baterii"));
     };
     let state = match (battery.charging, battery.plugged_in) {
-        (true, _) => "Nabíjí se",
-        (false, true) => "V zásuvce",
-        (false, false) => "Na baterii",
+        (true, _) => t("Nabíjí se"),
+        (false, true) => t("V zásuvce"),
+        (false, false) => t("Na baterii"),
     };
     let known = details.as_ref().copied().unwrap_or_default();
     let time = if battery.charging {
         let minutes = known.minutes_to_full();
-        minutes.map(|minutes| format!("plná asi za {}", duration(minutes)))
+        minutes.map(|minutes| fill(t("plná asi za {}"), &[&duration(minutes)]))
     } else {
         let minutes = battery.minutes_left;
-        minutes.map(|minutes| format!("vydrží asi {}", duration(minutes)))
+        minutes.map(|minutes| fill(t("vydrží asi {}"), &[&duration(minutes)]))
     };
     let top = view.card(74.0);
     let look = Look::Ring {
@@ -113,22 +114,22 @@ pub fn battery(view: &mut View, status: &Status, details: &Result<Details, Strin
     let mut rows = Vec::new();
     if let Some(power) = known.power.filter(|power| *power != 0) {
         let name = if power > 0 {
-            "Rychlost nabíjení"
+            t("Rychlost nabíjení")
         } else {
-            "Spotřeba"
+            t("Spotřeba")
         };
         rows.push((name, format!("{} W", thousands(power.unsigned_abs()))));
     }
     if let (Some(now), Some(full)) = (known.now, known.full) {
-        let text = format!("{} z {} Wh", thousands(now), thousands(full));
-        rows.push(("Uložená energie", text));
+        let text = fill(t("{} z {} Wh"), &[&thousands(now), &thousands(full)]);
+        rows.push((t("Uložená energie"), text));
     }
     if let (Some(health), Some(new)) = (known.health(), known.new) {
-        rows.push(("Zdraví", format!("{health} %")));
-        rows.push(("Kapacita nové", format!("{} Wh", thousands(new))));
+        rows.push((t("Zdraví"), format!("{health} %")));
+        rows.push((t("Kapacita nové"), format!("{} Wh", thousands(new))));
     }
     if let Some(cycles) = known.cycles {
-        rows.push(("Počet nabití", cycles.to_string()));
+        rows.push((t("Počet nabití"), cycles.to_string()));
     }
     if !rows.is_empty() {
         const ROW: f32 = 28.0;
@@ -144,7 +145,7 @@ pub fn battery(view: &mut View, status: &Status, details: &Result<Details, Strin
         view.message(error);
     }
     let power = Action::Open("ms-settings:powersleep".into());
-    view.buttons(&[("Nastavení napájení", power)]);
+    view.buttons(&[(t("Nastavení napájení"), power)]);
 }
 
 /// Milliwatts as watts, or the same for energy.

@@ -6,30 +6,50 @@ mod autostart;
 mod bar;
 mod battery;
 mod brightness;
+mod calc;
 mod calendar;
 mod canvas;
 mod clipboard;
 mod desktop;
+mod devices;
+mod dialogs;
+mod displays;
+mod dragging;
+mod focus;
 mod gpu;
 mod graphics;
 mod http;
 mod jump_list;
+mod keyboard;
 mod keys;
+mod lang;
+mod live;
 mod media;
 mod model;
 mod network;
+mod night_light;
 mod notifications;
 mod panel;
+mod photos;
+mod picker;
 mod planner;
+mod power;
 mod processes;
 mod quick;
+mod rates;
+mod registry;
 mod screens;
 mod settings;
+mod share;
+mod shelf;
 mod sound;
+mod spectrum;
 mod stats;
 mod status;
 mod system;
+mod taskband;
 mod taskbar_pins;
+mod theme;
 mod thumbnail;
 mod tint;
 mod tray;
@@ -40,13 +60,15 @@ mod weather;
 mod window;
 mod windows_list;
 
-use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
+use crate::lang::t;
+use windows::Win32::System::Ole::OleInitialize;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{HSTRING, Result, w};
 
 fn main() {
+    lang::choose(settings::Language::System);
     if window::already_running() {
-        return show_error("ListaUI už běží.");
+        return show_error(t("ListaUI už běží."));
     }
 
     // The user must never be left without a taskbar, even after a crash.
@@ -68,7 +90,7 @@ fn show_error(text: &str) {
 }
 
 fn run() -> Result<()> {
-    unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()? };
+    unsafe { OleInitialize(None)? };
     window::register_class()?;
     app::App::new()?.run()
 }

@@ -1,13 +1,17 @@
 //! Installed programs and recently opened files for the Start panel.
 
+use crate::lang::t;
+use crate::system;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use windows::Win32::Foundation::E_FAIL;
 use windows::Win32::Storage::EnhancedStorage::PKEY_Link_TargetParsingPath;
-use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoTaskMemFree};
+use windows::Win32::System::Com::{
+    CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
+};
 use windows::Win32::UI::Shell::*;
-use windows::core::{Error, Interface, PWSTR, Result};
+use windows::core::{Error, HSTRING, Interface, PWSTR, Result, w};
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct App {
@@ -23,6 +27,25 @@ impl App {
     /// AppUserModelID, by which Windows tells programs apart.
     pub fn id(&self) -> Option<&str> {
         self.path.strip_prefix(APPS_FOLDER)
+    }
+
+    /// Opens the files in this program.
+    pub fn open_files(&self, files: &[String]) -> Result<()> {
+        if !self.exe.is_empty() {
+            system::open_in(&self.exe, files);
+            return Ok(());
+        }
+        let id = HSTRING::from(self.id().unwrap_or(&self.path));
+        unsafe {
+            let manager: IApplicationActivationManager =
+                CoCreateInstance(&ApplicationActivationManager, None, CLSCTX_ALL)?;
+            for file in files {
+                let item: IShellItem = SHCreateItemFromParsingName(&HSTRING::from(file), None)?;
+                let items: IShellItemArray = SHCreateShellItemArrayFromShellItem(&item)?;
+                manager.ActivateForFile(&id, &items, w!("open"))?;
+            }
+        }
+        Ok(())
     }
 
     /// Whether a window of this owner belongs to the program.
@@ -128,8 +151,8 @@ pub fn text(text: PWSTR) -> Result<String> {
 
 /// Files that Windows remembers as recently opened, newest first.
 pub fn recent_files() -> Result<Vec<App>> {
-    let folder =
-        std::env::var_os("APPDATA").ok_or_else(|| Error::new(E_FAIL, "Chybí proměnná APPDATA"))?;
+    let folder = std::env::var_os("APPDATA")
+        .ok_or_else(|| Error::new(E_FAIL, t("Chybí proměnná APPDATA")))?;
     let folder = PathBuf::from(folder).join("Microsoft\\Windows\\Recent");
     let mut files = Vec::new();
     for entry in std::fs::read_dir(folder)? {

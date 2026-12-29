@@ -212,3 +212,13 @@ pub fn process_path(process_id: u32) -> Result<String> {
         Ok(String::from_utf16_lossy(&buffer[..length as usize]))
     }
 }
+
+/// A picture from the disk, turned the right way and not too large.
+pub fn picture(path: &str) -> Result<HBITMAP> {
+    const SIDE: i32 = 900;
+    unsafe {
+        let item: IShellItemImageFactory = SHCreateItemFromParsingName(&HSTRING::from(path), None)?;
+        let size = SIZE { cx: SIDE, cy: SIDE };
+        item.GetImage(size, SIIGBF_THUMBNAILONLY)
+    }
+}
