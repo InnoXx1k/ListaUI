@@ -4,6 +4,8 @@ use crate::apps::App;
 use crate::calendar::Date;
 use crate::clipboard::now;
 use crate::lang::{fill, t};
+use crate::style::{Own, Style};
+use crate::tint::Hue;
 use crate::wallpaper::Motif;
 use crate::weather::City;
 use serde::de::DeserializeOwned;
@@ -232,6 +234,52 @@ pub struct Placed {
     /// None when the user chose the position by hand.
     #[serde(default)]
     pub side: Option<Side>,
+    #[serde(default)]
+    pub look: WidgetLook,
+}
+
+/// How one desktop widget differs from the chosen style.
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+pub struct WidgetLook {
+    /// Of the background, 0 to 1.
+    pub opacity: f32,
+    /// Its own colour instead of the one of the style.
+    pub hue: Option<Hue>,
+    pub bars: Bars,
+}
+
+impl Default for WidgetLook {
+    fn default() -> Self {
+        Self {
+            opacity: 1.0,
+            hue: None,
+            bars: Bars::Wide,
+        }
+    }
+}
+
+/// Shape of what the visualizer draws.
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+pub enum Bars {
+    Wide,
+    Thin,
+    Dots,
+    /// They grow up and down from the middle.
+    Mirror,
+    Wave,
+}
+
+impl Bars {
+    pub const ALL: [Bars; 5] = [Bars::Wide, Bars::Thin, Bars::Dots, Bars::Mirror, Bars::Wave];
+}
+
+/// How fast everything moves.
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+pub enum Speed {
+    None,
+    Slow,
+    Normal,
+    Fast,
 }
 
 /// A named set of icons and widgets.
@@ -313,8 +361,15 @@ pub struct Settings {
     pub bar_pins: Vec<App>,
     /// Whether the pins of the Windows taskbar were already taken over.
     pub took_pins: bool,
+    pub style: Style,
+    pub own_style: Own,
+    /// A style also brings its wallpaper.
+    pub style_wallpaper: bool,
+    pub speed: Speed,
     /// Colours follow the wallpaper instead of Windows.
     pub wallpaper_colors: bool,
+    /// Colours follow the cover of the song while it plays.
+    pub cover_colors: bool,
     /// Pictures of windows above the bar.
     pub previews: bool,
     /// Our own look of volume and brightness changes.
@@ -337,6 +392,8 @@ pub struct Settings {
     pub variant: u32,
     /// The light in our wallpaper follows the time.
     pub time_of_day: bool,
+    /// It rains or snows on our wallpaper when it does outside.
+    pub weather_wallpaper: bool,
     pub live: Live,
     /// Picture to go back to.
     pub original_wallpaper: Option<String>,
@@ -385,7 +442,12 @@ impl Default for Settings {
             pinned: Vec::new(),
             bar_pins: Vec::new(),
             took_pins: false,
+            style: Style::Lista,
+            own_style: Own::default(),
+            style_wallpaper: true,
+            speed: Speed::Normal,
             wallpaper_colors: true,
+            cover_colors: false,
             previews: true,
             own_indicator: true,
             own_switcher: true,
@@ -398,6 +460,7 @@ impl Default for Settings {
             motif: None,
             variant: 1_888_712,
             time_of_day: false,
+            weather_wallpaper: false,
             live: Live::Off,
             original_wallpaper: None,
             taskbar_autohide: None,
@@ -421,6 +484,18 @@ impl Settings {
             edge: self.edge,
             size: self.bar_size,
         }
+    }
+
+    pub fn widget_look(&self, kind: DesktopWidget) -> WidgetLook {
+        let mut widgets = self.desktop.iter();
+        let placed = widgets.find(|placed| placed.kind == kind);
+        placed.map_or_else(WidgetLook::default, |placed| placed.look)
+    }
+
+    pub fn change_widget(&mut self, kind: DesktopWidget, change: impl Fn(&mut WidgetLook)) {
+        let widgets = self.desktop.iter_mut();
+        let placed = widgets.filter(|placed| placed.kind == kind);
+        placed.for_each(|placed| change(&mut placed.look));
     }
 
     pub fn is_quiet(&self) -> bool {
@@ -460,6 +535,7 @@ impl Settings {
             photos: old.photos,
             motif: old.motif,
             variant: old.variant,
+            own_style: old.own_style,
             ..Self::default()
         }
         .with_memory_of(self)

@@ -7,13 +7,14 @@ use crate::calendar;
 use crate::graphics::{Align, Area, Bitmap, Color, Font, Graphics, Surface, area, rgba};
 use crate::model::Model;
 use crate::screens::Screen;
-use crate::settings::{Dock, Edge, Meter, Settings, Tile};
+use crate::settings::{Dock, Edge, Meter, Settings, Speed, Tile};
 use crate::status::Status;
 use crate::taskband::{self, Progress};
 use crate::{dragging, system, tray, views, window, windows_list};
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
+use std::sync::atomic::{AtomicU8, Ordering};
 use windows::Win32::Foundation::{HWND, POINT, RECT, SIZE};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::Result;
@@ -27,8 +28,18 @@ const MIDDLE: f32 = STRIP_HEIGHT / 2.0;
 const PADDING: f32 = 4.0;
 const GAP: f32 = 8.0;
 const ICON: f32 = 24.0;
-/// How much of the remaining distance an animation covers in one frame.
-const EASING: f32 = 0.22;
+/// Percent of the remaining distance that animations cover in one frame.
+static EASING: AtomicU8 = AtomicU8::new(22);
+
+pub fn set_speed(speed: Speed) {
+    let percent = match speed {
+        Speed::None => 100,
+        Speed::Slow => 11,
+        Speed::Normal => 22,
+        Speed::Fast => 38,
+    };
+    EASING.store(percent, Ordering::Relaxed);
+}
 
 /// Buttons that open a panel, and the panels without a button.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -75,6 +86,7 @@ pub enum Widget {
     /// Settings of a desktop widget, next to it.
     Notes,
     Countdown,
+    Look,
     /// The colour under the pointer.
     Picker,
     /// The first steps, in a window.
@@ -244,7 +256,7 @@ impl Animated {
         if distance.abs() < 0.01 {
             self.value = self.target;
         } else {
-            self.value += distance * EASING;
+            self.value += distance * f32::from(EASING.load(Ordering::Relaxed)) / 100.0;
         }
         true
     }
@@ -973,7 +985,7 @@ impl Bar {
                 },
                 0.0,
                 1.0,
-            );
+            )?;
         }
         for island in self
             .buttons
@@ -984,7 +996,7 @@ impl Bar {
                 let end = island.iter().map(Button::end).fold(f32::MIN, f32::max);
                 let opacity = island.iter().map(|b| b.opacity.value).fold(0.0, f32::max);
                 let place = self.across(start - PADDING, end - start + 2.0 * PADDING, TOP);
-                self.surface.glass(place, HEIGHT / 2.0, opacity);
+                self.surface.glass(place, HEIGHT / 2.0, opacity)?;
             }
             for button in island {
                 self.draw_button(button, model)?;
@@ -1035,7 +1047,7 @@ impl Bar {
                 button.length - 2.0 - behind as f32 * LAYER,
                 TOP + 4.0 + layer * 2.0,
             );
-            self.surface.glass(place, 15.0, opacity);
+            self.surface.glass(place, 15.0, opacity)?;
             self.surface.shade(place, 15.0, opacity * 0.10);
         }
         let inside = self.across(
@@ -1044,7 +1056,7 @@ impl Bar {
             TOP + 4.0,
         );
         if behind > 0 {
-            self.surface.glass(inside, 17.0, opacity);
+            self.surface.glass(inside, 17.0, opacity)?;
             self.surface.shade(inside, 17.0, opacity * 0.08);
         }
         if calls {

@@ -2,7 +2,10 @@
 //! It contains nothing personal: no programs, files, notes or places.
 
 use crate::lang::{fill, t};
-use crate::settings::{DesktopWidget, Edge, Live, Meter, Placed, Settings, Side, Theme, Tile};
+use crate::settings::{
+    DesktopWidget, Edge, Live, Meter, Placed, Settings, Side, Speed, Theme, Tile, WidgetLook,
+};
+use crate::style::{Own, Style};
 use crate::wallpaper::Motif;
 use serde::{Deserialize, Serialize};
 use windows::Win32::Foundation::E_FAIL;
@@ -31,10 +34,47 @@ struct Look {
     clock_in_words: bool,
     /// Positions differ from screen to screen, sides do not.
     desktop: Vec<PlacedWidget>,
+    /// Files of older versions end here.
+    #[serde(flatten)]
+    more: More,
+}
+
+#[derive(Serialize, Deserialize, PartialEq, Debug)]
+#[serde(default)]
+struct More {
+    style: Style,
+    own_style: Own,
+    speed: Speed,
+    bar_size: f32,
+    cover_colors: bool,
+    weather_wallpaper: bool,
+    /// In the same order as the widgets.
+    widget_looks: Vec<WidgetLook>,
+}
+
+impl Default for More {
+    fn default() -> Self {
+        Self::of(&Settings::default())
+    }
+}
+
+impl More {
+    fn of(settings: &Settings) -> Self {
+        Self {
+            style: settings.style,
+            own_style: settings.own_style,
+            speed: settings.speed,
+            bar_size: settings.bar_size,
+            cover_colors: settings.cover_colors,
+            weather_wallpaper: settings.weather_wallpaper,
+            widget_looks: settings.desktop.iter().map(|placed| placed.look).collect(),
+        }
+    }
 }
 
 pub fn save(settings: &Settings, path: &str) -> Result<()> {
     let settings = settings.clone();
+    let more = More::of(&settings);
     let desktop = settings.desktop.into_iter();
     let look = Look {
         theme: settings.theme,
@@ -56,6 +96,7 @@ pub fn save(settings: &Settings, path: &str) -> Result<()> {
         desktop: desktop
             .map(|placed| (placed.kind, placed.size, placed.side))
             .collect(),
+        more,
     };
     let text = serde_json::to_vec_pretty(&look).expect("only plain data is saved");
     Ok(std::fs::write(path, text)?)
@@ -81,13 +122,22 @@ pub fn load(settings: &mut Settings, path: &str) -> Result<Option<Motif>> {
     settings.time_of_day = look.time_of_day;
     settings.live = look.live;
     settings.clock_in_words = look.clock_in_words;
-    let desktop = look.desktop.into_iter();
+    settings.style = look.more.style;
+    settings.own_style = look.more.own_style;
+    settings.speed = look.more.speed;
+    settings.bar_size = look.more.bar_size;
+    settings.cover_colors = look.more.cover_colors;
+    settings.weather_wallpaper = look.more.weather_wallpaper;
+    let looks = look.more.widget_looks.into_iter();
+    let looks = looks.chain(std::iter::repeat(WidgetLook::default()));
+    let desktop = look.desktop.into_iter().zip(looks);
     settings.desktop = desktop
-        .map(|(kind, size, side)| Placed {
+        .map(|((kind, size, side), look)| Placed {
             kind,
             position: None,
             size,
             side,
+            look,
         })
         .collect();
     Ok(look.motif)
@@ -101,19 +151,19 @@ mod tests {
     fn only_the_look_travels() {
         let path = std::env::temp_dir().join("lista-test.listaui");
         let path = path.to_string_lossy();
-        let mut mine = Settings {
+        let mine = Settings {
             edge: Edge::Left,
             photos: Some("C:\\Secret".into()),
             tray_pins: vec!["C:\\Secret.exe".into()],
             motif: Some(Motif::Lanterns),
+            style: Style::Fox,
             ..Default::default()
         };
         save(&mine, &path).unwrap();
         assert!(!std::fs::read_to_string(&*path).unwrap().contains("Secret"));
         let mut theirs = Settings::default();
         assert_eq!(load(&mut theirs, &path).unwrap(), Some(Motif::Lanterns));
-        assert_eq!(theirs.edge, Edge::Left);
-        mine.edge = Edge::Bottom;
+        assert_eq!((theirs.edge, theirs.style), (Edge::Left, Style::Fox));
         std::fs::remove_file(&*path).unwrap();
     }
 }

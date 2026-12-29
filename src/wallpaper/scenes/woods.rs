@@ -129,8 +129,14 @@ impl Scene {
                 salt,
                 gap: Some((place, half)),
             };
-            let tone = mix(self.fog(), self.dark(), tone);
-            color = mix(color, tone, self.pines(x, y, hill, row));
+            let tone = mix(self.fog(), scale(self.top, 0.62), tone);
+            let fire = Lit {
+                x: place,
+                color: FIRE,
+                power: 0.60,
+                snow: 0.0,
+            };
+            color = self.lit_pines(color, x, y, hill, row, (tone, &fire));
         }
         let (dx, up) = (x - place, hill(place) + 0.004 - y);
         let warm = dx.hypot(up - 0.03);
@@ -138,7 +144,15 @@ impl Scene {
         // The ground is lit around the tent.
         let below = y - hill(x);
         let pool = (-(dx / 0.17).powi(2)).exp() * (-below.max(0.0) / 0.035).exp();
-        let soil = add(self.dark(), FIRE, 0.42 * pool);
+        // Tufts catch the light, stones and hollows do not.
+        let rough = fractal(x * 26.0, y * 70.0, self.seed + 471) - 0.5;
+        let far = (-(dx / 0.42).powi(2)).exp() * (-below.max(0.0) / 0.10).exp();
+        let soil = scale(mix(self.dark(), self.middle, 0.10), 1.0 + 1.3 * rough);
+        let soil = add(
+            soil,
+            FIRE,
+            0.42 * pool + 0.20 * far * (0.6 + 1.6 * rough).max(0.0),
+        );
         color = mix(color, soil, self.cover(-below));
         let grass = Blades {
             ground: hill(x) + 0.004,
@@ -165,6 +179,9 @@ impl Scene {
             rgb(0xE8823A),
             0.62 - 2.6 * up.max(0.0),
         );
+        // Folds of the cloth and the shadow of the ridge.
+        let folds = noise(dx * 60.0 + up * 26.0, up * 9.0, self.seed + 472) - 0.5;
+        let cloth = scale(cloth, 1.0 + 0.35 * folds - 0.25 * smooth(0.05, 0.0, dx));
         color = mix(color, cloth, self.cover(side));
         let inside = mix(
             rgb(0xFFDA8A),
@@ -205,6 +222,13 @@ impl Scene {
             let rough = fractal(x * 16.0, 0.0, self.seed + 484 + layer) - 0.5;
             let line = 0.33 + 0.24 * near + 0.13 * rough;
             let white = 1.0 - smooth(line - 0.003, line + 0.003, y);
+            // Slopes turned to the light are brighter, gullies stay dark.
+            // Only the edge itself shows which way the slope goes.
+            let slope =
+                (self.mountain(x + 0.004, layer) - ridge) / 0.004 * (-below.max(0.0) / 0.045).exp();
+            let grain = self.gullies(x, y, layer);
+            let relief = 1.0 + 0.20 * slope.clamp(-1.2, 1.2) + 0.75 * (grain - 0.5);
+            let (rock, snow) = (scale(rock, relief), scale(snow, 0.55 + 0.45 * relief));
             let mut tone = mix(rock, snow, white * (1.0 - 0.35 * smooth(0.0, 0.10, below)));
             tone = mix(tone, self.fog(), 0.50 * (1.0 - near));
             let mist = smooth(ridge + 0.08, ridge + 0.34, y);
@@ -224,11 +248,14 @@ impl Scene {
             salt: 489,
             gap: Some((place, 0.10)),
         };
-        color = mix(
-            color,
-            mix(self.dark(), self.fog(), 0.42),
-            self.pines(x, y, back, far),
-        );
+        let windows = Lit {
+            x: place,
+            color: FIRE,
+            power: 0.45,
+            snow: 0.55,
+        };
+        let tone = mix(self.dark(), self.fog(), 0.42);
+        color = self.lit_pines(color, x, y, back, far, (tone, &windows));
 
         let (dx, up) = (x - place, hill(place) + 0.004 - y);
         color = add(color, FIRE, 0.25 * (-dx.hypot(up - 0.02) / 0.09).exp());
@@ -247,16 +274,24 @@ impl Scene {
             wood,
             self.cover(boxed(dx - 0.024, up - 0.082, 0.0055, 0.018)),
         );
-        color = mix(color, wood, self.cover(boxed(dx, up - 0.022, 0.050, 0.024)));
+        // Logs lit by the windows.
+        let log = ((up / 0.0065).fract() - 0.5).abs() * 2.0;
+        let near = (-((dx + 0.003).abs() - 0.021).abs() / 0.020).exp();
+        let logs = scale(
+            add(mix(wood, rgb(0x5A3A24), 0.55), FIRE, 0.18 * near),
+            1.25 - 0.7 * log,
+        );
+        color = mix(color, logs, self.cover(boxed(dx, up - 0.022, 0.050, 0.024)));
         let snow = mix(self.middle, rgb(0xF4F2FA), 0.55);
         let roof = ((up - 0.090) * 0.82 + dx.abs() * 0.57)
             .max(0.036 - up)
             .max(dx.abs() - 0.066);
         color = mix(color, wood, self.cover(roof));
         let cap = ((up - 0.090) * 0.82 + dx.abs() * 0.57).abs() - 0.0052;
+        let shadow = 1.0 - 0.35 * smooth(-0.01, 0.03, dx);
         color = mix(
             color,
-            snow,
+            scale(snow, shadow),
             self.cover(cap.max(dx.abs() - 0.066).max(0.036 - up)),
         );
         for at in [-0.024, 0.018] {
@@ -269,6 +304,19 @@ impl Scene {
         let below = y - hill(x);
         let shade = mix(self.middle, self.top, 0.55);
         let ground = mix(mix(snow, shade, 0.35), shade, smooth(0.0, 0.17, below));
+        // Drifts and the blue shadows between them.
+        let drift = fractal(x * 4.0 + 3.0, y * 22.0, self.seed + 494) - 0.5;
+        let grain = fractal(x * 60.0, y * 140.0, self.seed + 493) - 0.5;
+        let ground = scale(ground, 1.0 + 0.55 * drift + 0.12 * grain);
+        // Steps lead to the door.
+        let path = dx - 0.05 * (below * 16.0).sin() * below.sqrt();
+        let step = ((below.max(0.0).sqrt() * 34.0).fract() - 0.5).abs();
+        let print = (path.abs() - 0.0035 - 0.03 * below).max(0.0) * 260.0 + step * 2.2;
+        let ground = mix(
+            ground,
+            shade,
+            0.55 * smooth(1.0, 0.4, print) * smooth(0.004, 0.02, below),
+        );
         let pool = (-(dx / 0.075).powi(2)).exp() * (-below.max(0.0) / 0.030).exp();
         color = mix(color, add(ground, FIRE, 0.55 * pool), self.cover(-below));
         let front = |at: f32| hill(at) + 0.13;
@@ -279,7 +327,17 @@ impl Scene {
             salt: 492,
             gap: Some((place, 0.38)),
         };
-        mix(color, self.dark(), self.pines(x, y, front, trees))
+        let tone = scale(self.top, 0.60);
+        self.lit_pines(color, x, y, front, trees, (tone, &windows))
+    }
+
+    /// Hollows that run down the slopes, 0 to 1.
+    pub(super) fn gullies(&self, x: f32, y: f32, layer: i32) -> f32 {
+        let bend = fractal(x * 6.0, y * 6.0, self.seed + 480 + layer) - 0.5;
+        let across = x * 13.0 + bend * 5.0;
+        let ridges = 1.0 - (2.0 * noise(across, y * 5.0 + bend, self.seed + 481) - 1.0).abs();
+        let small = fractal(x * 34.0, y * 26.0, self.seed + 482);
+        0.62 * ridges + 0.38 * small
     }
 
     /// Sharp ridges.
@@ -315,7 +373,13 @@ impl Scene {
             };
             let foot = |at: f32| ground(at) - 0.035 * (1.0 - near);
             let tone = mix(self.fog(), self.dark(), 0.42 + 0.46 * near);
-            color = mix(color, tone, self.pines(x, y, foot, row));
+            let lamp = Lit {
+                x: place,
+                color: rgb(0xFFC873),
+                power: 0.30 + 0.35 * near,
+                snow: 0.35 + 0.45 * near,
+            };
+            color = self.lit_pines(color, x, y, foot, row, (tone, &lamp));
             let mist = smooth(0.52, 0.80, y) * 0.24 * (1.0 - near);
             color = mix(color, self.fog(), mist);
         }
@@ -327,7 +391,10 @@ impl Scene {
             0.42 + 0.45 * smooth(0.0, 0.17, below),
         );
         let drift = fractal(x * 3.0, y * 16.0, self.seed + 516) - 0.5;
-        color = mix(color, scale(snow, 1.0 + 0.14 * drift), self.cover(-below));
+        let grain = fractal(x * 70.0, y * 170.0, self.seed + 517) - 0.5;
+        // Long shadows of the post and the bench fall towards the viewer.
+        let snow = scale(snow, 1.0 + 0.50 * drift + 0.12 * grain);
+        color = mix(color, snow, self.cover(-below));
 
         let (dx, dy) = (x - place, y - HEAD);
         let lamp = dx.hypot(dy);
@@ -374,7 +441,11 @@ impl Scene {
         for at in [-0.056, 0.056] {
             bench = bench.min(boxed(bx - at, by - 0.036, 0.0024, 0.037));
         }
-        color = mix(color, dark, self.cover(bench));
+        let ground_shadow = boxed(bx - 0.02 - 0.5 * -by.min(0.0), by + 0.014, 0.080, 0.010);
+        color = mix(color, scale(color, 0.45), smooth(0.012, 0.0, ground_shadow));
+        // The side turned to the lamp shines.
+        let planks = add(dark, rgb(0xFFC873), 0.45 * smooth(0.03, -0.07, bx));
+        color = mix(color, planks, self.cover(bench));
         for (at, half) in [(0.0745, 0.0032), (0.0418, 0.0030)] {
             color = mix(
                 color,

@@ -6,13 +6,13 @@ mod scenes;
 
 use crate::calendar;
 use crate::settings;
+use crate::weather::Sky;
 use paint::hash;
 use scenes::Scene;
 use serde::{Deserialize, Serialize};
 use std::hash::{BuildHasher, RandomState};
 use std::path::PathBuf;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU32, Ordering};
 use windows::Win32::System::Com::{
     CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
 };
@@ -37,20 +37,87 @@ pub enum Motif {
     Lighthouse,
     #[serde(alias = "City")]
     Lamp,
+    Silk,
+    Ribbons,
+    Dunes,
+    Glow,
+    Paper,
+    Stripes,
+    Sun,
+    Rings,
+    Hills,
+    Eclipse,
+    Galaxy,
+    Smoke,
+    Forest,
+    Autumn,
+    Lake,
+    Aurora,
+    Sea,
+    Clouds,
+    Grid,
+    Halftone,
+    PixelCity,
+    PixelHills,
 }
 
 impl Motif {
-    pub const ALL: [Motif; 9] = [
-        Motif::Deer,
-        Motif::Tent,
-        Motif::Peaks,
-        Motif::Bridge,
-        Motif::Lanterns,
-        Motif::Meadow,
-        Motif::Boat,
-        Motif::Lighthouse,
-        Motif::Lamp,
+    /// Names of the groups and what belongs there.
+    pub const GROUPS: [(&str, &[Motif]); 6] = [
+        (
+            "Útulné",
+            &[
+                Motif::Deer,
+                Motif::Tent,
+                Motif::Peaks,
+                Motif::Bridge,
+                Motif::Lanterns,
+                Motif::Meadow,
+                Motif::Boat,
+                Motif::Lighthouse,
+                Motif::Lamp,
+            ],
+        ),
+        (
+            "Vlny a barvy",
+            &[
+                Motif::Silk,
+                Motif::Ribbons,
+                Motif::Dunes,
+                Motif::Glow,
+                Motif::Paper,
+                Motif::Stripes,
+            ],
+        ),
+        ("Minimalistické", &[Motif::Sun, Motif::Rings, Motif::Hills]),
+        ("Tmavé", &[Motif::Eclipse, Motif::Galaxy, Motif::Smoke]),
+        (
+            "Příroda",
+            &[
+                Motif::Forest,
+                Motif::Autumn,
+                Motif::Lake,
+                Motif::Aurora,
+                Motif::Sea,
+                Motif::Clouds,
+            ],
+        ),
+        (
+            "Neon a pixely",
+            &[
+                Motif::Grid,
+                Motif::PixelCity,
+                Motif::PixelHills,
+                Motif::Halftone,
+            ],
+        ),
     ];
+
+    /// Those with a real sky follow the time and the weather.
+    pub fn has_sky(self) -> bool {
+        let groups = [Self::GROUPS[0], Self::GROUPS[4]];
+        groups.iter().any(|(_, motifs)| motifs.contains(&self))
+    }
 
     pub fn name(self) -> &'static str {
         match self {
@@ -63,6 +130,28 @@ impl Motif {
             Motif::Boat => "Loďka na jezeře",
             Motif::Lighthouse => "Maják",
             Motif::Lamp => "Lampa ve sněhu",
+            Motif::Silk => "Hedvábí",
+            Motif::Ribbons => "Stuhy",
+            Motif::Dunes => "Duny",
+            Motif::Glow => "Záře",
+            Motif::Paper => "Papírové vlny",
+            Motif::Stripes => "Retro pruhy",
+            Motif::Sun => "Slunce",
+            Motif::Rings => "Kamenná zahrada",
+            Motif::Hills => "Kopce",
+            Motif::Eclipse => "Zatmění",
+            Motif::Galaxy => "Mléčná dráha",
+            Motif::Smoke => "Kouř",
+            Motif::Forest => "Les",
+            Motif::Autumn => "Podzimní les",
+            Motif::Lake => "Horské jezero",
+            Motif::Aurora => "Polární záře",
+            Motif::Sea => "Moře",
+            Motif::Clouds => "Obláčky",
+            Motif::Grid => "Neonová mřížka",
+            Motif::Halftone => "Tečky",
+            Motif::PixelCity => "Pixelové město",
+            Motif::PixelHills => "Pixelová krajina",
         }
     }
 }
@@ -91,12 +180,14 @@ pub struct Wallpaper {
     pub motif: Motif,
     /// Decides about colours, shapes and their places.
     pub variant: u32,
-    /// None keeps the light of the evening.
+    /// None keeps the light that the motif was drawn for.
     pub light: Option<Daylight>,
+    /// None keeps the sky clear.
+    pub weather: Option<Sky>,
 }
 
-/// The variant that was chosen last.
-static WANTED: AtomicU32 = AtomicU32::new(0);
+/// The one that was chosen last.
+static WANTED: Mutex<Option<Wallpaper>> = Mutex::new(None);
 /// Only one picture is being saved at a time.
 static SAVING: Mutex<()> = Mutex::new(());
 
@@ -128,11 +219,15 @@ impl Wallpaper {
         let light = self
             .light
             .map_or(String::new(), |light| format!("-{light:?}"));
+        let weather = self
+            .weather
+            .map_or(String::new(), |sky| format!("-{sky:?}"));
         // The number goes up when the motifs are drawn in another way.
-        settings::file(&format!("2-{:?}-{}{light}.bmp", self.motif, self.variant))
+        let name = format!("3-{:?}-{}{light}{weather}.bmp", self.motif, self.variant);
+        settings::file(&name)
     }
 
-    /// The desktop shows a picture of ours from an older version.
+    /// The desktop shows another picture of ours.
     pub fn is_outdated(self) -> Result<bool> {
         let (ours, used) = (self.file()?, PathBuf::from(current()?));
         Ok(used != ours && used.parent() == ours.parent())
@@ -140,11 +235,11 @@ impl Wallpaper {
 
     /// Computing the picture takes a moment, so it happens in the background.
     pub fn use_on_desktop(self, width: usize, height: usize) {
-        WANTED.store(self.variant, Ordering::Relaxed);
+        *WANTED.lock().unwrap() = Some(self);
         std::thread::spawn(move || -> Result<()> {
             let _saving = SAVING.lock().unwrap();
             // The user has shuffled again in the meantime.
-            if WANTED.load(Ordering::Relaxed) != self.variant {
+            if *WANTED.lock().unwrap() != Some(self) {
                 return Ok(());
             }
             unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).ok()? };

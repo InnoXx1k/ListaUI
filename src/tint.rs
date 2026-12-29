@@ -1,12 +1,14 @@
 //! The colour that stands out in the wallpaper.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::SystemTime;
-use windows::Win32::Foundation::GENERIC_READ;
+use windows::Win32::Foundation::{E_OUTOFMEMORY, GENERIC_READ};
 use windows::Win32::Graphics::Imaging::*;
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
+use windows::Win32::UI::Shell::SHCreateMemStream;
 use windows::Win32::UI::WindowsAndMessaging::*;
-use windows::core::{HSTRING, Result};
+use windows::core::{Error, HSTRING, Result};
 
 /// Part of the colour circle, 0 to 1.
 pub type Hue = f32;
@@ -36,6 +38,25 @@ impl Tint {
     }
 }
 
+/// Remembers the last cover of a song and its colour.
+#[derive(Default)]
+pub struct CoverTint {
+    seen: Option<Arc<Vec<u8>>>,
+    hue: Option<Hue>,
+}
+
+impl CoverTint {
+    /// None for a cover without colours or one that cannot be read.
+    pub fn hue(&mut self, cover: &Arc<Vec<u8>>) -> Option<Hue> {
+        let known = self.seen.as_ref();
+        if known.is_none_or(|known| !Arc::ptr_eq(known, cover)) {
+            self.hue = of_picture(cover).ok().flatten();
+            self.seen = Some(cover.clone());
+        }
+        self.hue
+    }
+}
+
 fn wallpaper() -> Option<PathBuf> {
     let mut buffer = [0u16; 260];
     unsafe {
@@ -51,19 +72,34 @@ fn wallpaper() -> Option<PathBuf> {
     (length > 0).then(|| String::from_utf16_lossy(&buffer[..length]).into())
 }
 
-/// A few pixels are enough; each is blue, green and red.
+fn imaging() -> Result<IWICImagingFactory> {
+    unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER) }
+}
+
+/// The main colour of a picture file, such as the cover of a song.
+fn of_picture(file: &[u8]) -> Result<Option<Hue>> {
+    let imaging = imaging()?;
+    let once = WICDecodeMetadataCacheOnDemand;
+    unsafe {
+        let stream = SHCreateMemStream(Some(file)).ok_or(Error::from(E_OUTOFMEMORY))?;
+        let picture = imaging.CreateDecoderFromStream(&stream, std::ptr::null(), once)?;
+        Ok(main_hue(&shrink(&imaging, &picture)?))
+    }
+}
+
 fn small_copy(path: &std::path::Path) -> Result<Vec<[u8; 3]>> {
+    let imaging = imaging()?;
+    let once = WICDecodeMetadataCacheOnDemand;
+    let path = HSTRING::from(path);
+    let picture = unsafe { imaging.CreateDecoderFromFilename(&path, None, GENERIC_READ, once)? };
+    shrink(&imaging, &picture)
+}
+
+/// A few pixels are enough; each is blue, green and red.
+fn shrink(imaging: &IWICImagingFactory, decoder: &IWICBitmapDecoder) -> Result<Vec<[u8; 3]>> {
     const WIDTH: u32 = 64;
     const HEIGHT: u32 = 36;
     unsafe {
-        let imaging: IWICImagingFactory =
-            CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
-        let decoder = imaging.CreateDecoderFromFilename(
-            &HSTRING::from(path),
-            None,
-            GENERIC_READ,
-            WICDecodeMetadataCacheOnDemand,
-        )?;
         let scaler = imaging.CreateBitmapScaler()?;
         let mode = WICBitmapInterpolationModeFant;
         scaler.Initialize(&decoder.GetFrame(0)?, WIDTH, HEIGHT, mode)?;

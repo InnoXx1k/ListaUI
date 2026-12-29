@@ -28,9 +28,12 @@ use crate::model::Model;
 use crate::network::Networks;
 use crate::notifications::Notification;
 use crate::quick::Part;
-use crate::settings::{DesktopWidget, Dock, Edge, Language, Live, Meter, Settings, Theme, Tile};
+use crate::settings::{
+    Bars, DesktopWidget, Dock, Edge, Language, Live, Meter, Settings, Speed, Theme, Tile,
+};
 use crate::sound::{AppVolume, Output};
 use crate::status::Status;
+use crate::style::{Palette, Style, Typeface};
 use crate::system::Leave;
 use crate::tray;
 use crate::wallpaper::{Motif, Wallpaper};
@@ -49,7 +52,8 @@ const PERCENT: (f32, f32) = (0.0, 100.0);
 #[derive(Clone, PartialEq)]
 pub enum Action {
     Volume,
-    BarSize,
+    /// Moves a slider that changes the settings.
+    Slide(Slide),
     AppVolume(String),
     /// Plays through another device.
     UseOutput(String),
@@ -85,6 +89,12 @@ pub enum Action {
     Close,
     Page(Page),
     SetTheme(Theme),
+    SetStyle(Style),
+    SetTypeface(Typeface),
+    SetSpeed(Speed),
+    SetBars(DesktopWidget, Bars),
+    /// The widget looks like everything else again.
+    ResetWidget(DesktopWidget),
     Toggle(Switch),
     ToggleAutostart,
     InstallUpdate,
@@ -92,7 +102,6 @@ pub enum Action {
     SetEdge(Edge),
     SetLanguage(Language),
     SetLive(Live),
-    ToggleTimeOfDay,
     SaveTheme,
     LoadTheme,
     ShowGuide,
@@ -178,6 +187,10 @@ pub enum Switch {
     ShowRecent,
     OwnBanners,
     BannerSound,
+    StyleWallpaper,
+    CoverColors,
+    TimeOfDay,
+    WeatherWallpaper,
 }
 
 impl Switch {
@@ -203,7 +216,84 @@ impl Switch {
             Switch::ShowRecent => &mut settings.show_recent,
             Switch::OwnBanners => &mut settings.own_banners,
             Switch::BannerSound => &mut settings.banner_sound,
+            Switch::StyleWallpaper => &mut settings.style_wallpaper,
+            Switch::CoverColors => &mut settings.cover_colors,
+            Switch::TimeOfDay => &mut settings.time_of_day,
+            Switch::WeatherWallpaper => &mut settings.weather_wallpaper,
         }
+    }
+}
+
+/// Settings that are chosen by a slider.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Slide {
+    BarSize,
+    Hue,
+    Saturation,
+    Lightness,
+    Accent,
+    Roundness,
+    Opacity,
+    WidgetOpacity(DesktopWidget),
+    WidgetHue(DesktopWidget),
+}
+
+impl Slide {
+    /// Percents at both ends, or None for a slider with all the colours.
+    fn range(self) -> Option<(f32, f32)> {
+        match self {
+            Slide::BarSize => Some((75.0, 150.0)),
+            Slide::Hue | Slide::Accent | Slide::WidgetHue(_) => None,
+            // What cannot be seen could not be changed back.
+            Slide::Opacity => Some((30.0, 100.0)),
+            _ => Some(PERCENT),
+        }
+    }
+
+    /// Where the slider is, 0 to 1.
+    pub fn get(self, settings: &Settings) -> f32 {
+        let own = &settings.own_style;
+        let look = |kind| settings.widget_look(kind);
+        let value = match self {
+            Slide::BarSize => settings.bar_size,
+            Slide::Hue => own.hue,
+            Slide::Saturation => own.saturation,
+            Slide::Lightness => own.lightness,
+            Slide::Accent => own.accent,
+            Slide::Roundness => own.roundness,
+            Slide::Opacity => own.opacity,
+            Slide::WidgetOpacity(kind) => look(kind).opacity,
+            Slide::WidgetHue(kind) => look(kind).hue.unwrap_or(0.0),
+        };
+        let (from, to) = self.range().unwrap_or(PERCENT);
+        (value * 100.0 - from) / (to - from)
+    }
+
+    /// Returns where the slider ends up, percents go in steps of five.
+    pub fn set(self, settings: &mut Settings, value: f32) -> f32 {
+        let new = match self.range() {
+            Some((from, to)) => {
+                let percent = from + (to - from) * value;
+                (percent / 5.0).round() * 5.0 / 100.0
+            }
+            // The last colour is the same as the first one.
+            None => value.min(0.999),
+        };
+        let own = &mut settings.own_style;
+        match self {
+            Slide::BarSize => settings.bar_size = new,
+            Slide::Hue => own.hue = new,
+            Slide::Saturation => own.saturation = new,
+            Slide::Lightness => own.lightness = new,
+            Slide::Accent => own.accent = new,
+            Slide::Roundness => own.roundness = new,
+            Slide::Opacity => own.opacity = new,
+            Slide::WidgetOpacity(kind) => {
+                settings.change_widget(kind, |look| look.opacity = new);
+            }
+            Slide::WidgetHue(kind) => settings.change_widget(kind, |look| look.hue = Some(new)),
+        }
+        self.get(settings)
     }
 }
 
@@ -272,9 +362,11 @@ pub enum Look {
     Slider {
         symbol: &'static str,
         value: f32,
-        /// Percents at both ends.
-        range: (f32, f32),
+        /// Percents at both ends, None for all the colours.
+        range: Option<(f32, f32)>,
     },
+    /// A small sample of a style.
+    Style(Palette),
     /// Small screen with the bar, to show what a choice means.
     MiniScreen {
         dock: Dock,
@@ -309,8 +401,8 @@ pub enum Look {
     /// Live picture of an open window.
     Window(HWND),
     Swatch(Color),
-    /// Bars from the bottom, 0 to 1.
-    Bars(Vec<f32>),
+    /// How loud the tones are, 0 to 1.
+    Bars(Vec<f32>, Bars),
     /// Picture from the disk, fills the area.
     Photo(String),
     Wallpaper(Wallpaper),
@@ -431,6 +523,8 @@ pub enum Details {
         month: Month,
     },
     Color([u8; 3]),
+    /// Look of a desktop widget.
+    Look(DesktopWidget),
     /// Page of the guide.
     Guide(usize),
     /// The bar has just been updated.
@@ -546,6 +640,7 @@ pub fn build(widget: Widget, model: &Model, state: &State) -> View {
         (Widget::Shelf, _) => quick::shelf(&mut view, model, state),
         (Widget::Picker, Details::Color(color)) => return quick::picker(*color),
         (Widget::Notes, _) => extras::notes(&mut view, model, state),
+        (Widget::Look, Details::Look(kind)) => extras::widget_look(&mut view, model, *kind),
         (Widget::Countdown, Details::Countdown { month }) => {
             extras::countdown(&mut view, model, *month, &state.input);
         }
@@ -616,6 +711,15 @@ impl View {
             opacity,
         };
         self.add(area, look, None);
+    }
+
+    fn slider(&mut self, area: Area, slide: Slide, settings: &Settings) {
+        let look = Look::Slider {
+            symbol: "",
+            value: slide.get(settings),
+            range: slide.range(),
+        };
+        self.add(area, look, Some(Action::Slide(slide)));
     }
 
     fn button(&mut self, area: Area, text: &str, font: Font, selected: bool, action: Action) {
@@ -697,7 +801,7 @@ fn sound(view: &mut View, status: &Status, outputs: &[Output], apps: &[AppVolume
             let look = Look::Slider {
                 symbol: if volume.muted { "\u{E74F}" } else { "\u{E767}" },
                 value: volume.level,
-                range: PERCENT,
+                range: Some(PERCENT),
             };
             view.add(area(EDGE, top, INNER, 38.0), look, Some(Action::Volume));
             let mute = if volume.muted {
@@ -733,7 +837,7 @@ fn sound(view: &mut View, status: &Status, outputs: &[Output], apps: &[AppVolume
         let look = Look::Slider {
             symbol: "",
             value: app.level,
-            range: PERCENT,
+            range: Some(PERCENT),
         };
         let action = Action::AppVolume(app.name.clone());
         view.add(area(left, top + 28.0, width, 18.0), look, Some(action));

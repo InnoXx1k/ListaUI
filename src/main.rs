@@ -47,6 +47,7 @@ mod sound;
 mod spectrum;
 mod stats;
 mod status;
+mod style;
 mod system;
 mod taskband;
 mod taskbar_pins;

@@ -24,7 +24,7 @@ pub struct City {
 }
 
 /// What the sky looks like.
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Sky {
     Clear,
     Partly,

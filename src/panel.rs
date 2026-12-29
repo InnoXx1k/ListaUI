@@ -8,7 +8,7 @@ use crate::graphics::Graphics;
 use crate::model::Model;
 use crate::screens::Screen;
 use crate::settings::{Dock, Edge, Tile};
-use crate::views::{self, Action, Details, Look, State};
+use crate::views::{self, Action, Details, Look, Slide, State};
 use crate::{clipboard, network, sound, system, window, windows_list};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -319,7 +319,7 @@ impl Panel {
                 action @ (Action::Volume
                 | Action::AppVolume(_)
                 | Action::Brightness
-                | Action::BarSize),
+                | Action::Slide(_)),
             ) => {
                 unsafe { SetCapture(self.hwnd) };
                 self.slide(&action, point, brightness);
@@ -381,17 +381,16 @@ impl Panel {
         (other != held.tile).then_some((held.tile, other))
     }
 
-    /// Size of the bar on the slider that the user moves.
-    pub fn bar_size(&self) -> Option<f32> {
-        let action = self.dragged.as_ref()?;
+    /// The setting whose slider the user moves, and where the slider is.
+    pub fn slide_of_setting(&self) -> Option<(Slide, f32)> {
+        let Some(Action::Slide(slide)) = self.dragged else {
+            return None;
+        };
         let mut items = self.canvas.view.items.iter();
-        let slider = items.find(|item| item.action.as_ref() == Some(action))?;
-        match slider.look {
-            Look::Slider { value, .. } if *action == Action::BarSize => {
-                Some(views::settings::bar_size(value))
-            }
+        items.find_map(|item| match item.look {
+            Look::Slider { value, .. } if item.action == self.dragged => Some((slide, value)),
             _ => None,
-        }
+        })
     }
 
     /// Explains what is under the pointer, and where that is.
@@ -541,12 +540,8 @@ impl Panel {
                         brightness.set((*value * 100.0).round() as u8);
                         Ok(())
                     }
-                    Action::BarSize => {
-                        // The app then changes the bars.
-                        let size = views::settings::bar_size(*value);
-                        *value = views::settings::slider_value(size);
-                        Ok(())
-                    }
+                    // The app then changes the setting.
+                    Action::Slide(_) => Ok(()),
                     _ => sound::set_volume(*value),
                 };
                 self.canvas.dirty = true;

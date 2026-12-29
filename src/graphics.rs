@@ -1,9 +1,10 @@
 //! Drawing: Direct2D paints into a bitmap that becomes a transparent window.
 
-use crate::settings::Theme;
+use crate::settings::{Settings, Theme, WidgetLook};
+use crate::style::{self, Palette, Style, Typeface};
 use crate::tint::{self, Hue};
 use crate::weather::Sky;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 use std::rc::Rc;
 use windows::UI::ViewManagement::{UIColorType, UISettings};
@@ -17,80 +18,88 @@ use windows::Win32::Graphics::Imaging::*;
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use windows::Win32::UI::Shell::SHCreateMemStream;
 use windows::Win32::UI::WindowsAndMessaging::*;
-use windows::core::{Error, PCWSTR, Result, w};
+use windows::core::{Error, HSTRING, Interface, Result, w};
 use windows_numerics::{Matrix3x2, Vector2};
 
 pub type Color = D2D1_COLOR_F;
 pub type Area = D2D_RECT_F;
 pub type Bitmap = ID2D1Bitmap;
 
-const WHITE: Color = rgba(0xFFFFFF, 1.0);
+pub const WHITE: Color = rgba(0xFFFFFF, 1.0);
 const DARK: Color = rgba(0x14141A, 1.0);
 
-/// Colours of the light or dark look.
-#[derive(Clone, Copy, PartialEq)]
-pub struct Palette {
-    pub background: Color,
-    pub border: Color,
-    pub text: Color,
-    /// Buttons and cards are the text colour with low opacity.
-    pub shade: f32,
-    pub accent: Color,
-    pub on_accent: Color,
+/// Colours of the chosen style. The normal one uses those of Windows, or of
+/// the wallpaper when its hue is given; the `cover` of a song wins over both.
+pub fn palette(settings: &Settings, hue: Option<Hue>, cover: Option<Hue>) -> Result<Palette> {
+    let chosen = match settings.style {
+        Style::Own => Some(settings.own_style.palette()),
+        style => style.palette(),
+    };
+    let Some(palette) = chosen else {
+        let palette = of_windows(settings.theme)?;
+        return Ok(match cover.or(hue) {
+            Some(hue) => tinted(palette, hue),
+            None => palette,
+        });
+    };
+    Ok(match cover {
+        Some(hue) => Palette {
+            accent: style::accent(hue, palette.light),
+            on_accent: if palette.light { WHITE } else { DARK },
+            ..palette
+        },
+        None => palette,
+    })
 }
 
-impl Palette {
-    /// Colours of Windows, or of the wallpaper when its `hue` is given.
-    pub fn read(theme: Theme, hue: Option<Hue>) -> Result<Self> {
-        let windows = UISettings::new()?;
-        let light = match theme {
-            Theme::Light => true,
-            Theme::Dark => false,
-            // Windows reports a white background in its light mode.
-            Theme::System => windows.GetColorValue(UIColorType::Background)?.R > 128,
-        };
+fn of_windows(theme: Theme) -> Result<Palette> {
+    let windows = UISettings::new()?;
+    let light = match theme {
+        Theme::Light => true,
+        Theme::Dark => false,
+        // Windows reports a white background in its light mode.
+        Theme::System => windows.GetColorValue(UIColorType::Background)?.R > 128,
+    };
+    let (background, accent) = if light {
+        (rgba(0xF4F2F8, 0.98), UIColorType::AccentDark1)
+    } else {
+        (rgba(0x17171D, 0.98), UIColorType::AccentLight2)
+    };
+    Ok(Palette {
+        background,
+        bottom: background,
+        border: if light {
+            rgba(0x000000, 0.10)
+        } else {
+            rgba(0xFFFFFF, 0.13)
+        },
+        border_width: 1.0,
+        text: if light { DARK } else { WHITE },
+        shade: if light { 0.75 } else { 1.0 },
         // The shades that Windows itself uses on light and dark surfaces.
-        let accent = |kind| Ok::<_, Error>(from_windows(windows.GetColorValue(kind)?));
-        let palette = if light {
-            Self {
-                background: rgba(0xF4F2F8, 0.98),
-                border: rgba(0x000000, 0.10),
-                text: DARK,
-                shade: 0.75,
-                accent: accent(UIColorType::AccentDark1)?,
-                on_accent: WHITE,
-            }
-        } else {
-            Self {
-                background: rgba(0x17171D, 0.98),
-                border: rgba(0xFFFFFF, 0.13),
-                text: WHITE,
-                shade: 1.0,
-                accent: accent(UIColorType::AccentLight2)?,
-                on_accent: DARK,
-            }
-        };
-        Ok(match hue {
-            Some(hue) => palette.tinted(hue, light),
-            None => palette,
-        })
-    }
+        accent: from_windows(windows.GetColorValue(accent)?),
+        on_accent: if light { WHITE } else { DARK },
+        light,
+        roundness: 1.0,
+        blocky: false,
+        shadow: false,
+        typeface: Typeface::System,
+    })
+}
 
-    fn tinted(self, hue: Hue, light: bool) -> Self {
-        let color = |saturation, lightness, a| {
-            let [r, g, b] = tint::color(hue, saturation, lightness);
-            Color { r, g, b, a }
-        };
-        let (background, accent) = if light {
-            (color(0.55, 0.945, 0.98), color(0.60, 0.38, 1.0))
-        } else {
-            (color(0.30, 0.115, 0.98), color(0.72, 0.74, 1.0))
-        };
-        Self {
-            background,
-            accent,
-            ..self
-        }
+fn tinted(palette: Palette, hue: Hue) -> Palette {
+    let (saturation, lightness) = if palette.light {
+        (0.55, 0.945)
+    } else {
+        (0.30, 0.115)
+    };
+    let [r, g, b] = tint::color(hue, saturation, lightness);
+    let background = Color { r, g, b, a: 0.98 };
+    Palette {
+        background,
+        bottom: background,
+        accent: style::accent(hue, palette.light),
+        ..palette
     }
 }
 
@@ -202,15 +211,27 @@ pub enum Align {
     Right,
 }
 
+impl Align {
+    fn for_text(self) -> DWRITE_TEXT_ALIGNMENT {
+        match self {
+            Align::Left => DWRITE_TEXT_ALIGNMENT_LEADING,
+            Align::Center => DWRITE_TEXT_ALIGNMENT_CENTER,
+            Align::Right => DWRITE_TEXT_ALIGNMENT_TRAILING,
+        }
+    }
+}
+
 /// Shared by all windows.
 pub struct Graphics {
     factory: ID2D1Factory,
     imaging: IWICImagingFactory,
-    fonts: [IDWriteTextFormat; 11],
+    fonts: RefCell<Fonts>,
+    /// The fonts that come with the program.
+    own_fonts: IDWriteFontCollection,
     round_ends: ID2D1StrokeStyle,
     fox: ID2D1PathGeometry,
     write: IDWriteFactory,
-    pub palette: Cell<Palette>,
+    palette: Cell<Palette>,
 }
 
 impl Graphics {
@@ -218,9 +239,7 @@ impl Graphics {
         unsafe {
             let factory: ID2D1Factory = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
             let write: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
-            let text = w!("Segoe UI Variable Text");
-            let display = w!("Segoe UI Variable Display");
-            let symbols = w!("Segoe Fluent Icons");
+            let own_fonts = own_fonts(&write)?;
             let round = D2D1_STROKE_STYLE_PROPERTIES {
                 startCap: D2D1_CAP_STYLE_ROUND,
                 endCap: D2D1_CAP_STYLE_ROUND,
@@ -231,35 +250,28 @@ impl Graphics {
                 fox: fox(&factory)?,
                 factory,
                 imaging: CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?,
-                // In the order of the Font enum.
-                fonts: [
-                    font(&write, text, 11.0, DWRITE_FONT_WEIGHT_NORMAL)?,
-                    font(&write, text, 13.0, DWRITE_FONT_WEIGHT_NORMAL)?,
-                    font(&write, text, 13.0, DWRITE_FONT_WEIGHT_SEMI_BOLD)?,
-                    font(&write, display, 20.0, DWRITE_FONT_WEIGHT_SEMI_BOLD)?,
-                    font(&write, display, 34.0, DWRITE_FONT_WEIGHT_SEMI_BOLD)?,
-                    font(&write, symbols, 16.0, DWRITE_FONT_WEIGHT_NORMAL)?,
-                    wrapped(font(&write, text, 13.0, DWRITE_FONT_WEIGHT_NORMAL)?)?,
-                    font(&write, symbols, 11.0, DWRITE_FONT_WEIGHT_NORMAL)?,
-                    font(&write, symbols, 30.0, DWRITE_FONT_WEIGHT_NORMAL)?,
-                    font(&write, display, 84.0, DWRITE_FONT_WEIGHT_SEMI_LIGHT)?,
-                    middle(wrapped(font(
-                        &write,
-                        display,
-                        30.0,
-                        DWRITE_FONT_WEIGHT_SEMI_LIGHT,
-                    )?)?)?,
-                ],
+                fonts: RefCell::new(fonts(&write, &own_fonts, palette.typeface)?),
+                own_fonts,
                 write,
                 palette: Cell::new(palette),
             })
         }
     }
 
+    /// Returns whether it is different from the one used until now.
+    pub fn use_palette(&self, palette: Palette) -> Result<bool> {
+        let old = self.palette.replace(palette);
+        if old.typeface != palette.typeface {
+            self.fonts
+                .replace(fonts(&self.write, &self.own_fonts, palette.typeface)?);
+        }
+        Ok(old != palette)
+    }
+
     /// Size of the text wrapped to this width.
     pub fn measure(&self, text: &str, font: Font, width: f32) -> Result<(f32, f32)> {
         let text: Vec<u16> = text.encode_utf16().collect();
-        let format = &self.fonts[font as usize];
+        let format = &self.fonts.borrow()[font as usize];
         let mut size = DWRITE_TEXT_METRICS::default();
         unsafe {
             let layout = self.write.CreateTextLayout(&text, format, width, 1000.0)?;
@@ -291,16 +303,82 @@ fn fox(factory: &ID2D1Factory) -> Result<ID2D1PathGeometry> {
     }
 }
 
+/// One for each of the Font enum, in the same order.
+type Fonts = [IDWriteTextFormat; 11];
+
+/// Fonts that are built into the program, so that they need no installation.
+fn own_fonts(write: &IDWriteFactory) -> Result<IDWriteFontCollection> {
+    const FILES: [&[u8]; 5] = [
+        include_bytes!("../assets/fonts/round.ttf"),
+        include_bytes!("../assets/fonts/round-bold.ttf"),
+        include_bytes!("../assets/fonts/pixel.ttf"),
+        include_bytes!("../assets/fonts/console.ttf"),
+        include_bytes!("../assets/fonts/dots.ttf"),
+    ];
+    let write: IDWriteFactory5 = write.cast()?;
+    unsafe {
+        let loader = write.CreateInMemoryFontFileLoader()?;
+        write.RegisterFontFileLoader(&loader)?;
+        let builder = write.CreateFontSetBuilder()?;
+        for file in FILES {
+            let (data, size) = (file.as_ptr().cast(), file.len() as u32);
+            let font = loader.CreateInMemoryFontFileReference(&write, data, size, None)?;
+            builder.AddFontFile(&font)?;
+        }
+        let set = builder.CreateFontSet()?;
+        write.CreateFontCollectionFromFontSet(&set)?.cast()
+    }
+}
+
+fn fonts(write: &IDWriteFactory, own: &IDWriteFontCollection, typeface: Typeface) -> Result<Fonts> {
+    const SYSTEM: (&str, &str) = ("Segoe UI Variable Text", "Segoe UI Variable Display");
+    // Fonts for small and large text, and how much larger they have to be to
+    // look the same size.
+    let ((small, large), zoom) = match typeface {
+        Typeface::System => (SYSTEM, 1.0),
+        Typeface::Round => (("Lista Round", "Lista Round"), 1.0),
+        Typeface::Serif => (("Georgia", "Georgia"), 0.97),
+        Typeface::Pixel => (("Lista Pixel", "Lista Pixel"), 1.35),
+        Typeface::Console => (("Lista Console", "Lista Console"), 1.25),
+        Typeface::Dots => ((SYSTEM.0, "Lista Dots"), 1.0),
+    };
+    let one = |family: &str, size: f32, weight| {
+        let collection = family.starts_with("Lista").then_some(own);
+        font(write, (family, collection), size * zoom, weight)
+    };
+    let symbol = |size| font(write, ("Segoe Fluent Icons", None), size, NORMAL);
+    const NORMAL: DWRITE_FONT_WEIGHT = DWRITE_FONT_WEIGHT_NORMAL;
+    // Those made of pixels have only one weight.
+    let strong = match typeface {
+        Typeface::Pixel | Typeface::Console => NORMAL,
+        _ => DWRITE_FONT_WEIGHT_SEMI_BOLD,
+    };
+    let thin = DWRITE_FONT_WEIGHT_SEMI_LIGHT;
+    Ok([
+        one(small, 11.0, NORMAL)?,
+        one(small, 13.0, NORMAL)?,
+        one(small, 13.0, strong)?,
+        one(large, 20.0, strong)?,
+        one(large, 34.0, strong)?,
+        symbol(16.0)?,
+        wrapped(one(small, 13.0, NORMAL)?)?,
+        symbol(11.0)?,
+        symbol(30.0)?,
+        one(large, 84.0, thin)?,
+        middle(wrapped(one(large, 30.0, thin)?)?)?,
+    ])
+}
+
 fn font(
     write: &IDWriteFactory,
-    family: PCWSTR,
+    (family, collection): (&str, Option<&IDWriteFontCollection>),
     size: f32,
     weight: DWRITE_FONT_WEIGHT,
 ) -> Result<IDWriteTextFormat> {
     unsafe {
         let format = write.CreateTextFormat(
-            family,
-            None,
+            &HSTRING::from(family),
+            collection,
             weight,
             DWRITE_FONT_STYLE_NORMAL,
             DWRITE_FONT_STRETCH_NORMAL,
@@ -341,6 +419,8 @@ pub struct Surface {
     dc: HDC,
     bitmap: HBITMAP,
     size: SIZE,
+    /// How a desktop widget differs from everything else.
+    pub own: WidgetLook,
 }
 
 impl Surface {
@@ -368,12 +448,33 @@ impl Surface {
                 dc: CreateCompatibleDC(None),
                 bitmap: HBITMAP::default(),
                 size: SIZE::default(),
+                own: WidgetLook::default(),
             })
         }
     }
 
     pub fn palette(&self) -> Palette {
-        self.graphics.palette.get()
+        let mut palette = self.graphics.palette.get();
+        if let Some(hue) = self.own.hue {
+            palette.accent = style::accent(hue, palette.light);
+        }
+        let opacity = self.own.opacity;
+        for color in [
+            &mut palette.background,
+            &mut palette.bottom,
+            &mut palette.border,
+        ] {
+            color.a *= opacity;
+        }
+        // Nobody knows what is behind it, white with a shadow is always seen.
+        if opacity < 0.5 {
+            palette.shadow = true;
+            palette.text = WHITE;
+            palette.shade = 1.0;
+            palette.light = false;
+            palette.bottom = palette.background;
+        }
+        palette
     }
 
     /// Size in pixels.
@@ -470,32 +571,122 @@ impl Surface {
 
     pub fn fill(&self, area: Area, radius: f32, color: Color, opacity: f32) {
         self.set_color(color, opacity);
-        unsafe {
-            self.target
-                .FillRoundedRectangle(&rounded(area, radius), &self.brush)
+        let shape = rounded(area, radius * self.palette().roundness);
+        unsafe { self.target.FillRoundedRectangle(&shape, &self.brush) };
+    }
+
+    /// Always round, in every style.
+    fn circle(&self, (x, y): (f32, f32), radius: f32, color: Color) {
+        self.set_color(color, 1.0);
+        let circle = D2D1_ELLIPSE {
+            point: Vector2 { x, y },
+            radiusX: radius,
+            radiusY: radius,
         };
+        unsafe { self.target.FillEllipse(&circle, &self.brush) };
     }
 
     /// Slightly lighter or darker than what is under it.
     pub fn shade(&self, area: Area, radius: f32, opacity: f32) {
         let palette = self.palette();
         self.fill(area, radius, palette.text, opacity * palette.shade);
+        let shorter = (area.right - area.left).min(area.bottom - area.top);
+        if palette.blocky && shorter >= 18.0 && opacity > 0.05 {
+            self.raise(area, 1.5, opacity);
+        }
+    }
+
+    /// Light from the upper left corner on the edges of a block.
+    fn raise(&self, place: Area, width: f32, opacity: f32) {
+        let Area {
+            left,
+            top,
+            right,
+            bottom,
+        } = place;
+        let edge = |left, top, right, bottom, color, power: f32| {
+            let edge = Area {
+                left,
+                top,
+                right,
+                bottom,
+            };
+            self.fill(edge, 0.0, color, power * opacity.min(1.0));
+        };
+        const BLACK: Color = rgba(0x000000, 1.0);
+        edge(left, top, right, top + width, WHITE, 0.30);
+        edge(left, top + width, left + width, bottom, WHITE, 0.20);
+        edge(left, bottom - width, right, bottom, BLACK, 0.45);
+        edge(right - width, top, right, bottom - width, BLACK, 0.35);
+    }
+
+    /// Goes from the first colour at the top to the second one at the bottom.
+    fn gradient(
+        &self,
+        colors: [Color; 2],
+        (top, bottom): (f32, f32),
+    ) -> Result<ID2D1LinearGradientBrush> {
+        let [from, to] = colors;
+        let stops = [(0.0, from), (1.0, to)];
+        let stops = stops.map(|(position, color)| D2D1_GRADIENT_STOP { position, color });
+        let ends = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
+            startPoint: vector((0.0, top)),
+            endPoint: vector((0.0, bottom)),
+        };
+        unsafe {
+            let stops = self.target.CreateGradientStopCollection(
+                &stops,
+                D2D1_GAMMA_2_2,
+                D2D1_EXTEND_MODE_CLAMP,
+            )?;
+            self.target.CreateLinearGradientBrush(&ends, None, &stops)
+        }
     }
 
     /// Surface with a thin edge: an island or a panel.
-    pub fn glass(&self, area: Area, radius: f32, opacity: f32) {
-        self.fill(area, radius, self.palette().background, opacity);
+    pub fn glass(&self, place: Area, radius: f32, opacity: f32) -> Result<()> {
+        let palette = self.palette();
+        let radius = radius * palette.roundness;
+        // Clicks go through what cannot be seen at all.
+        let seen = |color: Color| Color {
+            a: color.a.max(0.01) * opacity,
+            ..color
+        };
+        let shape = rounded(place, radius);
+        if palette.background == palette.bottom {
+            self.set_color(seen(palette.background), 1.0);
+            unsafe { self.target.FillRoundedRectangle(&shape, &self.brush) };
+        } else {
+            let colors = [palette.background, palette.bottom].map(seen);
+            let fill = self.gradient(colors, (place.top, place.bottom))?;
+            unsafe { self.target.FillRoundedRectangle(&shape, &fill) };
+        }
+        let half = palette.border_width / 2.0;
         let edge = Area {
-            left: area.left + 0.5,
-            top: area.top + 0.5,
-            right: area.right - 0.5,
-            bottom: area.bottom - 0.5,
+            left: place.left + half,
+            top: place.top + half,
+            right: place.right - half,
+            bottom: place.bottom - half,
         };
-        self.set_color(self.palette().border, opacity);
         unsafe {
-            self.target
-                .DrawRoundedRectangle(&rounded(edge, radius), &self.brush, 1.0, None)
-        };
+            self.set_color(palette.border, opacity);
+            self.target.DrawRoundedRectangle(
+                &rounded(edge, radius),
+                &self.brush,
+                palette.border_width,
+                None,
+            );
+        }
+        if palette.blocky {
+            let inside = Area {
+                left: place.left + 2.0,
+                top: place.top + 2.0,
+                right: place.right - 2.0,
+                bottom: place.bottom - 2.0,
+            };
+            self.raise(inside, 2.0, opacity * self.own.opacity);
+        }
+        Ok(())
     }
 
     pub fn text(
@@ -510,15 +701,34 @@ impl Surface {
             let size = if font == Font::BigSymbol { 48.0 } else { 20.0 };
             return self.fox(area, size, opacity);
         }
+        let palette = self.palette();
+        if palette.blocky && matches!(font, Font::Symbol | Font::SmallSymbol | Font::BigSymbol) {
+            return self.pixel_symbol(text, (font, align), area, color, opacity);
+        }
+        if palette.shadow {
+            let below = Area {
+                top: area.top + 1.0,
+                bottom: area.bottom + 1.0,
+                ..area
+            };
+            self.write(text, (font, align), below, rgba(0x000000, 1.0), 0.6)?;
+        }
+        self.write(text, (font, align), area, color, opacity)
+    }
+
+    fn write(
+        &self,
+        text: &str,
+        (font, align): (Font, Align),
+        area: Area,
+        color: Color,
+        opacity: f32,
+    ) -> Result<()> {
         self.set_color(color, opacity);
         let text: Vec<u16> = text.encode_utf16().collect();
-        let format = &self.graphics.fonts[font as usize];
+        let format = &self.graphics.fonts.borrow()[font as usize];
         unsafe {
-            format.SetTextAlignment(match align {
-                Align::Left => DWRITE_TEXT_ALIGNMENT_LEADING,
-                Align::Center => DWRITE_TEXT_ALIGNMENT_CENTER,
-                Align::Right => DWRITE_TEXT_ALIGNMENT_TRAILING,
-            })?;
+            format.SetTextAlignment(align.for_text())?;
             self.target.DrawText(
                 &text,
                 format,
@@ -527,6 +737,53 @@ impl Surface {
                 D2D1_DRAW_TEXT_OPTIONS_CLIP,
                 DWRITE_MEASURING_MODE_NATURAL,
             );
+        }
+        Ok(())
+    }
+
+    /// A symbol drawn very small and then enlarged without smoothing.
+    fn pixel_symbol(
+        &self,
+        text: &str,
+        (font, align): (Font, Align),
+        place: Area,
+        color: Color,
+        opacity: f32,
+    ) -> Result<()> {
+        /// Pixels of the picture for one DIP.
+        const DENSITY: f32 = 0.75;
+        let (width, height) = (place.right - place.left, place.bottom - place.top);
+        let size = D2D_SIZE_F { width, height };
+        let pixels = D2D_SIZE_U {
+            width: (width * DENSITY).round().max(1.0) as u32,
+            height: (height * DENSITY).round().max(1.0) as u32,
+        };
+        let format = &self.graphics.fonts.borrow()[font as usize];
+        let text: Vec<u16> = text.encode_utf16().collect();
+        unsafe {
+            let small = self.target.CreateCompatibleRenderTarget(
+                Some(&size),
+                Some(&pixels),
+                None,
+                D2D1_COMPATIBLE_RENDER_TARGET_OPTIONS_NONE,
+            )?;
+            format.SetTextAlignment(align.for_text())?;
+            self.set_color(color, 1.0);
+            small.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_ALIASED);
+            small.BeginDraw();
+            small.Clear(None);
+            small.DrawText(
+                &text,
+                format,
+                &area(0.0, 0.0, width, height),
+                &self.brush,
+                D2D1_DRAW_TEXT_OPTIONS_CLIP,
+                DWRITE_MEASURING_MODE_NATURAL,
+            );
+            small.EndDraw(None, None)?;
+            let mode = D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR;
+            self.target
+                .DrawBitmap(&small.GetBitmap()?, Some(&place), opacity, mode, None);
         }
         Ok(())
     }
@@ -540,26 +797,14 @@ impl Surface {
         let top = (place.top + place.bottom - size) / 2.0;
         let square = Matrix3x2::scale(size / SIDE, size / SIDE) * Matrix3x2::translation(left, top);
         let fox = Matrix3x2::scale(ZOOM, ZOOM) * Matrix3x2::translation(4.2, 3.9);
-        let stop = |position, color| D2D1_GRADIENT_STOP {
-            position,
-            color: rgba(color, opacity),
-        };
-        let stops = [stop(0.0, 0x27435C), stop(1.0, 0x13222F)];
-        let ends = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
-            startPoint: vector((0.0, 0.0)),
-            endPoint: vector((0.0, SIDE)),
-        };
+        let blue = [0x27435C, 0x13222F].map(|color| rgba(color, opacity));
+        let blue = self.gradient(blue, (0.0, SIDE))?;
         unsafe {
-            let stops = self.target.CreateGradientStopCollection(
-                &stops,
-                D2D1_GAMMA_2_2,
-                D2D1_EXTEND_MODE_CLAMP,
-            )?;
-            let blue = self.target.CreateLinearGradientBrush(&ends, None, &stops)?;
             let mut before = Matrix3x2::identity();
             self.target.GetTransform(&mut before);
             self.target.SetTransform(&(square * before));
-            let edge = rounded(area(0.0, 0.0, SIDE, SIDE), 11.0);
+            let radius = 11.0 * self.palette().roundness;
+            let edge = rounded(area(0.0, 0.0, SIDE, SIDE), radius);
             self.target.FillRoundedRectangle(&edge, &blue);
             self.set_color(rgba(0xFF9A55, 1.0), opacity);
             self.target.SetTransform(&(fox * square * before));
@@ -622,15 +867,13 @@ impl Surface {
         const MOON: Color = rgba(0xB9C4F0, 1.0);
         const RAIN: Color = rgba(0x4C9BFF, 1.0);
         const SNOW: Color = rgba(0x9CC4F5, 1.0);
-        let light = self.palette().text == DARK;
+        let light = self.palette().light;
         let cloud = rgba(if light { 0xA9B4CC } else { 0xDDE3F0 }, 1.0);
         let size = place.right - place.left;
         // Positions and sizes below are parts of the area.
         let at = |x: f32, y: f32| (place.left + x * size, place.top + y * size);
         let circle = |x: f32, y: f32, radius: f32, color: Color| {
-            let ((x, y), radius) = (at(x, y), radius * size);
-            let square = area(x - radius, y - radius, 2.0 * radius, 2.0 * radius);
-            self.fill(square, radius, color, 1.0);
+            self.circle(at(x, y), radius * size, color);
         };
         let sun = |x: f32, y: f32, radius: f32| -> Result<()> {
             if is_day {
@@ -714,11 +957,69 @@ impl Surface {
 
     pub fn outline(&self, area: Area, radius: f32, color: Color) {
         self.set_color(color, 1.0);
-        let shape = rounded(area, radius);
+        let shape = rounded(area, radius * self.palette().roundness);
         unsafe {
             self.target
                 .DrawRoundedRectangle(&shape, &self.brush, 1.5, None)
         };
+    }
+
+    /// A small panel with a button and some text in the colours of a style.
+    pub fn style_sample(&self, palette: &Palette, place: Area) -> Result<()> {
+        let (width, height) = (place.right - place.left, place.bottom - place.top);
+        let paint = |place: Area, radius: f32, color, opacity| {
+            self.set_color(color, opacity);
+            let shape = rounded(place, radius * palette.roundness);
+            unsafe { self.target.FillRoundedRectangle(&shape, &self.brush) };
+        };
+        let back = area(place.left + 2.0, place.top + 2.0, width - 4.0, height - 4.0);
+        paint(back, 10.0, palette.background, 1.0);
+        self.set_color(palette.border, 1.0);
+        let shape = rounded(back, 10.0 * palette.roundness);
+        let line = palette.border_width.max(1.0);
+        unsafe {
+            self.target
+                .DrawRoundedRectangle(&shape, &self.brush, line, None);
+        }
+        let (left, top) = (back.left + 10.0, back.top + 10.0);
+        let button = area(left, top, 26.0, height - 24.0);
+        paint(button, 8.0, palette.accent, 1.0);
+        let left = left + 34.0;
+        paint(area(left, top + 2.0, 40.0, 5.0), 2.5, palette.text, 0.95);
+        paint(area(left, top + 12.0, 28.0, 4.0), 2.0, palette.text, 0.5);
+        Ok(())
+    }
+
+    /// A smooth hill under a line through the values.
+    pub fn wave(&self, place: Area, values: &[f32], color: Color) -> Result<()> {
+        const STEPS: usize = 8;
+        let last = values.len().saturating_sub(1);
+        if last == 0 {
+            return Ok(());
+        }
+        let (width, height) = (place.right - place.left, place.bottom - place.top);
+        let line = (0..=last * STEPS).map(|step| {
+            let (index, part) = (step / STEPS, (step % STEPS) as f32 / STEPS as f32);
+            let (from, to) = (values[index], values[(index + 1).min(last)]);
+            let soft = part * part * (3.0 - 2.0 * part);
+            let value = (from + (to - from) * soft).max(0.03);
+            vector((
+                place.left + width * step as f32 / (last * STEPS) as f32,
+                place.bottom - height * value,
+            ))
+        });
+        let corners = [(place.right, place.bottom), (place.left, place.bottom)];
+        let hill = line.clone().chain(corners.map(vector));
+        let hill = self.shape(hill, D2D1_FIGURE_END_CLOSED)?;
+        let line = self.shape(line, D2D1_FIGURE_END_OPEN)?;
+        unsafe {
+            self.set_color(color, 0.35);
+            self.target.FillGeometry(&hill, &self.brush, None);
+            self.set_color(color, 1.0);
+            self.target
+                .DrawGeometry(&line, &self.brush, 2.0, &self.graphics.round_ends);
+        }
+        Ok(())
     }
 
     /// The whole picture in the middle of the area.
@@ -757,8 +1058,8 @@ impl Surface {
                 },
             };
             let brush = self.target.CreateBitmapBrush(picture, None, Some(&look))?;
-            self.target
-                .FillRoundedRectangle(&rounded(place, radius), &brush);
+            let shape = rounded(place, radius * self.palette().roundness);
+            self.target.FillRoundedRectangle(&shape, &brush);
         }
         Ok(())
     }

@@ -7,7 +7,7 @@ use crate::clipboard::{self, Clipboard, Content};
 use crate::desktop::{self, Placement};
 use crate::dialogs::{Dialogs, Question};
 use crate::dragging::{self, Event};
-use crate::graphics::{Font, Graphics, Palette};
+use crate::graphics::{self, Font, Graphics};
 use crate::lang::{fill, t};
 use crate::live::Snowfall;
 use crate::media::{Command, Media};
@@ -21,7 +21,9 @@ use crate::processes::Processes;
 use crate::quick::{Part, Quick};
 use crate::rates::Exchange;
 use crate::screens::{self, Screen};
-use crate::settings::{Countdown, DesktopWidget, Meter, Placed, Profile, Settings, Side};
+use crate::settings::{
+    Countdown, DesktopWidget, Meter, Placed, Profile, Settings, Side, WidgetLook,
+};
 use crate::shelf::Shelf;
 use crate::spectrum::Spectrum;
 use crate::stats::Loads;
@@ -29,13 +31,12 @@ use crate::status::Status;
 use crate::system::Leave;
 use crate::taskband::{self, Taskband};
 use crate::taskbar_pins;
-use crate::tint::Tint;
+use crate::tint::{CoverTint, Tint};
 use crate::tray::{self, Click, Tray};
 use crate::update::{Update, Updates};
 use crate::views::menu::{Choice, Row, part_rows, pauses};
 use crate::views::notifications::Pause;
-use crate::views::{Action, Details, Page, State, Switch, Tab, quick, tips};
-use crate::wallpaper::Daylight;
+use crate::views::{Action, Details, Page, Slide, State, Switch, Tab, quick, tips};
 use crate::wallpaper::{self, Motif, Wallpaper};
 use crate::weather::Forecast;
 use crate::windows_list::Window;
@@ -104,7 +105,8 @@ pub struct App {
     snowfall: Snowfall,
     picker: Option<Picker>,
     /// The light of our wallpaper.
-    daylight: Daylight,
+    /// The last one that our settings asked for.
+    wallpaper: Option<Wallpaper>,
     /// The installer is running and will close the bar.
     update_offered: bool,
     /// The button of the mouse is still down after a double click on an icon.
@@ -146,6 +148,7 @@ pub struct App {
     brightness: Brightness,
     quick: Quick,
     tint: Tint,
+    cover_tint: CoverTint,
     /// Something covers a whole screen, so the bar saves power.
     gaming: bool,
     /// Window to paste into once it is active, and the frames left for that.
@@ -200,8 +203,9 @@ impl App {
         keys::start();
         let mut tint = Tint::default();
         let hue = settings.wallpaper_colors.then(|| tint.hue()).flatten();
+        bar::set_speed(settings.speed);
         Ok(Self {
-            graphics: Rc::new(Graphics::new(Palette::read(settings.theme, hue)?)?),
+            graphics: Rc::new(Graphics::new(graphics::palette(&settings, hue, None)?)?),
             forecast: Forecast::start(settings.city.clone()),
             model: Model {
                 settings,
@@ -243,7 +247,7 @@ impl App {
             spectrum: Spectrum::default(),
             snowfall: Snowfall::default(),
             picker: None,
-            daylight: Daylight::now(),
+            wallpaper: None,
             media,
             loads,
             update_offered: false,
@@ -272,6 +276,7 @@ impl App {
             brightness: Brightness::start(),
             quick: Quick::start(),
             tint,
+            cover_tint: CoverTint::default(),
             gaming: false,
             paste: None,
         })
@@ -279,7 +284,6 @@ impl App {
 
     pub fn run(&mut self) -> Result<()> {
         self.poll()?;
-        self.replace_old_wallpaper()?;
         self.welcome()?;
         unsafe {
             // Timers without a window: their messages come only to this loop.
@@ -298,25 +302,6 @@ impl App {
                 }
                 DispatchMessageW(&msg);
             }
-        }
-        Ok(())
-    }
-
-    /// Some motifs of older versions are gone.
-    fn replace_old_wallpaper(&mut self) -> Result<()> {
-        let Some(motif) = self.model.settings.motif else {
-            return Ok(());
-        };
-        let variant = self.model.settings.variant;
-        // Windows without a wallpaper has nothing to replace.
-        let light = self.model.settings.time_of_day.then(Daylight::now);
-        let wallpaper = Wallpaper {
-            motif,
-            variant,
-            light,
-        };
-        if wallpaper.is_outdated().unwrap_or(false) {
-            self.set_wallpaper(Some(motif))?;
         }
         Ok(())
     }
@@ -362,7 +347,7 @@ impl App {
             self.read_usage()?;
             self.follow_colors()?;
             self.follow_taskbar()?;
-            self.follow_daylight()?;
+            self.follow_wallpaper()?;
             // Buttons on the bar can wait longer than an open panel.
             let on_bar = self.polls % 50 == 1;
             if on_bar || self.panels().any(Panel::shows_quick) {
@@ -918,8 +903,14 @@ impl App {
     fn follow_colors(&mut self) -> Result<()> {
         let settings = &self.model.settings;
         let hue = settings.wallpaper_colors.then(|| self.tint.hue()).flatten();
-        let palette = Palette::read(settings.theme, hue)?;
-        if palette != self.graphics.palette.replace(palette) {
+        let track = self.model.status.track.as_ref();
+        let cover = track.filter(|track| track.playing && settings.cover_colors);
+        let cover = cover.and_then(|track| track.cover.as_ref());
+        let cover = cover.and_then(|cover| self.cover_tint.hue(cover));
+        if self
+            .graphics
+            .use_palette(graphics::palette(settings, hue, cover)?)?
+        {
             self.bars.iter_mut().for_each(Bar::refresh);
             self.widgets.iter_mut().for_each(desktop::Widget::refresh);
             let panels = self.panel.iter_mut().chain(&mut self.side);
@@ -1377,16 +1368,27 @@ impl App {
         self.rebuild_widgets()
     }
 
-    /// The light in our wallpaper changes a few times a day.
-    fn follow_daylight(&mut self) -> Result<()> {
-        let now = Daylight::now();
-        let changed = std::mem::replace(&mut self.daylight, now) != now;
-        match self.model.settings.motif {
-            Some(motif) if changed && self.model.settings.time_of_day => {
-                self.set_wallpaper(Some(motif))
-            }
-            _ => Ok(()),
+    /// Our wallpaper changes with the time and the weather, and when a new
+    /// version draws it in another way.
+    fn follow_wallpaper(&mut self) -> Result<()> {
+        let Some(motif) = self.model.settings.motif else {
+            return Ok(());
+        };
+        let weather = &self.model.weather;
+        let loads = weather.report.is_none() && weather.error.is_none();
+        let settings = &self.model.settings;
+        if settings.weather_wallpaper && settings.city.is_some() && loads {
+            return Ok(());
         }
+        let wanted = self.model.wallpaper(motif);
+        if self.wallpaper.replace(wanted) == Some(wanted) {
+            return Ok(());
+        }
+        // The user may have chosen another picture in Windows, or none.
+        if wanted.is_outdated().unwrap_or(false) {
+            self.set_wallpaper(Some(motif))?;
+        }
+        Ok(())
     }
 
     /// The picker shows the colour under the pointer.
@@ -1424,13 +1426,7 @@ impl App {
             WM_MOUSELEAVE => widget.mouse_leave(),
             WM_LBUTTONDOWN => widget.mouse_down(point),
             WM_LBUTTONUP => match widget.mouse_up(point) {
-                desktop::Click::Placed(new) => {
-                    let mut desktop = self.model.settings.desktop.iter_mut();
-                    if let Some(placed) = desktop.find(|placed| placed.kind == new.kind) {
-                        *placed = new;
-                    }
-                    self.arrange_widgets()?;
-                }
+                desktop::Click::Placed => self.arrange_widgets()?,
                 desktop::Click::On(Some(action)) => self.perform(action)?,
                 desktop::Click::On(None) => {}
             },
@@ -1507,7 +1503,10 @@ impl App {
         match msg.message {
             WM_MOUSEMOVE => {
                 panel.mouse_move(point(msg.lParam), &self.brightness);
-                let (size, moved) = (panel.bar_size(), panel.moved_tiles(point(msg.lParam)));
+                let (slide, moved) = (
+                    panel.slide_of_setting(),
+                    panel.moved_tiles(point(msg.lParam)),
+                );
                 if let Some((tile, other)) = moved {
                     tile.move_to(other, &mut self.model.settings.quick_tiles);
                     self.model.settings.save()?;
@@ -1515,8 +1514,8 @@ impl App {
                     // The held tile has a new place to return to.
                     panel.mouse_move(point(msg.lParam), &self.brightness);
                 }
-                if let Some(size) = size {
-                    return self.set_bar_size(size);
+                if let Some((slide, value)) = slide {
+                    return self.set_slide(slide, value);
                 }
                 if let Some(file) = panel.pulled_out(point(msg.lParam)) {
                     // Waits until the user drops the file somewhere.
@@ -1529,8 +1528,8 @@ impl App {
             WM_LBUTTONDOWN => {
                 self.pressed_settings = Some(self.model.settings.clone());
                 panel.mouse_down(point(msg.lParam), &self.brightness);
-                if let Some(size) = panel.bar_size() {
-                    return self.set_bar_size(size);
+                if let Some((slide, value)) = panel.slide_of_setting() {
+                    return self.set_slide(slide, value);
                 }
             }
             WM_LBUTTONDBLCLK => match panel.action_at(point(msg.lParam)) {
@@ -1596,7 +1595,7 @@ impl App {
 
     fn try_to_perform(&mut self, action: Action) -> Result<()> {
         match action {
-            Action::Volume | Action::AppVolume(_) | Action::Brightness | Action::BarSize => {}
+            Action::Volume | Action::AppVolume(_) | Action::Brightness | Action::Slide(_) => {}
             Action::UseOutput(id) => sound::use_output(&id)?,
             Action::SetPart(part, on) => {
                 self.quick.set(part, on);
@@ -1650,14 +1649,6 @@ impl App {
             Action::SetLive(live) => {
                 self.model.settings.live = live;
                 self.model.settings.save()?;
-            }
-            Action::ToggleTimeOfDay => {
-                let settings = &mut self.model.settings;
-                settings.time_of_day = !settings.time_of_day;
-                match settings.motif {
-                    Some(motif) => self.set_wallpaper(Some(motif))?,
-                    None => settings.save()?,
-                }
             }
             Action::SaveTheme => self.dialogs.ask(Question::SaveTheme),
             Action::LoadTheme => self.dialogs.ask(Question::OpenTheme),
@@ -1739,12 +1730,45 @@ impl App {
                 self.model.settings.save()?;
                 self.follow_colors()?;
             }
+            Action::SetStyle(style) => {
+                let settings = &mut self.model.settings;
+                settings.style = style;
+                settings.save()?;
+                let motif = style.motif().filter(|_| settings.style_wallpaper);
+                self.follow_colors()?;
+                if motif.is_some() {
+                    self.set_wallpaper(motif)?;
+                }
+            }
+            Action::SetTypeface(typeface) => {
+                self.model.settings.own_style.typeface = typeface;
+                self.model.settings.save()?;
+                self.follow_colors()?;
+            }
+            Action::SetSpeed(speed) => {
+                self.model.settings.speed = speed;
+                self.model.settings.save()?;
+                bar::set_speed(speed);
+            }
+            Action::SetBars(kind, bars) => {
+                let settings = &mut self.model.settings;
+                settings.change_widget(kind, |look| look.bars = bars);
+                settings.save()?;
+                self.refresh_widgets()?;
+            }
+            Action::ResetWidget(kind) => {
+                let settings = &mut self.model.settings;
+                settings.change_widget(kind, |look| *look = WidgetLook::default());
+                settings.save()?;
+                self.refresh_widgets()?;
+            }
             Action::Toggle(switch) => {
                 let value = switch.of(&mut self.model.settings);
                 *value = !*value;
                 self.model.settings.save()?;
                 keys::enable(&self.model.settings);
                 self.follow_colors()?;
+                self.follow_wallpaper()?;
                 if matches!(switch, Switch::Autohide | Switch::ShowCorner) {
                     self.rebuild_bars()?;
                 }
@@ -1781,6 +1805,7 @@ impl App {
                         position: None,
                         size: None,
                         side: None,
+                        look: WidgetLook::default(),
                     });
                 }
                 self.model.settings.save()?;
@@ -2020,10 +2045,7 @@ impl App {
             placed.push(widget.place());
         }
         for widget in &self.widgets {
-            let mut desktop = self.model.settings.desktop.iter_mut();
-            if let Some(placed) = desktop.find(|placed| placed.kind == widget.kind) {
-                *placed = widget.placed();
-            }
+            widget.remember(&mut self.model.settings.desktop);
         }
         self.model.settings.save()
     }
@@ -2037,9 +2059,10 @@ impl App {
     }
 
     fn set_wallpaper(&mut self, chosen: Option<Motif>) -> Result<()> {
+        let wallpaper = chosen.map(|motif| self.model.wallpaper(motif));
         let settings = &mut self.model.settings;
-        match chosen {
-            Some(motif) => {
+        match wallpaper {
+            Some(wallpaper) => {
                 if settings.original_wallpaper.is_none() {
                     settings.original_wallpaper = Some(wallpaper::current()?);
                 }
@@ -2049,14 +2072,8 @@ impl App {
                     (rect.right - rect.left, rect.bottom - rect.top)
                 });
                 if let Some((width, height)) = sizes.max_by_key(|(width, _)| *width) {
-                    let variant = settings.variant;
-                    let light = settings.time_of_day.then(Daylight::now);
-                    let wallpaper = Wallpaper {
-                        motif,
-                        variant,
-                        light,
-                    };
                     wallpaper.use_on_desktop(width as usize, height as usize);
+                    self.wallpaper = Some(wallpaper);
                 }
             }
             None => {
@@ -2069,15 +2086,23 @@ impl App {
         settings.save()
     }
 
-    /// The bar changes while the user moves the slider.
-    fn set_bar_size(&mut self, size: f32) -> Result<()> {
-        if size == self.model.settings.bar_size {
+    /// Everything changes while the user moves the slider.
+    fn set_slide(&mut self, slide: Slide, value: f32) -> Result<()> {
+        let settings = &mut self.model.settings;
+        if value == slide.get(settings) {
             return Ok(());
         }
-        self.model.settings.bar_size = size;
-        self.model.settings.save()?;
-        self.rebuild_bars()?;
-        self.arrange_widgets()
+        slide.set(settings, value);
+        settings.save()?;
+        match slide {
+            Slide::BarSize => {
+                self.rebuild_bars()?;
+                self.arrange_widgets()?;
+            }
+            Slide::WidgetOpacity(_) | Slide::WidgetHue(_) => self.refresh_widgets()?,
+            _ => self.follow_colors()?,
+        }
+        self.rebuild_panel()
     }
 
     /// Keeps the settings from before the click if it has changed them.
@@ -2104,7 +2129,11 @@ impl App {
         settings.save()?;
         lang::choose(settings.language);
         keys::enable(settings);
-        let look = |settings: &Settings| (settings.motif, settings.variant, settings.time_of_day);
+        bar::set_speed(settings.speed);
+        let look = |settings: &Settings| {
+            let light = (settings.time_of_day, settings.weather_wallpaper);
+            (settings.motif, settings.variant, light)
+        };
         if look(settings) != look(&old) {
             self.set_wallpaper(self.model.settings.motif)?;
         }
@@ -2515,6 +2544,14 @@ impl App {
                 return self.arrange_widgets();
             }
             Choice::Align(kind, side) => return self.align_widget(kind, side),
+            Choice::WidgetLook(kind) => {
+                self.open_beside_widget(Widget::Look)?;
+                if let Some(panel) = &mut self.panel {
+                    panel.state.details = Details::Look(kind);
+                    panel.rebuild(&self.model)?;
+                }
+                return Ok(());
+            }
             Choice::WidgetSettings => {
                 self.open_panel(screen, Widget::Settings, Place::Center)?;
                 if let Some(panel) = &mut self.panel {
