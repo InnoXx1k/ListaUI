@@ -19,7 +19,8 @@ pub struct Look {
     pub looks_right: bool,
     /// In seconds.
     pub time: f32,
-    pub nods: bool,
+    /// While music plays: 1 on the beat, then down to 0.
+    pub beat: Option<f32>,
     pub outfit: Option<Outfit>,
 }
 
@@ -72,7 +73,7 @@ pub fn paint(surface: &Surface, look: &Look) -> Result<()> {
     };
     match look.does {
         Does::Sleeps => sleeping(&pen, look),
-        Does::Walks(_) => standing(&pen, look),
+        Does::Walks(_) | Does::Jumps => standing(&pen, look),
         _ => sitting(&pen, look),
     }
 }
@@ -118,8 +119,13 @@ fn standing(pen: &Pen, look: &Look) -> Result<()> {
         (22.0, 0.0, ORANGE),
         (40.0, 4.7, ORANGE),
     ] {
-        let swing = (step + phase).sin() * 3.6;
-        let lift = (step + phase).cos().max(0.0) * 2.0;
+        let (swing, lift) = if look.does == Does::Jumps {
+            // Stretched, the front legs to the front.
+            (if x > 32.0 { 6.0 } else { -6.0 }, 3.0)
+        } else {
+            let turn = step + phase;
+            (turn.sin() * 3.6, turn.cos().max(0.0) * 2.0)
+        };
         let foot = (x + swing, ground - 2.0 - lift);
         pen.line(&[(x, 46.0), foot], 4.2, color)?;
         let ankle = ((x + foot.0 * 2.0) / 3.0, foot.1 - 3.5);
@@ -127,7 +133,8 @@ fn standing(pen: &Pen, look: &Look) -> Result<()> {
     }
     pen.oval((32.0, 42.0 - bob), (14.0, 7.6), ORANGE);
     pen.oval((41.0, 45.0 - bob), (5.5, 4.6), CREAM);
-    head(pen, look, (49.0, 32.0 - bob), 25.0, false)
+    let nod = look.beat.unwrap_or(0.0) * 3.0;
+    head(pen, look, (49.0, 32.0 - bob + nod), 25.0, false)
 }
 
 fn sitting(pen: &Pen, look: &Look) -> Result<()> {
@@ -135,7 +142,10 @@ fn sitting(pen: &Pen, look: &Look) -> Result<()> {
     let wag = match look.does {
         Does::IsHappy => (look.time * 16.0).sin() * 5.0,
         Does::Worries => 0.0,
-        _ => (look.time * 1.6).sin() * 2.0,
+        _ => match look.beat {
+            Some(beat) => 5.0 - beat * 8.0,
+            None => (look.time * 1.6).sin() * 2.0,
+        },
     };
     let root = (25.0, ground - 5.0);
     tail(pen, root, (8.0, ground - 2.0), (6.0 + wag, 36.0), 5.4)?;
@@ -159,8 +169,10 @@ fn sitting(pen: &Pen, look: &Look) -> Result<()> {
     let nod = match look.does {
         Does::Worries => 3.0,
         Does::IsHappy => 0.0,
-        _ if look.nods => (look.time * 7.5).sin().max(0.0) * 3.0,
-        _ => (look.time * 1.6).sin() * 0.6,
+        _ => match look.beat {
+            Some(beat) => beat * 5.0 - 1.0,
+            None => (look.time * 1.6).sin() * 0.6,
+        },
     };
     // Now and then it blinks.
     let blinks = look.time % 4.0 < 0.15;
@@ -179,7 +191,7 @@ fn sitting(pen: &Pen, look: &Look) -> Result<()> {
             let blue = rgba(0x6CB8FF, 1.0);
             pen.oval((57.0, y), (1.8, 2.6), blue);
         }
-        _ if look.nods => {
+        _ if look.beat.is_some() => {
             let rise = (look.time * 5.0) % 14.0;
             let sway = (look.time * 3.0).sin() * 2.0;
             note(pen, (61.0 + sway, 20.0 - rise))?;

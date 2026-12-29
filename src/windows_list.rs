@@ -119,6 +119,21 @@ pub fn covers_desktop(window: HWND) -> bool {
     process(window) != std::process::id() && !unsafe { IsIconic(window) }.as_bool()
 }
 
+/// Where the windows are, without those that are minimized.
+pub fn places(windows: &[HWND]) -> Vec<RECT> {
+    let open = windows
+        .iter()
+        .filter(|window| !unsafe { IsIconic(**window) }.as_bool());
+    open.filter_map(|window| {
+        let mut place = RECT::default();
+        // Fails only if the window has just closed itself.
+        unsafe { GetWindowRect(*window, &mut place) }
+            .ok()
+            .map(|()| place)
+    })
+    .collect()
+}
+
 /// Number of the process that the window belongs to.
 pub fn process(window: HWND) -> u32 {
     let mut process = 0;

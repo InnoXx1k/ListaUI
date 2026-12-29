@@ -305,6 +305,58 @@ impl Animated {
     }
 }
 
+/// Goes to its target a little further and back.
+pub struct Spring {
+    pub value: f32,
+    pub speed: f32,
+    pub target: f32,
+    /// The smaller, the longer it swings.
+    damping: f32,
+}
+
+impl Spring {
+    pub fn new(value: f32) -> Self {
+        Self {
+            value,
+            speed: 0.0,
+            target: value,
+            damping: 26.0,
+        }
+    }
+
+    /// Swings a few times around zero after a push.
+    fn pendulum() -> Self {
+        Self {
+            damping: 9.0,
+            ..Self::new(0.0)
+        }
+    }
+
+    /// One frame. Returns true while it moves.
+    pub fn step(&mut self) -> bool {
+        const STIFFNESS: f32 = 300.0;
+        /// Longer steps would not be stable.
+        const STEP: f32 = 0.004;
+        let distance = self.target - self.value;
+        if distance == 0.0 && self.speed == 0.0 {
+            return false;
+        }
+        let Some(pace) = pace() else {
+            (self.value, self.speed) = (self.target, 0.0);
+            return true;
+        };
+        for _ in 0..(4.0 * pace).round() as u32 {
+            let force = (self.target - self.value) * STIFFNESS - self.speed * self.damping;
+            self.speed += force * STEP;
+            self.value += self.speed * STEP;
+        }
+        if (self.target - self.value).abs() < 0.1 && self.speed.abs() < 2.0 {
+            (self.value, self.speed) = (self.target, 0.0);
+        }
+        true
+    }
+}
+
 struct Button {
     kind: Kind,
     /// Open windows of the program; empty for all other buttons.
@@ -323,6 +375,8 @@ struct Button {
     opacity: Animated,
     hover: Animated,
     active: Animated,
+    /// How the icon leans after the pointer, in degrees.
+    lean: Spring,
 }
 
 impl Button {
@@ -340,6 +394,7 @@ impl Button {
             opacity: Animated::new(0.0),
             hover: Animated::new(0.0),
             active: Animated::new(0.0),
+            lean: Spring::pendulum(),
         }
     }
 
@@ -402,6 +457,8 @@ pub struct Bar {
     corner: Option<Animated>,
     /// Button under files that the user is dragging.
     aimed: Option<Kind>,
+    /// Where along the bar the pointer was the last time.
+    pointer: Option<f32>,
     /// Whose the windows are, and how many times it was checked.
     owners: HashMap<isize, (Owner, u32)>,
     /// The bar slides away when it is not used; otherwise its space is reserved.
@@ -475,6 +532,7 @@ impl Bar {
             pressed: None,
             corner: settings.show_corner.then(|| Animated::new(0.0)),
             aimed: None,
+            pointer: None,
             owners: HashMap::new(),
             autohide,
             hiding: Animated::new(0.0),
@@ -546,6 +604,7 @@ impl Bar {
             for value in button.animated() {
                 moving |= value.step();
             }
+            moving |= button.lean.step();
         }
         self.follow_hand();
         self.draw_changes(model, moving)
@@ -600,14 +659,28 @@ impl Bar {
         }
     }
 
+    /// The icon under the pointer leans a little the way the pointer goes.
     pub fn hover(&mut self, point: Option<(i32, i32)>) {
+        /// In degrees per second.
+        const PUSH: f32 = 180.0;
+        /// Longer buttons have texts, those would only be hard to read.
+        const WIDEST: f32 = 56.0;
         let hovered = point.and_then(|point| self.kind_at(point));
         if let Some(corner) = &mut self.corner {
             let on = hovered == Some(Kind::Widget(Widget::Corner));
             corner.target = f32::from(u8::from(on));
         }
+        let pointer = point.map(|point| self.along(point));
+        let before = std::mem::replace(&mut self.pointer, pointer);
+        let way = pointer
+            .zip(before)
+            .map_or(0.0, |(now, before)| now - before);
         for button in &mut self.buttons {
-            button.hover.target = f32::from(u8::from(hovered == Some(button.kind)));
+            let on = hovered == Some(button.kind);
+            if on && button.hover.target == 0.0 && way != 0.0 && button.length <= WIDEST {
+                button.lean.speed = PUSH.copysign(way);
+            }
+            button.hover.target = f32::from(u8::from(on));
         }
     }
 
@@ -1204,7 +1277,6 @@ impl Bar {
     }
 
     fn draw_button(&self, button: &Button, model: &Model) -> Result<()> {
-        let status = &model.status;
         let opacity = button.opacity.value;
         let aimed = if self.aimed == Some(button.kind) {
             0.16
@@ -1239,7 +1311,17 @@ impl Bar {
         }
         let highlight = (button.hover.value * 0.10 + button.active.value * 0.08).max(aimed);
         self.surface.shade(inside, 17.0, opacity * highlight);
+        // It stands on the lower edge of the bar.
+        let place = self.across(button.x.value, button.length, 0.0);
+        let foot = ((place.left + place.right) / 2.0, place.bottom - 6.0);
+        self.surface
+            .leaned(button.lean.value, foot, || self.draw_content(button, model))
+    }
 
+    fn draw_content(&self, button: &Button, model: &Model) -> Result<()> {
+        let status = &model.status;
+        let opacity = button.opacity.value;
+        let behind = button.behind();
         let place = self.across(button.x.value, button.length, 0.0);
         let upright = self.edge.is_upright();
         let (x, y) = (place.left, place.top);

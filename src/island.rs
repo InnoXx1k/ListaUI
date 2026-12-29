@@ -2,7 +2,7 @@
 //! everything that comes for a moment. It is a window of its own, because it
 //! grows out of the bar.
 
-use crate::bar::{self, Bar};
+use crate::bar::{self, Bar, Spring};
 use crate::canvas::Canvas;
 use crate::graphics::Graphics;
 use crate::model::Model;
@@ -85,12 +85,17 @@ pub struct Topics {
     /// The user holds a window over the island.
     pub catches: bool,
     song: Option<String>,
+    playing: Option<bool>,
+    /// Polls until the last change is no longer new.
+    fresh: u32,
     plugged_in: Option<bool>,
 }
 
 /// How long something stays, in polls: 3 and 4 seconds.
 const CHARGER: u32 = 15;
 const SONG: u32 = 20;
+/// How long a change brings out the island at the top: 4 seconds.
+const FRESH: u32 = 20;
 
 impl Topics {
     /// Compares what goes on with the last time.
@@ -122,6 +127,14 @@ impl Topics {
                 None => self.finished(known),
             }
         }
+        let playing = model.status.track().map(|track| track.playing);
+        let paused = std::mem::replace(&mut self.playing, playing) != playing;
+        let paused = paused && !hides(Topic::Music);
+        self.fresh = if !now.is_empty() || self.live.len() < old.len() || paused {
+            FRESH
+        } else {
+            self.fresh.saturating_sub(1)
+        };
         // What has just started goes first.
         self.live.splice(0..0, now);
         self.follow_song(model, hides(Topic::Music));
@@ -235,48 +248,6 @@ impl Topics {
     }
 }
 
-/// Goes to its target a little further and back.
-struct Spring {
-    value: f32,
-    speed: f32,
-    target: f32,
-}
-
-impl Spring {
-    fn new(value: f32) -> Self {
-        Self {
-            value,
-            speed: 0.0,
-            target: value,
-        }
-    }
-
-    /// One frame. Returns true while it moves.
-    fn step(&mut self) -> bool {
-        const STIFFNESS: f32 = 300.0;
-        const DAMPING: f32 = 26.0;
-        /// Longer steps would not be stable.
-        const STEP: f32 = 0.004;
-        let distance = self.target - self.value;
-        if distance == 0.0 && self.speed == 0.0 {
-            return false;
-        }
-        let Some(pace) = bar::pace() else {
-            (self.value, self.speed) = (self.target, 0.0);
-            return true;
-        };
-        for _ in 0..(4.0 * pace).round() as u32 {
-            let force = (self.target - self.value) * STIFFNESS - self.speed * DAMPING;
-            self.speed += force * STEP;
-            self.value += self.speed * STEP;
-        }
-        if (self.target - self.value).abs() < 0.1 && self.speed.abs() < 2.0 {
-            (self.value, self.speed) = (self.target, 0.0);
-        }
-        true
-    }
-}
-
 /// One window with its picture.
 struct Bubble {
     hwnd: HWND,
@@ -358,10 +329,16 @@ pub struct Island {
     /// 1 when it is behind the edge together with the bar.
     hidden: Spring,
     placed: bool,
+    /// There is something to show and no program covers the screen.
+    present: bool,
+    /// Frames since the island at the top was needed, and those that the
+    /// pointer spent on its place while it was hidden.
+    unused: u32,
+    touched: u32,
     dragged: bool,
     pressed: Option<Option<Action>>,
     beat: u32,
-    last: Option<(POINT, POINT, f32)>,
+    last: Option<(POINT, POINT, f32, f32)>,
 }
 
 impl Island {
@@ -384,6 +361,9 @@ impl Island {
             beside: Spring::new(0.0),
             hidden: Spring::new(0.0),
             placed: false,
+            present: false,
+            unused: 0,
+            touched: 0,
             dragged: false,
             pressed: None,
             beat: 0,
@@ -399,8 +379,9 @@ impl Island {
         self.second.hwnd == hwnd
     }
 
-    pub fn is_visible(&self) -> bool {
-        self.main.visible
+    /// It can show something, even when it is hidden just now.
+    pub fn is_present(&self) -> bool {
+        self.present
     }
 
     pub fn is_pointed_at(&self) -> bool {
@@ -412,19 +393,61 @@ impl Island {
     pub fn is_near(&self, cursor: POINT) -> bool {
         const REACH: f32 = 24.0;
         let reach = self.screen.pixels(REACH);
-        let rect = self.main.rect();
+        let rect = self.own_place();
         let near = RECT {
             left: rect.left - reach,
             top: rect.top - reach,
             right: rect.right + reach,
             bottom: rect.bottom + reach,
         };
-        self.main.visible && system::contains(&near, cursor)
+        self.present && system::contains(&near, cursor)
+    }
+
+    /// Where it is or would be.
+    fn own_place(&self) -> RECT {
+        let (POINT { x, y }, _) = self.positions();
+        RECT {
+            left: x,
+            top: y,
+            right: x + self.screen.pixels(self.width.value),
+            bottom: y + self.screen.pixels(self.height.value),
+        }
+    }
+
+    /// At the top it hides until something changes or the pointer comes to
+    /// its place at the edge.
+    fn rests(&mut self, comes: bool) -> bool {
+        /// Frames before it hides.
+        const WAIT: u32 = 45;
+        /// Just passing the edge does not count: 0.25 seconds.
+        const TOUCH: u32 = 15;
+        const EDGE_PIXELS: i32 = 3;
+        let hidden = self.hidden.target != 0.0;
+        let place = self.own_place();
+        let top = match self.dock.edge {
+            Edge::Top => place.top,
+            _ => self.screen.rect.top,
+        };
+        let edge = RECT {
+            top,
+            bottom: top + EDGE_PIXELS,
+            ..place
+        };
+        let touches = system::cursor().is_some_and(|cursor| {
+            system::contains(&edge, cursor) || (!hidden && system::contains(&place, cursor))
+        });
+        self.touched = if touches { self.touched + 1 } else { 0 };
+        if comes || (touches && !hidden) || self.touched >= TOUCH {
+            self.unused = 0;
+        } else {
+            self.unused = self.unused.saturating_add(1);
+        }
+        self.unused >= WAIT
     }
 
     /// The bar must not hide under it.
     pub fn holds_bar(&self) -> bool {
-        self.place == IslandPlace::Bar && self.main.visible && (self.open || self.is_pointed_at())
+        self.place == IslandPlace::Bar && self.present && (self.open || self.is_pointed_at())
     }
 
     /// Whether the bar on the side leaves space only for a circle.
@@ -463,7 +486,7 @@ impl Island {
     /// Returns how long it should be on the bar, 0 when it is not there.
     pub fn update(&mut self, topics: &Topics, model: &Model, covered: bool) -> Result<f32> {
         let shown = self.build(topics, model)?;
-        self.main.show(shown && !covered);
+        self.present = shown && !covered;
         if self.place != IslandPlace::Bar || !shown {
             return Ok(0.0);
         }
@@ -484,8 +507,10 @@ impl Island {
         topics: &Topics,
         model: &Model,
     ) -> Result<()> {
-        if !self.main.visible {
+        if !self.present {
+            self.main.show(false);
             self.second.show(false);
+            self.last = None;
             return Ok(());
         }
         self.dance(model);
@@ -501,6 +526,12 @@ impl Island {
         }
         // What has just come is seen even when the bar is hidden.
         let comes = self.open || topics.flash.is_some() || topics.catches;
+        let at_top = self.place == IslandPlace::Top;
+        let hidden = if at_top {
+            f32::from(u8::from(self.rests(comes || topics.fresh > 0)))
+        } else {
+            hidden
+        };
         self.hidden.target = if comes { 0.0 } else { hidden };
         let mut moves = false;
         for spring in [&mut self.width, &mut self.height] {
@@ -521,13 +552,19 @@ impl Island {
         let second_changed = self.second.shown.is_some() && self.second.canvas.update()?;
         let beside = self.beside.value.clamp(0.0, 1.0);
         let (main, second) = self.positions();
-        let place = Some((main, second, beside));
+        let opacity = if at_top {
+            (1.0 - self.hidden.value).clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        let place = Some((main, second, beside, opacity));
         if changed || second_changed || place != self.last {
             self.last = place;
-            self.main.canvas.show(Some(main), 1.0)?;
-            self.second.show(beside > 0.02);
+            self.main.canvas.show(Some(main), opacity)?;
+            self.main.show(opacity > 0.02);
+            self.second.show(beside * opacity > 0.02);
             if self.second.visible {
-                self.second.canvas.show(Some(second), beside)?;
+                self.second.canvas.show(Some(second), beside * opacity)?;
             }
         }
         Ok(())
@@ -572,7 +609,9 @@ impl Island {
                 },
             );
             let x = (rect.left + rect.right - width - way) / 2;
-            let y = free.top;
+            // It fades away going a little up.
+            const RISE: f32 = 14.0;
+            let y = free.top - pixels(RISE * self.hidden.value);
             let second = x + width - small + way;
             return (POINT { x, y }, POINT { x: second, y });
         }

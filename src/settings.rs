@@ -561,7 +561,7 @@ impl Default for Settings {
             took_pins: false,
             style: Style::Lista,
             own_style: Own::default(),
-            style_wallpaper: true,
+            style_wallpaper: false,
             speed: Speed::Normal,
             wallpaper_colors: true,
             cover_colors: false,
@@ -608,7 +608,10 @@ impl Settings {
         if self.news < 1 && !self.tiles.contains(&Tile::Bin) {
             self.tiles.insert(0, Tile::Bin);
         }
-        self.news = 1;
+        if self.news < 2 {
+            self.style_wallpaper = false;
+        }
+        self.news = 2;
     }
 
     pub fn dock(&self) -> Dock {

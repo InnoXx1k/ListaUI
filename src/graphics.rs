@@ -638,6 +638,27 @@ impl Surface {
         }
     }
 
+    /// Everything that `draw` makes is turned around the point by the angle.
+    pub fn leaned(
+        &self,
+        degrees: f32,
+        (x, y): (f32, f32),
+        draw: impl FnOnce() -> Result<()>,
+    ) -> Result<()> {
+        if degrees == 0.0 {
+            return draw();
+        }
+        let turn = Matrix3x2::rotation_around(degrees, Vector2 { x, y });
+        unsafe {
+            let mut before = Matrix3x2::identity();
+            self.target.GetTransform(&mut before);
+            self.target.SetTransform(&(turn * before));
+            let result = draw();
+            self.target.SetTransform(&before);
+            result
+        }
+    }
+
     pub fn oval(&self, (x, y): (f32, f32), (width, height): (f32, f32), color: Color) {
         self.set_color(color, 1.0);
         let circle = D2D1_ELLIPSE {
