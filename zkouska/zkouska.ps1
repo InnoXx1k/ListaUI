@@ -44,19 +44,15 @@ Start-Sleep 2; Shot 01-zaklad; Say "start"
 
 
 
-function Pads { @(Get-Process notepad -EA 0).Count }
-Start-Process notepad; Start-Sleep 3; $f=[U]::GetForegroundWindow(); [U]::MoveWindow($f,220,120,460,280,$true)|Out-Null; Start-Sleep 1
-Click 400 744 -right; Click 440 554; Start-Sleep 1; Click 400 641; Keys "prace"; Shot 01-nazev; Click 400 691; Start-Sleep 1; Shot 02-ulozeno; Tap 27; Say "saved"
-Get-Process notepad | Stop-Process; Start-Sleep 2; Write-Host "notepads $(Pads)"
-Click 400 744 -right; Click 440 554; Start-Sleep 1; Shot 03-seznam; Click 380 598; Start-Sleep 5; Shot 04-obnoveno
-$f=(Get-Process notepad -EA 0).MainWindowHandle; Write-Host "notepads $(Pads) at $([U]::Rect($f))"
-Click 400 744 -right; Click 440 520; Start-Sleep 1; Shot 05-upravy; Tap 27; Start-Sleep 1
-Click 400 744 -right; Click 440 654; Start-Sleep 1; Click 243 496; Start-Sleep 1; Click 481 349; Start-Sleep 3
-Keys "C:\t\vse.listazaloha{ENTER}"; Start-Sleep 2; Tap 27; Start-Sleep 1
-Tap 91; Start-Sleep 1; Keys "nerusit"; Start-Sleep 1; Shot 06-hledani; Tap 27
-Click 400 744 -right; Click 330 484; Start-Sleep 2; Say "other profile"; Shot 07-profil
-Click 400 744 -right; Click 440 654; Start-Sleep 1; Click 243 496; Start-Sleep 1; Click 744 349; Start-Sleep 3; Keys "C:\t\vse.listazaloha{ENTER}"; Start-Sleep 3; Shot 08-nacteno; Say "loaded"; Tap 27
-Start-Sleep 1; Say "end"; Stop-Bar; State "end"
-Start-Bar '{"theme":"Dark","style":"Neon","language":"English","took_pins":true,"guide_seen":false,"version":"0.0.7","news":1,"autohide":true,"island":"Top"}'
-Start-Sleep 8; Shot 09-pruvodce; Tap 27; Start-Sleep 2; Point 512 767; Start-Sleep 1; Shot 10-ostrovy; Say "english"
+
+function About { Click 400 744 -right; Click 440 654; Start-Sleep 1; Click 243 496; Start-Sleep 1 }
+About; Click 481 349; Start-Sleep 3; Shot 02-ulozit
+Keys "C:\t\vse.listazaloha{ENTER}"; Start-Sleep 2; Shot 03-ulozeno; Tap 27; Start-Sleep 1; Shot 04-zavreno
+Write-Host "saved $(Test-Path C:\t\vse.listazaloha)"
+Click 400 744 -right; Click 330 484; Start-Sleep 2; Say "other profile"
+Click 400 744 -right; Click 440 520; Start-Sleep 1; Tap 27; Start-Sleep 1; Shot 05-po-upravach
+About; Shot 06-aplikace; Click 744 349; Start-Sleep 3; Keys "C:\t\vse.listazaloha{ENTER}"; Start-Sleep 3; Shot 08-nacteno; Say "loaded"; Tap 27
+Start-Sleep 1; Stop-Bar; State "end"
+Start-Bar '{"theme":"Dark","style":"Neon","language":"English","took_pins":false,"guide_seen":false,"version":"0.0.7","news":1,"autohide":true,"island":"Top"}'
+Start-Sleep 8; Shot 09-pruvodce; Say "english"
 Stop-Bar; State "end"
