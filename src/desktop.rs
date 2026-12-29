@@ -37,6 +37,8 @@ pub struct Widget {
     paused: Option<u32>,
     /// The pointer is over it.
     in_use: bool,
+    /// Above the desktop, which Windows brings to the front for Win+D.
+    raised: bool,
     moved: Option<window::Drag>,
     resized: Option<Resize>,
 }
@@ -84,6 +86,7 @@ impl Widget {
             visible: false,
             paused: None,
             in_use: false,
+            raised: false,
             moved: None,
             resized: None,
         }))
@@ -103,7 +106,11 @@ impl Widget {
             }
             return Ok(());
         }
+        if self.visible {
+            self.follow_desktop()?;
+        }
         let covered = !self.in_use
+            && !self.raised
             && windows.iter().any(|&window| {
                 windows_list::covers_desktop(window) && self.screen.contains_window(window)
             });
@@ -120,9 +127,27 @@ impl Widget {
         if appears {
             self.canvas.update()?;
             self.canvas.show(Some(self.position), 1.0)?;
-            let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW;
             // The open windows stay above it.
-            unsafe { SetWindowPos(self.hwnd, Some(HWND_BOTTOM), 0, 0, 0, 0, flags)? };
+            self.put(HWND_BOTTOM)?;
+        }
+        Ok(())
+    }
+
+    fn put(&self, layer: HWND) -> Result<()> {
+        let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW;
+        unsafe { SetWindowPos(self.hwnd, Some(layer), 0, 0, 0, 0, flags) }
+    }
+
+    /// Stays above the desktop while Windows shows it in front of all windows.
+    fn follow_desktop(&mut self) -> Result<()> {
+        let front = unsafe { GetForegroundWindow() };
+        let on_desktop = system::is_desktop(front);
+        if !self.raised && on_desktop && system::is_above(front, self.hwnd) {
+            self.raised = true;
+            self.put(HWND_TOPMOST)?;
+        } else if self.raised && !on_desktop && windows_list::process(front) != std::process::id() {
+            self.raised = false;
+            self.put(HWND_BOTTOM)?;
         }
         Ok(())
     }

@@ -7,6 +7,7 @@ use crate::custom::Custom;
 use crate::keys::Keys;
 use crate::lang::{fill, t};
 use crate::layouts::Layout;
+use crate::sound::Output;
 use crate::style::{Own, Style};
 use crate::tint::Hue;
 use crate::wallpaper::Motif;
@@ -25,6 +26,16 @@ pub enum Theme {
     System,
     Light,
     Dark,
+}
+
+/// What the user changed about speakers or headphones.
+#[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct OwnOutput {
+    pub id: String,
+    /// Empty for the name from Windows.
+    pub name: String,
+    pub hidden: bool,
 }
 
 /// What the first island of the bar can show.
@@ -480,6 +491,9 @@ pub struct Settings {
     pub layouts: Vec<Layout>,
     /// Names and pictures that the user gave to programs.
     pub custom: Vec<Custom>,
+    pub outputs: Vec<OwnOutput>,
+    /// The settings window shows everything, not only what matters most.
+    pub full_settings: bool,
     /// New versions install themselves.
     pub update: bool,
     pub desktop: Vec<Placed>,
@@ -578,6 +592,8 @@ impl Default for Settings {
             profile_before: None,
             layouts: Vec::new(),
             custom: Vec::new(),
+            outputs: Vec::new(),
+            full_settings: false,
             update: true,
             desktop: Vec::new(),
             tray_pins: Vec::new(),
@@ -612,6 +628,31 @@ impl Settings {
             self.style_wallpaper = false;
         }
         self.news = 2;
+    }
+
+    /// Gives the outputs their own names and hides the unwanted ones.
+    pub fn dress(&self, outputs: &mut [Output]) {
+        for output in outputs {
+            if let Some(own) = self.outputs.iter().find(|own| own.id == output.id) {
+                if !own.name.is_empty() {
+                    output.name.clone_from(&own.name);
+                }
+                // The one that plays must be seen.
+                output.hidden = own.hidden && !output.used;
+            }
+        }
+    }
+
+    pub fn change_output(&mut self, id: &str, change: impl FnOnce(&mut OwnOutput)) {
+        let known = self.outputs.iter().position(|own| own.id == id);
+        let index = known.unwrap_or_else(|| {
+            self.outputs.push(OwnOutput {
+                id: id.into(),
+                ..Default::default()
+            });
+            self.outputs.len() - 1
+        });
+        change(&mut self.outputs[index]);
     }
 
     pub fn dock(&self) -> Dock {
@@ -786,6 +827,7 @@ impl Settings {
             guide_seen: other.guide_seen,
             news: other.news,
             version: other.version,
+            full_settings: other.full_settings,
             ..self
         }
     }
@@ -805,6 +847,7 @@ impl Settings {
             profile_before: old.profile_before,
             layouts: old.layouts,
             custom: old.custom,
+            outputs: old.outputs,
             desktop: old.desktop,
             countdown: old.countdown,
             photos: old.photos,

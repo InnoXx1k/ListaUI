@@ -9,6 +9,7 @@ use crate::graphics::{Align, Area, Font, area};
 use crate::lang::t;
 use crate::model::Model;
 use crate::settings::{DesktopWidget, IslandPlace, Settings, Tile};
+use crate::sound::Output;
 
 /// Programs behind one button of the bar.
 pub fn group(view: &mut View, model: &Model, number: u64) {
@@ -57,6 +58,18 @@ pub fn naming(view: &mut View, app: &App, state: &State, settings: &Settings) {
     view.buttons(&buttons);
     if settings.custom.iter().any(|one| one.app.path == app.path) {
         view.buttons(&[(t("Vrátit původní"), Action::ForgetCustom(app.clone()))]);
+    }
+}
+
+/// The name of speakers or headphones.
+pub fn naming_output(view: &mut View, output: &Output, state: &State, settings: &Settings) {
+    view.title(t("Název výstupu"), "");
+    write(view, &state.input, t("Nový název"));
+    view.buttons(&[(t("Uložit název"), Action::Submit)]);
+    let mut own = settings.outputs.iter();
+    if own.any(|own| own.id == output.id && !own.name.is_empty()) {
+        let forget = Action::ForgetOutputName(output.id.clone());
+        view.buttons(&[(t("Vrátit původní"), forget)]);
     }
 }
 

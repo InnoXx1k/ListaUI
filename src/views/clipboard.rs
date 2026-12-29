@@ -47,6 +47,7 @@ pub fn clipboard(model: &Model, state: &State, filter: Filter) -> View {
         .filter(|entry| belongs(&entry.content, filter) && contains(&entry.content, &searched))
         .collect();
     view.count = found.len();
+    view.is_list = true;
     view.visible = ROWS;
     list(&mut view, &found, state);
     view.add(PREVIEW, Look::Card, None);

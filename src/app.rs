@@ -93,6 +93,13 @@ const INDICATOR_POLLS: u32 = 8;
 /// How long the indicator of Windows has to appear, so that it can be hidden.
 const HIDING_FRAMES: u32 = 40;
 
+/// What was before the user removed something.
+enum Lost {
+    Settings(Box<Settings>),
+    Planner(Planner),
+    Notifications(Vec<u32>),
+}
+
 pub struct App {
     graphics: Rc<Graphics>,
     media: Media,
@@ -149,6 +156,11 @@ pub struct App {
     notice: Option<(Panel, u32)>,
     /// Volume or brightness and the polls until it goes away.
     indicator: Option<(Panel, u32)>,
+    /// Offers what was just removed; polls until it is really gone.
+    removed: Option<(Panel, u32)>,
+    lost: Option<Lost>,
+    /// Notifications that the user has removed, Windows may still have them.
+    dismissed: Vec<u32>,
     /// Frames in which the indicator of Windows is being hidden.
     hiding_frames: u32,
     /// Notifications that have just come, and the polls until they go away.
@@ -319,6 +331,9 @@ impl App {
             menu_widget: None,
             notice: None,
             indicator: None,
+            removed: None,
+            lost: None,
+            dismissed: Vec::new(),
             hiding_frames: 0,
             banner: None,
             known_notifications: Vec::new(),
@@ -445,7 +460,7 @@ impl App {
         self.clipboard.poll()?;
         self.model.clipboard.clone_from(&self.clipboard.entries);
         self.model.weather = self.forecast.weather();
-        self.model.notifications = self.center.get();
+        self.read_notifications();
         self.follow_notifications()?;
         self.model.installed = self.apps.get();
         self.take_pins()?;
@@ -479,6 +494,14 @@ impl App {
             *polls -= 1;
             if *polls == 0 {
                 self.indicator = None;
+            }
+        }
+        if let Some((panel, polls)) = &mut self.removed
+            && !panel.is_pointed_at()
+        {
+            *polls -= 1;
+            if *polls == 0 {
+                self.forget_removed();
             }
         }
         for panel in self.panel.iter_mut().chain(&mut self.side) {
@@ -1692,6 +1715,7 @@ impl App {
         self.follow_editing()?;
         self.paste_when_ready();
         let passing = self.notice.iter_mut().chain(&mut self.indicator);
+        let passing = passing.chain(&mut self.removed);
         let passing = passing.chain(&mut self.banner).map(|(panel, _)| panel);
         let preview = self.preview.iter_mut().map(|preview| &mut preview.panel);
         let tip = self.tip.iter_mut().filter_map(|tip| tip.panel.as_mut());
@@ -1855,6 +1879,7 @@ impl App {
             tip.frames = FRAMES_TO_TIP + 1;
         }
         let passing = self.notice.iter_mut().chain(&mut self.indicator);
+        let passing = passing.chain(&mut self.removed);
         let passing = passing.chain(&mut self.banner).map(|(panel, _)| panel);
         let preview = self.preview.iter_mut().map(|preview| &mut preview.panel);
         let mut passing = passing.chain(preview).chain(&mut self.switcher);
@@ -1943,6 +1968,8 @@ impl App {
             Widget::Notice => self.notice = None,
             Widget::Indicator => self.indicator = None,
             Widget::Preview => self.preview = None,
+            // Goes away with its button or after a while.
+            Widget::TakeBack => {}
             _ => {
                 self.close_switcher();
             }
@@ -2032,8 +2059,9 @@ impl App {
                 Some(Kind::App(window)) => self.open_again(index, window),
                 Some(Kind::Pinned(number)) => self.open_pinned(number),
                 Some(Kind::Widget(Widget::Sound)) => {
-                    self.perform(Action::ToggleMute)?;
-                    self.show_volume_at_button(index)?;
+                    if let Err(error) = self.use_next_output(index) {
+                        self.notify_failure(&error)?;
+                    }
                 }
                 Some(Kind::Widget(Widget::Music)) => {
                     self.toggle_music();
@@ -2418,6 +2446,7 @@ impl App {
                     self.show_program_menu(&path)?;
                 }
                 Some(Action::OpenNotification(id)) => self.show_notification_menu(id)?,
+                Some(Action::UseOutput(id)) => self.show_output_menu(id)?,
                 Some(Action::OpenApp(app)) => {
                     let screen = panel.screen;
                     let rows = [
@@ -2435,9 +2464,18 @@ impl App {
                 panel.rebuild(&self.model)?;
             }
             WM_KEYDOWN => {
-                let action = panel.key_down(VIRTUAL_KEY(msg.wParam.0 as u16));
-                if let Some(action) = action {
+                let key = VIRTUAL_KEY(msg.wParam.0 as u16);
+                if let Some(changed) = panel.nudge(key, &self.brightness) {
+                    if let Some((slide, value)) = changed {
+                        self.set_slide(slide, value)?;
+                    }
+                    self.model.status.refresh_quick(&self.media);
+                    return self.reload_panels();
+                }
+                if let Some(action) = panel.key_down(key) {
                     self.perform(action)?;
+                    self.model.status.refresh_quick(&self.media);
+                    self.reload_panels()?;
                 }
                 self.rebuild_panel()?;
             }
@@ -2605,6 +2643,15 @@ impl App {
                 keys::enable(&self.model.settings);
             }
             Action::ShowOutputs(app) => self.show_outputs(app)?,
+            Action::ShowOutputMenu(id) => self.show_output_menu(id)?,
+            Action::ReturnOutput(id) => {
+                let settings = &mut self.model.settings;
+                settings.change_output(&id, |own| own.hidden = false);
+                settings.save()?;
+            }
+            Action::ForgetOutputName(id) => self.name_output(&id, "")?,
+            Action::MuteApp(app, mute) => sound::mute_app(&app, mute)?,
+            Action::TakeBack => self.take_back()?,
             Action::Connect(profile) => network::connect(&profile),
             Action::Open(target) => system::open(&target),
             Action::Media(player, command) => self.media.send(player, command),
@@ -2793,14 +2840,23 @@ impl App {
                 self.model.planner.save()?;
             }
             Action::DeleteTodo(index) => {
+                let before = self.model.planner.clone();
                 self.model.planner.todos.remove(index);
                 self.model.planner.save()?;
+                self.offer_back(t("Úkol je smazaný"), Lost::Planner(before))?;
             }
             Action::DeleteEvent(index) => {
+                let before = self.model.planner.clone();
                 self.model.planner.events.remove(index);
                 self.model.planner.save()?;
+                self.offer_back(t("Událost je smazaná"), Lost::Planner(before))?;
             }
-            Action::DismissNotifications(ids) => self.dismiss(ids)?,
+            Action::DismissNotifications(ids) => {
+                self.keep_banners(|one| !ids.contains(&one.id))?;
+                self.dismissed.extend(&ids);
+                self.read_notifications();
+                self.offer_back(t("Oznámení jsou smazaná"), Lost::Notifications(ids))?;
+            }
             Action::OpenNotification(id) => {
                 let list = &self.model.notifications.list;
                 let path = list.iter().find(|one| one.id == id);
@@ -2984,6 +3040,7 @@ impl App {
                 self.model.settings.rename(app, text);
                 return self.use_custom();
             }
+            Details::NamingOutput(output) => return self.name_output(&output.id, text),
             _ if widget == Widget::Layouts => {
                 let windows = layouts::others()?.into_iter();
                 let spots = windows.filter_map(|(window, owner)| {
@@ -3150,8 +3207,58 @@ impl App {
     fn dismiss(&mut self, ids: Vec<u32>) -> Result<()> {
         self.keep_banners(|one| !ids.contains(&one.id))?;
         self.center.remove(ids);
-        self.model.notifications = self.center.get();
+        self.read_notifications();
         Ok(())
+    }
+
+    fn read_notifications(&mut self) {
+        self.model.notifications = self.center.get();
+        let list = &mut self.model.notifications.list;
+        let dismissed = &mut self.dismissed;
+        dismissed.retain(|id| list.iter().any(|one| one.id == *id));
+        list.retain(|one| !dismissed.contains(&one.id));
+    }
+
+    /// Lets the user return for a while what was just removed.
+    fn offer_back(&mut self, text: &'static str, lost: Lost) -> Result<()> {
+        /// 6 seconds.
+        const OFFER: u32 = 30;
+        self.forget_removed();
+        self.lost = Some(lost);
+        let (Some(screen), Some(cursor)) = (self.screen_with_pointer(), system::cursor()) else {
+            return Ok(());
+        };
+        let (graphics, place) = (self.graphics.clone(), Place::point(cursor));
+        let (widget, details) = (Widget::TakeBack, Details::TakeBack(text));
+        let panel = Panel::open(graphics, screen, widget, place, details, &self.model)?;
+        self.removed = Some((panel, OFFER));
+        Ok(())
+    }
+
+    fn take_back(&mut self) -> Result<()> {
+        self.removed = None;
+        match self.lost.take() {
+            Some(Lost::Settings(before)) => self.use_settings(*before),
+            Some(Lost::Planner(before)) => {
+                self.model.planner = before;
+                self.model.planner.save()?;
+                self.refresh_widgets()
+            }
+            Some(Lost::Notifications(ids)) => {
+                self.dismissed.retain(|id| !ids.contains(id));
+                self.read_notifications();
+                Ok(())
+            }
+            None => Ok(()),
+        }
+    }
+
+    /// The user did not want it back.
+    fn forget_removed(&mut self) {
+        self.removed = None;
+        if let Some(Lost::Notifications(ids)) = self.lost.take() {
+            self.center.remove(ids);
+        }
     }
 
     fn pause(&mut self, pause: Pause) -> Result<()> {
@@ -3431,12 +3538,71 @@ impl App {
         self.open_menu(screen, rows.into(), place)
     }
 
+    /// What can be done with speakers or headphones.
+    fn show_output_menu(&mut self, id: String) -> Result<()> {
+        let Some(panel) = self.current().as_ref() else {
+            return Ok(());
+        };
+        let button = panel.place_of(&Action::ShowOutputMenu(id.clone()));
+        let (Details::Sound { outputs, .. }, Some(button)) = (&panel.state.details, button) else {
+            return Ok(());
+        };
+        let Some(output) = outputs.iter().find(|output| output.id == id) else {
+            return Ok(());
+        };
+        let mut rows = vec![Row::Choice(Choice::NameOutput(output.clone()))];
+        // The one that plays cannot disappear.
+        if !output.used {
+            rows.push(Row::Choice(Choice::HideOutput(output.clone())));
+        }
+        let screen = panel.screen;
+        self.open_menu(screen, rows, Place::Above(button))
+    }
+
+    /// Goes back to the sound panel, which shows the new name.
+    fn name_output(&mut self, id: &str, name: &str) -> Result<()> {
+        let settings = &mut self.model.settings;
+        settings.change_output(id, |own| own.name = name.into());
+        settings.save()?;
+        self.close_panels();
+        match self.bar_with_pointer() {
+            Some(index) => self.toggle_panel(index, Widget::Sound, Kind::Widget(Widget::Sound)),
+            None => Ok(()),
+        }
+    }
+
+    /// The next speakers or headphones that are not hidden.
+    fn use_next_output(&mut self, index: usize) -> Result<()> {
+        let mut outputs = sound::outputs()?;
+        self.model.settings.dress(&mut outputs);
+        outputs.retain(|output| !output.hidden);
+        let Some(used) = outputs.iter().position(|output| output.used) else {
+            return Ok(());
+        };
+        let next = &outputs[(used + 1) % outputs.len()];
+        sound::use_output(&next.id)?;
+        self.model.status.volume = sound::volume().ok();
+        let button = self.bars[index].place_of(Kind::Widget(Widget::Sound));
+        let Some(button) = button else {
+            return Ok(());
+        };
+        let (symbol, text) = ("\u{E7F5}", next.name.clone());
+        self.open_indicator(Details::Said { symbol, text }, index, button)
+    }
+
+    fn reload_panels(&mut self) -> Result<()> {
+        for panel in self.panel.iter_mut().chain(&mut self.side) {
+            panel.reload(&self.model)?;
+        }
+        Ok(())
+    }
+
     /// Outputs that the program can play through.
     fn show_outputs(&mut self, app: String) -> Result<()> {
         let Some(panel) = self.current().as_ref() else {
             return Ok(());
         };
-        let (Details::Sound { outputs, apps }, Some(button)) = (
+        let (Details::Sound { outputs, apps, .. }, Some(button)) = (
             &panel.state.details,
             panel.place_of(&Action::ShowOutputs(app.clone())),
         ) else {
@@ -3449,7 +3615,8 @@ impl App {
             let app = app.clone();
             Row::Choice(Choice::Output { app, output, used })
         };
-        let outputs = outputs.iter().cloned().map(Some);
+        let shown = |output: &&Output| !output.hidden || Some(&output.id) == chosen.as_ref();
+        let outputs = outputs.iter().filter(shown).cloned().map(Some);
         let rows = std::iter::once(None).chain(outputs).map(row).collect();
         let screen = panel.screen;
         self.open_menu(screen, rows, Place::Above(button))
@@ -3591,6 +3758,16 @@ impl App {
     }
 
     fn choose(&mut self, choice: Choice, screen: Screen) -> Result<()> {
+        let removes = choice.removes();
+        let before = removes.map(|_| Box::new(self.model.settings.clone()));
+        self.do_choice(choice, screen)?;
+        match removes.zip(before) {
+            Some((text, before)) => self.offer_back(text, Lost::Settings(before)),
+            None => Ok(()),
+        }
+    }
+
+    fn do_choice(&mut self, choice: Choice, screen: Screen) -> Result<()> {
         let settings = &mut self.model.settings;
         match choice {
             Choice::Open(entry) => {
@@ -3609,7 +3786,7 @@ impl App {
                 let group = settings.new_group(app);
                 settings.save()?;
                 self.rebuild_bars()?;
-                return self.open_naming(screen, group);
+                return self.open_naming(screen, Details::Naming(group));
             }
             Choice::IntoGroup(app, group, _) => {
                 settings.put_in_group(app, &group);
@@ -3624,7 +3801,15 @@ impl App {
             Choice::Ungroup(group) => {
                 settings.ungroup(&group.path);
             }
-            Choice::Rename(app) => return self.open_naming(screen, app),
+            Choice::Rename(app) => return self.open_naming(screen, Details::Naming(app)),
+            Choice::NameOutput(output) => {
+                return self.open_naming(screen, Details::NamingOutput(output));
+            }
+            Choice::HideOutput(output) => {
+                settings.change_output(&output.id, |own| own.hidden = true);
+                settings.save()?;
+                return self.reload_panels();
+            }
             Choice::Layouts => {
                 let place = self.menu_place.take().unwrap_or(Place::Center);
                 return self.open_panel(screen, Widget::Layouts, place);
@@ -3716,15 +3901,19 @@ impl App {
         self.model.settings.save()
     }
 
-    /// Asks for the name of a program or a group where its menu was.
-    fn open_naming(&mut self, screen: Screen, app: Program) -> Result<()> {
+    /// Asks for the name of something where its menu was.
+    fn open_naming(&mut self, screen: Screen, details: Details) -> Result<()> {
         self.close_panels();
         let place = self.menu_place.take().unwrap_or(Place::Center);
-        let details = Details::Naming(app.clone());
+        let name = match &details {
+            Details::Naming(app) => app.name.clone(),
+            Details::NamingOutput(output) => output.name.clone(),
+            _ => unreachable!("nothing else has its own name"),
+        };
         let graphics = self.graphics.clone();
         let widget = Widget::Naming;
         let mut panel = Panel::open(graphics, screen, widget, place, details, &self.model)?;
-        panel.state.input = app.name;
+        panel.state.input = name;
         panel.rebuild(&self.model)?;
         self.panel = Some(panel);
         Ok(())

@@ -75,6 +75,9 @@ pub fn of_action(action: &Action) -> Option<&'static str> {
         Action::Undo => t("Vrátit poslední změnu"),
         Action::Pin(_) => t("Připnout, aby nezmizelo"),
         Action::ShowOutputs(_) => t("Kde aplikace hraje"),
+        Action::ShowOutputMenu(_) => t("Přejmenovat nebo skrýt"),
+        Action::MuteApp(_, true) => t("Ztlumit aplikaci"),
+        Action::MuteApp(_, false) => t("Zapnout zvuk aplikace"),
         Action::ForgetKeys(_) => t("Zrušit zkratku"),
         Action::Copy(_) => t("Zkopírovat"),
         Action::Delete(_) => t("Smazat"),
@@ -112,7 +115,9 @@ pub fn of_button(kind: Kind, model: &Model) -> Option<String> {
             Widget::Shelf => t("Polička na soubory"),
             Widget::Keyboard => t("Jazyk klávesnice, kliknutím další"),
             Widget::Tray => t("Aplikace na pozadí"),
-            Widget::Sound => t("Hlasitost, změníš ji i kolečkem"),
+            Widget::Sound => {
+                t("Hlasitost, změníš ji i kolečkem. Prostřední tlačítko přepne výstup.")
+            }
             Widget::Battery => t("Baterie"),
             Widget::Clock => t("Kalendář, úkoly a oznámení"),
             Widget::Timer => t("Časovač"),

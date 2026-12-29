@@ -34,6 +34,8 @@ pub struct Canvas {
     /// Of the corners of the window.
     pub radius: f32,
     pub hovered: Option<Action>,
+    /// What the user has chosen by the arrows.
+    pub focus: Option<Area>,
     /// Part of the view that the user holds, and how far it was moved.
     pub lifted: Option<(Area, (f32, f32))>,
     pub dirty: bool,
@@ -61,6 +63,7 @@ impl Canvas {
             size: None,
             radius: RADIUS,
             hovered: None,
+            focus: None,
             lifted: None,
             dirty: true,
             screen,
@@ -165,6 +168,7 @@ impl Canvas {
 
     pub fn set_view(&mut self, view: View, model: &Model) -> Result<()> {
         self.view = view;
+        self.keep_focus();
         self.moving.clear();
         self.leaving.clear();
         self.load_tray(model);
@@ -296,6 +300,74 @@ impl Canvas {
         self.hovered = action;
     }
 
+    /// Everything that the arrows can reach. Of more parts with the same
+    /// action only the first one, which is the whole of it.
+    fn buttons(&self) -> impl Iterator<Item = &Item> {
+        let items = &self.view.items;
+        items.iter().enumerate().filter_map(move |(index, item)| {
+            let action = item.action.as_ref()?;
+            let known = items[..index]
+                .iter()
+                .any(|other| other.action.as_ref() == Some(action));
+            (!known).then_some(item)
+        })
+    }
+
+    pub fn focused(&self) -> Option<&Item> {
+        let focus = self.focus?;
+        self.buttons().find(|item| item.area == focus)
+    }
+
+    /// Goes to the nearest button in this direction. Returns false when there
+    /// is none.
+    pub fn move_focus(&mut self, (right, down): (f32, f32)) -> bool {
+        let next = match self.focus {
+            None => self.buttons().next().map(|item| item.area),
+            Some(from) => {
+                let (x, y) = middle(from);
+                let far = |item: &&Item| {
+                    let place = item.area;
+                    let (to_x, to_y) = middle(place);
+                    let ahead = (to_x - x) * right + (to_y - y) * down;
+                    // How much of the way would go to the side.
+                    let gap = |a: (f32, f32), b: (f32, f32)| (b.0 - a.1).max(a.0 - b.1).max(0.0);
+                    let aside = if right != 0.0 {
+                        gap((from.top, from.bottom), (place.top, place.bottom))
+                    } else {
+                        gap((from.left, from.right), (place.left, place.right))
+                    };
+                    (ahead > 1.0).then_some((ahead + aside * 8.0, place))
+                };
+                let found = self.buttons().filter_map(|item| far(&item));
+                // In a column only what is right above or below, the rest scrolls.
+                let scrolls = self.view.count > self.view.visible && down != 0.0;
+                let found = found.filter(|(_, place)| {
+                    !scrolls || (place.left < from.right && from.left < place.right)
+                });
+                let nearest = found.min_by(|a, b| a.0.total_cmp(&b.0));
+                nearest.map(|(_, place)| place)
+            }
+        };
+        self.dirty = true;
+        let found = next.is_some();
+        self.focus = next.or(self.focus);
+        found
+    }
+
+    /// After a change of the content the nearest button stays chosen.
+    fn keep_focus(&mut self) {
+        let Some(focus) = self.focus else {
+            return;
+        };
+        let (x, y) = middle(focus);
+        let far = |item: &&Item| {
+            let (to_x, to_y) = middle(item.area);
+            (to_x - x).hypot(to_y - y)
+        };
+        let nearest = self.buttons().min_by(|a, b| far(a).total_cmp(&far(b)));
+        self.focus = nearest.map(|item| item.area);
+    }
+
     pub fn action_at(&self, (x, y): (i32, i32)) -> Option<Action> {
         let (x, y) = (x as f32 / self.screen.scale, y as f32 / self.screen.scale);
         let inside =
@@ -341,6 +413,9 @@ impl Canvas {
                 None if self.is_lifted(item) => {}
                 None => self.draw_item(&item.look, item.area, self.is_hovered(item))?,
             }
+        }
+        if let Some(focus) = self.focus {
+            self.draw_item(&Look::Outline, focus, false)?;
         }
         // What the user holds is above everything else.
         if let Some((_, (dx, dy))) = self.lifted {
@@ -769,6 +844,13 @@ fn is_same(a: &Look, b: &Look) -> bool {
         (Look::Cover(_), Look::Cover(_)) | (Look::Progress(_), Look::Progress(_)) => true,
         _ => false,
     }
+}
+
+fn middle(place: Area) -> (f32, f32) {
+    (
+        (place.left + place.right) / 2.0,
+        (place.top + place.bottom) / 2.0,
+    )
 }
 
 fn pixels(screen: &Screen, place: Area) -> RECT {

@@ -59,6 +59,8 @@ pub enum Choice {
         output: Option<Output>,
         used: bool,
     },
+    NameOutput(Output),
+    HideOutput(Output),
     Pause(Pause),
     /// Stops or allows banners of the program with this path.
     Silence {
@@ -132,6 +134,19 @@ impl Row {
 }
 
 impl Choice {
+    /// What the choice removes, so that it can be offered back.
+    pub fn removes(&self) -> Option<&'static str> {
+        Some(match self {
+            Choice::UnpinFromBar(_) | Choice::UnpinFromStart(_) => t("Odepnuto"),
+            Choice::UnpinTray(_) | Choice::RemoveTile(_) => t("Odebráno z lišty"),
+            Choice::OutOfGroup(_) => t("Vyndáno ze skupiny"),
+            Choice::Ungroup(_) => t("Skupina je zrušená"),
+            Choice::HideWidget(_) | Choice::HideOutput(_) => t("Skryto"),
+            Choice::Part { on: true, .. } => t("Skryto"),
+            _ => return None,
+        })
+    }
+
     /// Symbol and name; programs and their entries have an icon instead.
     fn look(&self) -> (&str, &str) {
         match self {
@@ -164,6 +179,8 @@ impl Choice {
                 let symbol = if *used { "\u{E73E}" } else { "" };
                 (symbol, name.unwrap_or(t("Podle Windows")))
             }
+            Choice::NameOutput(_) => ("\u{E70F}", t("Přejmenovat")),
+            Choice::HideOutput(_) => ("\u{ED1A}", t("Skrýt")),
             Choice::CloseWindows(_) => ("\u{E8BB}", t("Zavřít okno")),
             Choice::Pause(pause) => match pause {
                 Pause::Hour => ("\u{E916}", t("Na hodinu")),
@@ -405,6 +422,7 @@ pub fn menu(rows: &[Row], state: &State) -> View {
         height: 2.0 * EDGE + rows.iter().map(Row::height).sum::<f32>(),
         count,
         visible: count,
+        is_list: true,
         ..Default::default()
     };
     let mut top = EDGE;

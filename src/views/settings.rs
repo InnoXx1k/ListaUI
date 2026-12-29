@@ -55,6 +55,8 @@ enum Row {
         when: String,
     },
     NewProfile,
+    /// What follows is only in the full settings.
+    More,
     /// Name, what it does, its keys and whether it waits for new ones.
     Shortcut(String, Does, Option<Keys>, bool),
 }
@@ -127,7 +129,7 @@ pub fn settings(model: &Model, page: Page, state: &State) -> View {
     let mut rows = if searching {
         search(model, &state.input)
     } else {
-        rows(page, model)
+        with_more(rows(page, model), model.settings.full_settings)
     };
     if rows.is_empty() {
         rows.push(Row::Note(t("Nic takového tu není").into()));
@@ -151,6 +153,23 @@ pub fn settings(model: &Model, page: Page, state: &State) -> View {
         view.add(area(WIDTH - 11.0, from, 4.0, thumb), Look::Card, None);
     }
     view
+}
+
+/// A button in place of the rows that not everybody needs, or below them.
+fn with_more(mut rows: Vec<Row>, full: bool) -> Vec<Row> {
+    let Some(index) = rows.iter().position(|row| matches!(row, Row::More)) else {
+        return rows;
+    };
+    rows.remove(index);
+    let name = if full {
+        t("Méně možností")
+    } else {
+        rows.truncate(index);
+        t("Další možnosti")
+    };
+    let toggle = Action::Toggle(Switch::FullSettings);
+    rows.push(Row::Buttons(vec![(name.into(), false, toggle)]));
+    rows
 }
 
 /// How many rows from the end fit into the window.
@@ -237,11 +256,6 @@ fn rows(page: Page, model: &Model) -> Vec<Row> {
                 .chunks(4)
                 .map(|styles| Row::Styles(styles.to_vec()))
                 .collect();
-            rows.push(switch(
-                t("Motiv mění i tapetu"),
-                t("Ke každému motivu patří jedna naše"),
-                Switch::StyleWallpaper,
-            ));
             match settings.style {
                 Style::Lista => rows.extend([
                     Row::Choices(
@@ -276,6 +290,20 @@ fn rows(page: Page, model: &Model) -> Vec<Row> {
                 _ => {}
             }
             rows.extend([
+                Row::Choices(
+                    t("Jazyk"),
+                    vec![
+                        language(t("Podle systému"), Language::System),
+                        language("Čeština", Language::Czech),
+                        language("English", Language::English),
+                    ],
+                ),
+                Row::More,
+                switch(
+                    t("Motiv mění i tapetu"),
+                    t("Ke každému motivu patří jedna naše"),
+                    Switch::StyleWallpaper,
+                ),
                 switch(
                     t("Barvy podle písničky"),
                     t("Když hraje hudba, barvu určí její obal"),
@@ -288,14 +316,6 @@ fn rows(page: Page, model: &Model) -> Vec<Row> {
                         speed(t("Pomalé"), Speed::Slow),
                         speed(t("Běžné"), Speed::Normal),
                         speed(t("Rychlé"), Speed::Fast),
-                    ],
-                ),
-                Row::Choices(
-                    t("Jazyk"),
-                    vec![
-                        language(t("Podle systému"), Language::System),
-                        language("Čeština", Language::Czech),
-                        language("English", Language::English),
                     ],
                 ),
                 Row::Note(
@@ -361,6 +381,7 @@ fn rows(page: Page, model: &Model) -> Vec<Row> {
                         island(t("Vypnutý"), IslandPlace::Off),
                     ],
                 ),
+                Row::More,
                 switch(
                     t("Okna aplikace pod jednou ikonou"),
                     t("Víc oken je za sebou, klik ukáže jejich náhledy"),
@@ -384,8 +405,8 @@ fn rows(page: Page, model: &Model) -> Vec<Row> {
             ];
             let index = 1 + rows
                 .iter()
-                .position(|row| matches!(row, Row::Choices(..)))
-                .expect("the island is among the rows");
+                .position(|row| matches!(row, Row::More))
+                .expect("the page has more rows");
             if settings.island == IslandPlace::Off {
                 rows.insert(index, small(&[(t("Přehrávač"), Switch::ShowMusic)]));
             } else {
@@ -462,11 +483,28 @@ fn rows(page: Page, model: &Model) -> Vec<Row> {
         }
         Page::Shortcuts => shortcuts(model),
         Page::System => vec![
+            Row::Switch {
+                name: t("Spouštět s Windows").into(),
+                note: t("Lišta naběhne sama po přihlášení"),
+                on: model.autostart,
+                action: Action::ToggleAutostart,
+            },
             switch(
                 t("Klávesové zkratky"),
                 t("Klávesa Windows otevře náš Start a Windows+V naši schránku"),
                 Switch::TakeKeys,
             ),
+            switch(
+                t("Herní režim"),
+                t("Widgety a animace stojí, když je něco přes celou obrazovku"),
+                Switch::GameMode,
+            ),
+            switch(
+                t("Šetřit na baterii"),
+                t("Bez nabíječky se nic nehýbe a data se čtou méně často"),
+                Switch::SavePower,
+            ),
+            Row::More,
             switch(
                 t("Vlastní Alt+Tab"),
                 t("Přepínání oken s náhledy"),
@@ -476,11 +514,6 @@ fn rows(page: Page, model: &Model) -> Vec<Row> {
                 t("Vlastní ukazatel hlasitosti a jasu"),
                 t("Místo okénka z Windows"),
                 Switch::OwnIndicator,
-            ),
-            switch(
-                t("Herní režim"),
-                t("Widgety a animace stojí, když je něco přes celou obrazovku"),
-                Switch::GameMode,
             ),
             switch(
                 t("Ukazatel ve hře"),
@@ -497,17 +530,6 @@ fn rows(page: Page, model: &Model) -> Vec<Row> {
                 t("Počítá čas v aplikacích, nic neopustí tenhle počítač"),
                 Switch::ScreenTime,
             ),
-            switch(
-                t("Šetřit na baterii"),
-                t("Bez nabíječky se nic nehýbe a data se čtou méně často"),
-                Switch::SavePower,
-            ),
-            Row::Switch {
-                name: t("Spouštět s Windows").into(),
-                note: t("Lišta naběhne sama po přihlášení"),
-                on: model.autostart,
-                action: Action::ToggleAutostart,
-            },
         ],
         Page::About => about(model, switch),
     }
@@ -527,6 +549,7 @@ fn shortcuts(model: &Model) -> Vec<Row> {
         row(t("Hledání"), Does::Search),
         row(t("Rychlé nastavení"), Does::Quick),
         row(t("Oznámení"), Does::Notifications),
+        Row::More,
         row(t("Kapátko"), Does::Picker),
         row(t("Světlý nebo tmavý režim"), Does::Dark),
         row(t("Nerušit"), Does::Quiet),
@@ -567,6 +590,7 @@ fn about(model: &Model, switch: impl Fn(&'static str, &'static str, Switch) -> R
         (t("Ukázat průvodce").into(), false, Action::ShowGuide),
         (t("Nahlásit chybu").into(), false, Action::ReportBug),
     ]));
+    rows.push(Row::More);
     rows.push(Row::Note(
         t("Celé nastavení, poznámky a úkoly v jednom souboru, třeba na nový počítač:").into(),
     ));
@@ -651,6 +675,7 @@ impl Row {
 
     fn height(&self) -> f32 {
         match self {
+            Row::More => 0.0,
             Row::Title(_) => 26.0,
             Row::Note(_) => 20.0,
             Row::Switch { .. } => 54.0,
@@ -673,7 +698,9 @@ impl Row {
     fn found(self, whole: bool, has: impl Fn(&str) -> bool) -> Option<Self> {
         let any = |choices: &[Choice]| choices.iter().any(|(name, ..)| has(name));
         let found = match &self {
-            Row::Title(_) | Row::Note(_) | Row::Profile { .. } | Row::NewProfile => false,
+            Row::Title(_) | Row::Note(_) | Row::More | Row::Profile { .. } | Row::NewProfile => {
+                false
+            }
             Row::Switch { name, note, .. } => whole || has(name) || has(note),
             Row::Choices(name, choices) => whole || has(name) || any(choices),
             Row::Screens(name, screens) => {
@@ -701,6 +728,7 @@ impl Row {
             view.text(place, text, (Font::Strong, Align::Left), 1.0);
         };
         match self {
+            Row::More => unreachable!("the page has a button instead"),
             Row::Title(text) => view.text(card, text, (Font::Strong, Align::Left), 0.7),
             Row::Note(text) => {
                 let place = area(LEFT + 4.0, top, INNER - 8.0, 20.0);

@@ -69,6 +69,17 @@ pub enum Action {
     ToggleMute,
     /// Opens the outputs that the program can play through.
     ShowOutputs(String),
+    /// Offers what can be done with speakers or headphones with this id.
+    ShowOutputMenu(String),
+    /// Opens or closes the list of hidden ones.
+    ShowHidden,
+    /// Takes one from that list back.
+    ReturnOutput(String),
+    ForgetOutputName(String),
+    /// Mutes the program or not.
+    MuteApp(String, bool),
+    /// Returns what has just been removed.
+    TakeBack,
     /// The next pressed keys will do this.
     Record(Does),
     ForgetKeys(Does),
@@ -242,6 +253,7 @@ pub enum Switch {
     OwnBanners,
     BannerSound,
     StyleWallpaper,
+    FullSettings,
     CoverColors,
     TimeOfDay,
     WeatherWallpaper,
@@ -285,6 +297,7 @@ impl Switch {
             Switch::Peek => &mut settings.peek,
             Switch::ScreenTime => &mut settings.screen_time,
             Switch::SavePower => &mut settings.save_power,
+            Switch::FullSettings => &mut settings.full_settings,
         }
     }
 }
@@ -515,6 +528,8 @@ pub struct View {
     pub count: usize,
     pub visible: usize,
     pub takes_text: bool,
+    /// The arrows choose a row, not any button.
+    pub is_list: bool,
     /// Where the tiles of the quick settings are, for moving them.
     pub tiles: Vec<(Tile, Area)>,
 }
@@ -581,6 +596,7 @@ impl State {
                 *filter = new;
                 (self.selected, self.scroll) = (0, 0);
             }
+            (Details::Sound { hidden, .. }, Action::ShowHidden) => *hidden = !*hidden,
             (_, Action::Select(row)) => self.selected = row,
             _ => {}
         }
@@ -594,6 +610,8 @@ pub enum Details {
     Sound {
         outputs: Vec<Output>,
         apps: Vec<AppVolume>,
+        /// Whether the list of hidden outputs is open.
+        hidden: bool,
     },
     Quick(quick::Mode),
     Networks(Networks),
@@ -646,6 +664,10 @@ pub enum Details {
     UpdateReady(String),
     /// Program or group that gets a new name.
     Naming(App),
+    /// Speakers or headphones that get a new name.
+    NamingOutput(Output),
+    /// What was removed and can be taken back.
+    TakeBack(&'static str),
     /// Paths of the files that should go to the bin.
     Downloads(Vec<String>),
     /// The file selected in Explorer.
@@ -723,9 +745,14 @@ pub fn build(widget: Widget, model: &Model, state: &State) -> View {
         ..Default::default()
     };
     match (widget, &state.details) {
-        (Widget::Sound, Details::Sound { outputs, apps }) => {
-            sound(&mut view, status, outputs, apps);
-        }
+        (
+            Widget::Sound,
+            Details::Sound {
+                outputs,
+                apps,
+                hidden,
+            },
+        ) => sound(&mut view, status, outputs, apps, *hidden),
         (Widget::Quick, Details::Quick(mode)) => quick::quick(&mut view, model, *mode),
         (Widget::Wifi, details) => quick::wifi(&mut view, model, details),
         (Widget::Bluetooth, _) => quick::bluetooth(&mut view, model),
@@ -736,6 +763,10 @@ pub fn build(widget: Widget, model: &Model, state: &State) -> View {
         (Widget::Naming, Details::Naming(app)) => {
             groups::naming(&mut view, app, state, &model.settings);
         }
+        (Widget::Naming, Details::NamingOutput(output)) => {
+            groups::naming_output(&mut view, output, state, &model.settings);
+        }
+        (Widget::TakeBack, Details::TakeBack(text)) => return take_back(text),
         (Widget::Layouts, _) => groups::layouts(&mut view, model, state),
         (Widget::ScreenTime, _) => time::screen_time(&mut view, model),
         (Widget::Year, _) => time::year(&mut view, model),
@@ -904,7 +935,13 @@ impl View {
     }
 }
 
-fn sound(view: &mut View, status: &Status, outputs: &[Output], apps: &[AppVolume]) {
+fn sound(
+    view: &mut View,
+    status: &Status,
+    outputs: &[Output],
+    apps: &[AppVolume],
+    shows_hidden: bool,
+) {
     let used = outputs.iter().find(|output| output.used);
     view.title(t("Zvuk"), used.map_or("", |output| &output.name));
     match status.volume {
@@ -926,22 +963,50 @@ fn sound(view: &mut View, status: &Status, outputs: &[Output], apps: &[AppVolume
         None => view.message(t("Není připojené žádné zvukové zařízení")),
     }
     if outputs.len() > 1 {
-        for output in outputs.iter().take(6) {
+        let row = |view: &mut View, output: &Output, note: &str, action| {
             let top = view.block(38.0);
             let look = Look::Row {
-                symbol: "\u{E7F5}".into(),
+                symbol: if output.hidden {
+                    "\u{ED1A}"
+                } else {
+                    "\u{E7F5}"
+                }
+                .into(),
                 text: output.name.clone(),
-                note: String::new(),
+                note: note.into(),
                 selected: output.used,
             };
-            let action = Action::UseOutput(output.id.clone());
-            view.add(area(EDGE, top, INNER, 38.0), look, Some(action));
+            let width = if output.hidden { INNER } else { INNER - 42.0 };
+            view.add(area(EDGE, top, width, 38.0), look, Some(action));
+            top
+        };
+        for output in outputs.iter().filter(|output| !output.hidden).take(6) {
+            let top = row(view, output, "", Action::UseOutput(output.id.clone()));
+            let place = area(EDGE + INNER - 38.0, top, 38.0, 38.0);
+            let more = Action::ShowOutputMenu(output.id.clone());
+            view.button(place, "\u{E712}", Font::Symbol, false, more);
+        }
+        let hidden: Vec<&Output> = outputs.iter().filter(|output| output.hidden).collect();
+        if !hidden.is_empty() {
+            let text = fill(t("Skryté ({})"), &[&hidden.len()]);
+            view.buttons(&[(&text, Action::ShowHidden)]);
+            for output in hidden.into_iter().filter(|_| shows_hidden).take(6) {
+                let back = Action::ReturnOutput(output.id.clone());
+                row(view, output, t("Vrátit"), back);
+            }
         }
     }
     for app in apps.iter().take(6) {
         let top = view.card(56.0);
         let place = area(EDGE + 12.0, top + 14.0, 28.0, 28.0);
-        view.icon(place, &app.path, &app.name);
+        let mute = Action::MuteApp(app.name.clone(), !app.muted);
+        if app.muted {
+            view.button(place, "\u{E74F}", Font::Symbol, true, mute);
+        } else {
+            view.icon(place, &app.path, &app.name);
+            let around = area(EDGE + 6.0, top + 8.0, 40.0, 40.0);
+            view.add(around, Look::Hover, Some(mute));
+        }
         let left = EDGE + 52.0;
         let width = INNER - 64.0;
         let name = if outputs.len() > 1 { 104.0 } else { width };
@@ -989,6 +1054,21 @@ fn level(symbol: &'static str, value: f32) -> View {
     let text = format!("{} %", (value * 100.0).round());
     let place = area(196.0, 0.0, 40.0, 52.0);
     view.text(place, &text, (Font::Strong, Align::Right), 1.0);
+    view
+}
+
+/// Appears next to the pointer after something was removed.
+fn take_back(text: &str) -> View {
+    let mut view = View {
+        width: 290.0,
+        height: 48.0,
+        ..Default::default()
+    };
+    let place = area(16.0, 0.0, 170.0, 48.0);
+    view.text(place, text, (Font::Normal, Align::Left), 1.0);
+    let place = area(192.0, 8.0, 90.0, 32.0);
+    let back = Action::TakeBack;
+    view.button(place, t("Vrátit"), Font::Strong, true, back);
     view
 }
 

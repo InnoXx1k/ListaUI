@@ -31,20 +31,13 @@ Get-Process | ? { $_.MainWindowHandle -ne 0 } | % { [U]::ShowWindow($_.MainWindo
 $b=[Windows.Forms.SystemInformation]::VirtualScreen; Write-Host "$($b.Width)x$($b.Height) view $view"
 function Key($c) { Down 17; Down 18; Tap $c; Up 18; Up 17; Start-Sleep 2 }
 
-$note = Start-Process notepad -PassThru; Start-Sleep 3; $n = (Get-Process -Id $note.Id -EA 0).MainWindowHandle; if (!$n) { $n = (Get-Process notepad | select -First 1).MainWindowHandle }
+$note = Start-Process notepad -PassThru; Start-Sleep 3; $n = (Get-Process notepad | select -First 1).MainWindowHandle
 [U]::ShowWindow($n, 9)|Out-Null; [U]::MoveWindow($n, 150, 60, 600, 420, $true)|Out-Null; Start-Sleep 1
-Start-Bar '{"theme":"Dark","style":"Lista","language":"Czech","took_pins":true,"guide_seen":true,"version":"0.0.7","news":2,"island":"Top","autohide":false,"desktop":[{"kind":"Clock","position":[40,80],"size":null},{"kind":"Calendar","position":[1200,120],"size":null},{"kind":"Music","position":[800,560],"size":null}]}'
-Start-Sleep 4; Shot w1; Click 1290 140; Shot w2; Click 60 200; Shot w3
-Down 91; Tap 68; Up 91; Start-Sleep 3; Shot w4; Down 91; Tap 68; Up 91; Start-Sleep 3; Shot w5
-$note | Stop-Process -EA 0; Get-Process notepad -EA 0 | Stop-Process; Start-Sleep 3; Shot w6
-$bytes = New-Object IO.MemoryStream; $o = New-Object IO.BinaryWriter $bytes; $n = 8000 * 5000
-$o.Write([Text.Encoding]::ASCII.GetBytes("RIFF")); $o.Write([int](36+$n)); $o.Write([Text.Encoding]::ASCII.GetBytes("WAVEfmt ")); $o.Write([int]16); $o.Write([int16]1); $o.Write([int16]1); $o.Write([int]8000); $o.Write([int]8000); $o.Write([int16]1); $o.Write([int16]8); $o.Write([Text.Encoding]::ASCII.GetBytes("data")); $o.Write([int]$n)
-$tone = New-Object byte[] $n; for ($i = 0; $i -lt 8000; $i++) { $tone[$i] = 128 + 60 * [Math]::Sin($i / 4) }; for ($i = 8000; $i -lt $n; $i *= 2) { [Array]::Copy($tone, 0, $tone, $i, [Math]::Min($i, $n - $i)) }
-$o.Write($tone); New-Item -ItemType Directory -Force C:\m | Out-Null; [IO.File]::WriteAllBytes("C:\m\a.wav", $bytes.ToArray())
-function Song($title, $artist, $at) { "<title>$title</title><audio id=a src=a.wav autoplay controls></audio><script>a.onloadedmetadata=()=>{a.currentTime=$at};navigator.mediaSession.metadata=new MediaMetadata({title:'$title',artist:'$artist'});for(const k of ['nexttrack','previoustrack'])navigator.mediaSession.setActionHandler(k,()=>{})</script>" }
-Song "Northern Lights" "The Quiet Hours" 4000 | Set-Content C:\m\1.html; Song "How to build a treehouse" "Woodcraft Channel" 754 | Set-Content C:\m\2.html
-$flags = "--autoplay-policy=no-user-gesture-required","--no-first-run","--no-default-browser-check","--allow-file-access-from-files","--window-size=700,400"
-Start-Process "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" ($flags + "--user-data-dir=C:\m\e","--window-position=50,450","file:///C:/m/1.html"); Start-Sleep 8; Shot m1
-Start-Process "C:\Program Files\Google\Chrome\Application\chrome.exe" ($flags + "--user-data-dir=C:\m\c","--window-position=760,250","file:///C:/m/2.html"); Start-Sleep 3; Shot m2; Start-Sleep 9; Shot m3
-Point 800 1; Start-Sleep 2; Shot m4; Click 800 22; Start-Sleep 1; Shot m5; Tap 27; Click 400 850; Start-Sleep 9; Shot m6; Tap 179; Start-Sleep 2; Shot m7
+$sc = '{"keys":{"control":true,"alt":true,"shift":false,"windows":false,"key":81},"does":"Quick"},{"keys":{"control":true,"alt":true,"shift":false,"windows":false,"key":83},"does":"Settings"},{"keys":{"control":true,"alt":true,"shift":false,"windows":false,"key":78},"does":"Notifications"}'
+Start-Bar ('{"theme":"Dark","style":"Lista","language":"Czech","took_pins":true,"guide_seen":true,"version":"0.0.7","news":2,"autohide":false,"shortcuts":['+$sc+'],"pinned":[{"name":"Registry","path":"C:\\Windows\\regedit.exe"},{"name":"Poznamky","path":"C:\\Windows\\System32\\notepad.exe"}],"desktop":[{"kind":"Clock","position":[40,80],"size":null},{"kind":"Calendar","position":[1200,120],"size":null}]}')
+function Combo($c) { Down 17; Down 18; Tap $c; Up 18; Up 17; Start-Sleep 2 }
+Start-Sleep 3; Shot w1; Down 91; Tap 68; Up 91; Start-Sleep 3; Shot w2; Start-Sleep 2; Down 91; Tap 68; Up 91; Start-Sleep 3; Shot w3
+Combo 81; Tap 40; Tap 40; Tap 39; Start-Sleep 1; Shot k1; Tap 13; Start-Sleep 1; Shot k2; Tap 27; Start-Sleep 1
+Combo 83; Tap 40; Tap 40; Tap 13; Start-Sleep 1; Shot k3; Tap 39; Tap 39; Tap 40; Tap 40; Start-Sleep 1; Shot k4; Tap 39; Tap 39; Start-Sleep 1; Shot k5; for ($i=0;$i -lt 6;$i++) { Tap 40 }; Start-Sleep 1; Shot k6; Tap 27; Tap 27; Start-Sleep 1
+Tap 91; Start-Sleep 2; Tap 40; Start-Sleep 1; Shot s1; Click 524 363 -right; Tap 40; Start-Sleep 1; Shot s2; Tap 13; Start-Sleep 1; Shot s3; Click 616 333; Start-Sleep 1; Shot s4; Tap 27
 Stop-Bar; State end

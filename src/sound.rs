@@ -25,6 +25,7 @@ pub struct AppVolume {
     /// Program file, empty for system sounds.
     pub path: String,
     pub level: f32,
+    pub muted: bool,
     /// The output chosen for it, None when it follows Windows.
     pub output: Option<String>,
 }
@@ -35,6 +36,8 @@ pub struct Output {
     pub id: String,
     pub name: String,
     pub used: bool,
+    /// The user does not want to see it.
+    pub hidden: bool,
 }
 
 /// Not documented, but Windows has no other way to change the output.
@@ -82,6 +85,7 @@ pub fn outputs() -> Result<Vec<Output>> {
             outputs.push(Output {
                 name: name(&device)?,
                 used: id == used,
+                hidden: false,
                 id,
             });
         }
@@ -173,6 +177,7 @@ pub fn apps() -> Result<Vec<AppVolume>> {
         if !apps.iter().any(|app| app.name == session.name) {
             apps.push(AppVolume {
                 level: unsafe { session.volume.GetMasterVolume()? },
+                muted: unsafe { session.volume.GetMute()?.as_bool() },
                 // Without the choice in Windows it always follows it.
                 output: routes::of(session.process).ok().flatten(),
                 name: session.name,
@@ -184,9 +189,18 @@ pub fn apps() -> Result<Vec<AppVolume>> {
     Ok(apps)
 }
 
+pub fn mute_app(name: &str, mute: bool) -> Result<()> {
+    for session in sessions()?.iter().filter(|session| session.name == name) {
+        unsafe { session.volume.SetMute(mute, null())? };
+    }
+    Ok(())
+}
+
+/// Like the main volume, this also unmutes.
 pub fn set_app_volume(name: &str, level: f32) -> Result<()> {
     for session in sessions()?.iter().filter(|session| session.name == name) {
         unsafe {
+            session.volume.SetMute(false, null())?;
             session
                 .volume
                 .SetMasterVolume(level.clamp(0.0, 1.0), null())?
