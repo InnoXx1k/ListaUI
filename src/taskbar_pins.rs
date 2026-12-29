@@ -59,6 +59,7 @@ fn program(installed: &[App], name: String, id: &str, target: &str) -> Option<Ap
             name,
             path: target.to_string(),
             exe: target.to_string(),
+            apps: Vec::new(),
         })
     })
 }
@@ -73,6 +74,7 @@ mod tests {
             name: name.into(),
             path: format!("shell:AppsFolder\\{id}"),
             exe: exe.into(),
+            apps: Vec::new(),
         };
         let installed = [
             app("Obchod", "Store!App", ""),

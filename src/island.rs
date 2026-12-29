@@ -52,8 +52,14 @@ pub enum Shown {
     Catch,
     // The rest comes only for a moment.
     News(Notification),
-    Level { symbol: &'static str, value: f32 },
-    Said { symbol: &'static str, text: String },
+    Level {
+        symbol: &'static str,
+        value: f32,
+    },
+    Said {
+        symbol: &'static str,
+        text: String,
+    },
     Charger,
     /// Work of this program is finished.
     Done(String),
@@ -134,10 +140,13 @@ impl Topics {
 
     /// The window that has the most of its work done.
     fn download(&self, model: &Model) -> Option<Download> {
-        let running = model.marks.iter().filter_map(|mark| match mark.progress()? {
-            Progress::Running(value) | Progress::Paused(value) => Some((mark.window, value)),
-            _ => None,
-        });
+        let running = model
+            .marks
+            .iter()
+            .filter_map(|mark| match mark.progress()? {
+                Progress::Running(value) | Progress::Paused(value) => Some((mark.window, value)),
+                _ => None,
+            });
         let (window, value) = running.max_by(|a, b| a.1.total_cmp(&b.1))?;
         let window = windows_list::describe(window);
         let file = window.path.rsplit('\\').next().unwrap_or_default();
@@ -555,7 +564,13 @@ impl Island {
         let hidden = pixels((SMALL + 2.0 * MARGIN) * self.hidden.value);
         let margin = pixels(MARGIN);
         if self.place == IslandPlace::Top {
-            let free = bar::free_space(screen, Dock { size: 1.0, ..self.dock });
+            let free = bar::free_space(
+                screen,
+                Dock {
+                    size: 1.0,
+                    ..self.dock
+                },
+            );
             let x = (rect.left + rect.right - width - way) / 2;
             let y = free.top;
             let second = x + width - small + way;
@@ -722,7 +737,15 @@ pub fn put_in_corner(window: HWND, free: RECT) -> Result<(i32, i32)> {
             free.right - (real.right - real.left),
             free.bottom - (real.bottom - real.top),
         );
-        SetWindowPos(window, None, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE)?;
+        SetWindowPos(
+            window,
+            None,
+            x,
+            y,
+            0,
+            0,
+            SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+        )?;
         Ok((width, height))
     }
 }
@@ -732,7 +755,15 @@ pub fn take_from_corner(window: HWND, (width, height): (i32, i32), free: RECT) -
     let x = (free.left + free.right - width) / 2;
     let y = (free.top + free.bottom - height) / 2;
     unsafe {
-        SetWindowPos(window, Some(HWND_NOTOPMOST), x, y, width, height, SWP_NOACTIVATE)?;
+        SetWindowPos(
+            window,
+            Some(HWND_NOTOPMOST),
+            x,
+            y,
+            width,
+            height,
+            SWP_NOACTIVATE,
+        )?;
     }
     windows_list::activate(window);
     Ok(())

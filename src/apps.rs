@@ -1,7 +1,7 @@
 //! Installed programs and recently opened files for the Start panel.
 
 use crate::lang::t;
-use crate::system;
+use crate::{custom, system};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -21,12 +21,29 @@ pub struct App {
     /// File of a classic program, empty for apps from the Store.
     #[serde(default)]
     pub exe: String,
+    /// Programs behind one button of the bar; empty for a single program.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub apps: Vec<App>,
 }
 
 impl App {
     /// AppUserModelID, by which Windows tells programs apart.
     pub fn id(&self) -> Option<&str> {
         self.path.strip_prefix(APPS_FOLDER)
+    }
+
+    /// Number zero is the first group.
+    pub fn new_group(number: usize, first: App) -> Self {
+        Self {
+            name: t("Skupina").into(),
+            path: format!("{GROUP}{number}"),
+            exe: String::new(),
+            apps: vec![first],
+        }
+    }
+
+    pub fn is_group(&self) -> bool {
+        self.path.starts_with(GROUP)
     }
 
     /// Opens the files in this program.
@@ -54,13 +71,15 @@ impl App {
             app.id()
                 .is_some_and(|id| id.eq_ignore_ascii_case(&owner.id))
         };
-        has_id(self)
+        // A program in a group has its own button while it runs.
+        !self.is_group() && has_id(self)
             || self.path.eq_ignore_ascii_case(&owner.path)
             // Several programs can share one file, such as apps made from web pages.
             || self.exe.eq_ignore_ascii_case(&owner.path) && !installed.iter().any(has_id)
     }
 }
 
+const GROUP: &str = "group:";
 pub const APPS_FOLDER: &str = "shell:AppsFolder\\";
 
 /// Who a window belongs to.
@@ -125,10 +144,13 @@ fn installed() -> Result<Vec<App>> {
                     .and_then(text)
                     .unwrap_or_default()
             };
+            let path = format!("{APPS_FOLDER}{id}");
+            let name = text(item.GetDisplayName(SIGDN_NORMALDISPLAY)?)?;
             apps.push(App {
-                name: text(item.GetDisplayName(SIGDN_NORMALDISPLAY)?)?,
-                path: format!("{APPS_FOLDER}{id}"),
+                name: custom::name(&path).unwrap_or(name),
+                path,
                 exe,
+                apps: Vec::new(),
             });
         }
     }
@@ -167,6 +189,7 @@ pub fn recent_files() -> Result<Vec<App>> {
                     name: name.into_owned(),
                     path: path.to_string_lossy().into_owned(),
                     exe: String::new(),
+                    apps: Vec::new(),
                 },
             ));
         }
@@ -219,6 +242,7 @@ mod tests {
             name: name.into(),
             path: String::new(),
             exe: String::new(),
+            apps: Vec::new(),
         };
         let apps = [app("Mapy a počasí"), app("Počasí"), app("Kalkulačka")];
         let names: Vec<&str> = search(&apps, "pocasi")

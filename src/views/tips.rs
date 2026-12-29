@@ -45,6 +45,7 @@ pub fn of_tile(tile: Tile) -> &'static str {
         Tile::Refresh => t("Kolikrát za sekundu se obraz překreslí."),
         Tile::Game => t("Zastaví widgety a animace, ať má hra víc výkonu."),
         Tile::Profile => t("Přepne sadu ikon a widgetů."),
+        Tile::Layouts => t("Otevře uložená okna tam, kde byla."),
         Tile::Shuffle => t("Namaluje novou variantu tapety."),
         Tile::Timer => t("Odpočet, na konci se ozve."),
         Tile::Lock => t("Zamkne počítač."),
@@ -77,6 +78,8 @@ pub fn of_action(action: &Action) -> Option<&'static str> {
         Action::Copy(_) => t("Zkopírovat"),
         Action::Delete(_) => t("Smazat"),
         Action::DeleteProfile(_) => t("Smazat profil"),
+        Action::ShowTriggers(_) => t("Kdy se má profil přepnout sám"),
+        Action::DeleteLayout(_) => t("Smazat rozložení"),
         _ => return None,
     })
 }

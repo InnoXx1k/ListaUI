@@ -8,9 +8,13 @@ use crate::graphics::{Align, Area, Bitmap, Color, Font, Graphics, Surface, area,
 use crate::model::Model;
 use crate::privacy::Sensor;
 use crate::screens::Screen;
-use crate::settings::{DesktopWidget, Dock, Edge, IslandPlace, Meter, Settings, Speed, Tile, Topic};
+use crate::settings::{
+    DesktopWidget, Dock, Edge, IslandPlace, Meter, Settings, Speed, Tile, Topic,
+};
 use crate::status::Status;
 use crate::taskband::{self, Progress};
+use crate::views::Switch;
+use crate::views::menu::Choice;
 use crate::{dragging, stats, system, tray, views, window, windows_list};
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -98,6 +102,13 @@ pub enum Widget {
     Project,
     Refresh,
     Profiles,
+    Layouts,
+    /// Programs in the group with this number.
+    Group(u64),
+    /// A new name for a program or a group.
+    Naming,
+    /// Everything that can be on the bar and on the desktop.
+    Edit,
     /// Settings of a desktop widget, next to it.
     Notes,
     Countdown,
@@ -206,6 +217,9 @@ pub fn pin_number(app: &App) -> u64 {
     hasher.finish()
 }
 
+/// One of the four in a group.
+const SMALL_ICON: f32 = 11.5;
+
 const BETWEEN_ISLANDS: f32 = 2.0 * PADDING + GAP;
 
 /// Where the islands start, counted from the middle of the screen: next to
@@ -288,6 +302,8 @@ struct Button {
     windows: Vec<HWND>,
     length: f32,
     icon: Option<Bitmap>,
+    /// Small icons of the programs in a group.
+    group: Vec<Bitmap>,
     letter: String,
     /// What the background program shows now; it can change any time.
     picture: Option<Rc<tray::Picture>>,
@@ -307,6 +323,7 @@ impl Button {
             windows: Vec::new(),
             length: 0.0,
             icon: None,
+            group: Vec::new(),
             letter: String::new(),
             picture: None,
             badge: None,
@@ -482,7 +499,10 @@ impl Bar {
         }
         let at = |x: f32| rect.left + self.pixels(self.center() + x);
         let start = self.buttons.first().map_or(0.0, |one| one.x.target);
-        let end = self.buttons.last().map_or(0.0, |one| one.x.target + one.length);
+        let end = self
+            .buttons
+            .last()
+            .map_or(0.0, |one| one.x.target + one.length);
         (at(start - PADDING), at(end + PADDING))
     }
 
@@ -689,6 +709,11 @@ impl Bar {
 
     pub fn is_moving(&self) -> bool {
         self.held.as_ref().is_some_and(|held| held.moved)
+    }
+
+    /// The user holds a button without moving it, so it is no click.
+    pub fn forget_press(&mut self) {
+        self.pressed = None;
     }
 
     /// Lets the held button go. Returns true if it was moved and not clicked.
@@ -983,11 +1008,27 @@ impl Bar {
     fn new_button(&self, kind: Kind, model: &Model) -> Result<Button> {
         let mut button = Button::new(kind);
         let (path, name) = match kind {
-            Kind::App(window) => (self.owner_of(window).path, windows_list::title(window)),
+            Kind::App(window) => {
+                let owner = self.owner_of(window);
+                let mut customs = model.settings.custom.iter();
+                let custom = customs.find(|one| one.app.owns(&owner, &model.installed.apps));
+                let path = custom.map_or(owner.path, |one| one.app.path.clone());
+                (path, windows_list::title(window))
+            }
             Kind::Pinned(number) => {
                 let mut pins = model.settings.bar_pins.iter();
                 let app = pins.find(|app| pin_number(app) == number);
                 let app = app.expect("only pinned programs have such a button");
+                if app.is_group() {
+                    let size = self.pixels(SMALL_ICON);
+                    // A program without an icon is left out.
+                    let icons = app.apps.iter().filter_map(|app| {
+                        let icon = windows_list::icon(&app.path, size).ok()?;
+                        self.surface.load_icon(icon).ok()
+                    });
+                    button.group = icons.take(4).collect();
+                    return Ok(button);
+                }
                 (app.path.clone(), app.name.clone())
             }
             Kind::Widget(_) | Kind::Tray(_) | Kind::Tile(_) => return Ok(button),
@@ -1071,6 +1112,9 @@ impl Bar {
             }
             for button in island {
                 self.draw_button(button, model)?;
+                if model.editing && self.removal(button.kind, model).is_some() {
+                    self.draw_cross(button)?;
+                }
             }
         }
         if let Some(corner) = &self.corner {
@@ -1087,6 +1131,56 @@ impl Bar {
             y: rect.top,
         };
         self.surface.show_at(position, 1.0)
+    }
+
+    /// Shows that a click takes the button away.
+    fn draw_cross(&self, button: &Button) -> Result<()> {
+        const SIDE: f32 = 14.0;
+        let place = self.across(button.end() - SIDE, SIDE, TOP);
+        let place = area(place.left, place.top, SIDE, SIDE);
+        self.surface
+            .fill(place, SIDE / 2.0, rgba(0xD13438, 1.0), 1.0);
+        let style = (Font::SmallSymbol, Align::Center);
+        let white = rgba(0xFFFFFF, 1.0);
+        self.surface.text("\u{E711}", style, place, white, 1.0)
+    }
+
+    /// How the button can be taken off the bar, None when it cannot.
+    pub fn removal(&self, kind: Kind, model: &Model) -> Option<Choice> {
+        let hide = |switch| Some(Choice::Part { switch, on: true });
+        match kind {
+            Kind::App(_) | Kind::Pinned(_) => {
+                let number = match kind {
+                    Kind::App(window) => self.program_of(window, model),
+                    Kind::Pinned(number) => number,
+                    _ => return None,
+                };
+                let mut pins = model.settings.bar_pins.iter();
+                let app = pins.find(|app| pin_number(app) == number)?.clone();
+                Some(if app.is_group() {
+                    Choice::Ungroup(app)
+                } else {
+                    Choice::UnpinFromBar(app)
+                })
+            }
+            Kind::Tray(key) => {
+                let icon = model.tray.iter().find(|icon| icon.key == key)?;
+                Some(Choice::UnpinTray(icon.program.clone()))
+            }
+            Kind::Tile(tile) => Some(Choice::RemoveTile(tile)),
+            Kind::Widget(widget) => match widget {
+                Widget::System => hide(Switch::ShowMeters),
+                Widget::Music => hide(Switch::ShowMusic),
+                Widget::Search => hide(Switch::ShowSearch),
+                Widget::Weather => hide(Switch::ShowWeather),
+                Widget::Keyboard => hide(Switch::ShowKeyboard),
+                Widget::Clipboard => Some(Choice::RemoveTile(Tile::Clipboard)),
+                Widget::Sound => Some(Choice::RemoveTile(Tile::Sound)),
+                Widget::Battery => Some(Choice::RemoveTile(Tile::Battery)),
+                Widget::Bin => Some(Choice::RemoveTile(Tile::Bin)),
+                _ => None,
+            },
+        }
     }
 
     /// Part of the bar between its edges, without `margin` on both sides.
@@ -1321,6 +1415,17 @@ impl Bar {
             Edge::Right => (x - 1.0, y),
         };
         let place = area(x - ICON / 2.0, y - ICON / 2.0, ICON, ICON);
+        if !button.group.is_empty() {
+            let card = area(x - 14.0, y - 14.0, 28.0, 28.0);
+            self.surface.shade(card, 8.0, 0.12 * opacity);
+            for (index, icon) in button.group.iter().enumerate() {
+                let left = x - 12.0 + (index % 2) as f32 * 12.5;
+                let top = y - 12.0 + (index / 2) as f32 * 12.5;
+                let place = area(left, top, SMALL_ICON, SMALL_ICON);
+                self.surface.picture(icon, place, opacity);
+            }
+            return Ok(());
+        }
         match &button.icon {
             Some(icon) => self.surface.picture(icon, place, opacity),
             None => self.text(

@@ -230,7 +230,12 @@ pub fn large(shown: &Shown, model: &Model, beat: u32) -> Option<View> {
         }
         let line = |top, height| area(EDGE + 46.0, top, INNER - 46.0, height);
         view.text(line(EDGE, 22.0), title, strong, 1.0);
-        view.text(line(EDGE + 21.0, 18.0), note, (Font::Small, Align::Left), 0.7);
+        view.text(
+            line(EDGE + 21.0, 18.0),
+            note,
+            (Font::Small, Align::Left),
+            0.7,
+        );
         view
     };
     // The first one is what the user most likely wants.
@@ -260,7 +265,9 @@ pub fn large(shown: &Shown, model: &Model, beat: u32) -> Option<View> {
             let place = area(EDGE, 68.0, INNER, 20.0);
             view.text(place, t("Spustit časovač"), (Font::Small, Align::Left), 0.7);
             let names = [5, 10, 25].map(|time| (format!("{time} min"), Action::Timer(time)));
-            let names = names.each_ref().map(|(name, action)| (name.as_str(), action.clone()));
+            let names = names
+                .each_ref()
+                .map(|(name, action)| (name.as_str(), action.clone()));
             buttons(&mut view, &names, false);
             view
         }
@@ -283,7 +290,11 @@ pub fn large(shown: &Shown, model: &Model, beat: u32) -> Option<View> {
                     view.text(place, &minutes(time), (Font::Small, align), 0.6);
                 }
             }
-            let play = if track.playing { "\u{E769}" } else { "\u{E768}" };
+            let play = if track.playing {
+                "\u{E769}"
+            } else {
+                "\u{E768}"
+            };
             let commands = [
                 ("\u{E892}", Command::Previous),
                 (play, Command::PlayPause),
@@ -376,7 +387,11 @@ fn count(title: &str, shown: &Shown, model: &Model, inner: f32) -> View {
     let left = time_left(shown, model);
     view.text(place, &left, (Font::Huge, Align::Left), 1.0);
     if let Some(value) = share(shown, model) {
-        ring(&mut view, area(EDGE + inner - 64.0, 20.0, 60.0, 60.0), value);
+        ring(
+            &mut view,
+            area(EDGE + inner - 64.0, 20.0, 60.0, 60.0),
+            value,
+        );
     }
     view
 }

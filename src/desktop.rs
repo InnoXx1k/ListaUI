@@ -114,8 +114,11 @@ impl Widget {
 
     pub fn rebuild(&mut self, model: &Model) -> Result<()> {
         self.canvas.use_look(model.settings.widget_look(self.kind));
-        self.canvas
-            .set_view(desktop::build(self.kind, self.size, model), model)
+        let mut view = desktop::build(self.kind, self.size, model);
+        if model.editing {
+            desktop::add_cross(&mut view, self.kind);
+        }
+        self.canvas.set_view(view, model)
     }
 
     pub fn animate(&mut self) -> Result<()> {

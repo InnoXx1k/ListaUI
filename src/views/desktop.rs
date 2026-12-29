@@ -68,6 +68,13 @@ pub fn first_place(widget: DesktopWidget) -> (f32, f32) {
     }
 }
 
+/// Takes the widget away while the user arranges the desktop.
+pub fn add_cross(view: &mut View, kind: DesktopWidget) {
+    let place = area(view.width - 32.0, 6.0, 26.0, 26.0);
+    let hide = Action::ToggleDesktop(kind);
+    view.button(place, "\u{E711}", Font::SmallSymbol, true, hide);
+}
+
 pub fn name(widget: DesktopWidget) -> &'static str {
     match widget {
         DesktopWidget::Calendar => t("Kalendář"),

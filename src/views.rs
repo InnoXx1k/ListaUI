@@ -5,6 +5,7 @@ mod bin;
 mod clipboard;
 pub mod desktop;
 pub mod extras;
+mod groups;
 mod home;
 pub mod island;
 pub mod menu;
@@ -34,7 +35,8 @@ use crate::network::Networks;
 use crate::notifications::Notification;
 use crate::quick::Part;
 use crate::settings::{
-    Bars, DesktopWidget, Dock, Does, Edge, IslandPlace, Language, Live, Meter, Settings, Speed, Theme, Tile, Topic,
+    Bars, DesktopWidget, Dock, Does, Edge, IslandPlace, Language, Live, Meter, Settings, Speed,
+    Theme, Tile, Topic,
 };
 use crate::sound::{AppVolume, Output};
 use crate::status::Status;
@@ -178,6 +180,15 @@ pub enum Action {
     ForgetCity,
     /// Opens a program or a file; the panel closes.
     Launch(String),
+    /// Shows its window, or starts it.
+    OpenApp(App),
+    /// Own icon of the program.
+    ChoosePicture(App),
+    ForgetCustom(App),
+    UseLayout(usize),
+    DeleteLayout(usize),
+    /// Which programs turn the profile on.
+    ShowTriggers(usize),
     ShowWaysToLeave,
     ShowWindow(HWND),
     CloseWindow(HWND),
@@ -605,6 +616,8 @@ pub enum Details {
     },
     /// Version that can be installed.
     UpdateReady(String),
+    /// Program or group that gets a new name.
+    Naming(App),
     Menu(Vec<menu::Row>),
     /// Volume or brightness from 0 to 1.
     Level {
@@ -686,6 +699,12 @@ pub fn build(widget: Widget, model: &Model, state: &State) -> View {
         (Widget::Project, _) => quick::project(&mut view, model),
         (Widget::Refresh, _) => quick::refresh(&mut view, model),
         (Widget::Profiles, _) => quick::profiles(&mut view, model),
+        (Widget::Group(number), _) => groups::group(&mut view, model, number),
+        (Widget::Naming, Details::Naming(app)) => {
+            groups::naming(&mut view, app, state, &model.settings);
+        }
+        (Widget::Layouts, _) => groups::layouts(&mut view, model, state),
+        (Widget::Edit, _) => groups::edit(&mut view, model),
         (Widget::Shelf, _) => quick::shelf(&mut view, model, state),
         (Widget::Picker, Details::Color(color)) => return quick::picker(*color),
         (Widget::Notes, _) => extras::notes(&mut view, model, state),

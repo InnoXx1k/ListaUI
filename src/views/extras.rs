@@ -88,7 +88,9 @@ pub fn guide(model: &Model, step: usize) -> View {
         2 => (
             Pose::Sits,
             t("Vyber si vzhled"),
-            t("Motiv změní lištu, okénka, widgety i tapetu. V nastavení jsou další a taky vlastní."),
+            t(
+                "Motiv změní lištu, okénka, widgety i tapetu. V nastavení jsou další a taky vlastní.",
+            ),
         ),
         3 => (
             Pose::Nods,
@@ -167,9 +169,8 @@ pub fn guide(model: &Model, step: usize) -> View {
             }
         }
         3 => {
-            let place = |name, place| {
-                choice(name, Action::SetIsland(place), settings.island == place)
-            };
+            let place =
+                |name, place| choice(name, Action::SetIsland(place), settings.island == place);
             let tabs = [
                 place(t("V liště"), IslandPlace::Bar),
                 place(t("Nahoře na ploše"), IslandPlace::Top),

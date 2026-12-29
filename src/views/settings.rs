@@ -8,7 +8,8 @@ use crate::keys::Keys;
 use crate::lang::{fill, t};
 use crate::model::Model;
 use crate::settings::{
-    DesktopWidget, Dock, Does, Edge, IslandPlace, Language, Live, Meter, Settings, Speed, Theme, Topic,
+    DesktopWidget, Dock, Does, Edge, IslandPlace, Language, Live, Meter, Settings, Speed, Theme,
+    Topic,
 };
 use crate::style::{Style, Typeface};
 use crate::update::Update;
@@ -50,6 +51,8 @@ enum Row {
         index: usize,
         name: String,
         used: bool,
+        /// When it turns itself on.
+        when: String,
     },
     NewProfile,
     /// Name, what it does, its keys and whether it waits for new ones.
@@ -437,14 +440,20 @@ fn rows(page: Page, model: &Model) -> Vec<Row> {
             ]
         }
         Page::Profiles => {
-            let mut rows = vec![Row::Note(
-                t("Každý profil má své ikony, widgety a statistiky.").into(),
-            )];
+            let mut rows = vec![
+                Row::Note(t("Každý profil má své ikony, widgety a statistiky.").into()),
+                Row::Note(t("Hodiny u profilu: vyber, při čem se přepne sám.").into()),
+            ];
             let profiles = settings.profiles.iter().enumerate();
             rows.extend(profiles.map(|(index, profile)| Row::Profile {
                 index,
                 name: profile.name.clone(),
                 used: index == settings.profile,
+                when: {
+                    let full = profile.full_screen.then(|| t("celá obrazovka"));
+                    let apps = profile.apps.iter().map(|app| app.name.as_str());
+                    full.into_iter().chain(apps).collect::<Vec<_>>().join(", ")
+                },
             }));
             if settings.profiles.len() < 6 {
                 rows.push(Row::NewProfile);
@@ -506,7 +515,7 @@ fn shortcuts(model: &Model) -> Vec<Row> {
     if !settings.bar_pins.is_empty() {
         rows.push(Row::Title(t("Připnuté aplikace")));
     }
-    let pins = settings.bar_pins.iter();
+    let pins = settings.bar_programs();
     rows.extend(pins.map(|app| row(&app.name, Does::Open(app.clone()))));
     rows
 }
@@ -730,7 +739,12 @@ impl Row {
                 }
             }
             Row::Wallpapers(motifs) => pictures(view, top, motifs, model),
-            Row::Profile { index, name, used } => profile(view, top, *index, name, *used),
+            Row::Profile {
+                index,
+                name,
+                used,
+                when,
+            } => profile(view, top, *index, (name, when), *used),
             Row::NewProfile => new_profile(view, top, input),
             Row::Shortcut(name, does, keys, waits) => {
                 view.add(card, Look::Card, None);
@@ -817,16 +831,19 @@ fn pictures(view: &mut View, top: f32, motifs: &[Motif], model: &Model) {
     }
 }
 
-fn profile(view: &mut View, top: f32, index: usize, name: &str, used: bool) {
+fn profile(view: &mut View, top: f32, index: usize, (name, when): (&str, &str), used: bool) {
     let look = Look::Row {
         symbol: if used { "\u{E73E}" } else { "\u{E77B}" }.into(),
         text: name.into(),
-        note: String::new(),
+        note: when.into(),
         selected: used,
     };
-    let width = INNER - if used { 0.0 } else { 50.0 };
+    let width = INNER - if used { 50.0 } else { 100.0 };
     let action = (!used).then_some(Action::UseProfile(index));
     view.add(area(LEFT, top, width, 42.0), look, action);
+    let place = area(LEFT + width + GAP, top, 42.0, 42.0);
+    let when = Action::ShowTriggers(index);
+    view.button(place, "\u{E823}", Font::Symbol, false, when);
     if !used {
         let place = area(LEFT + INNER - 42.0, top, 42.0, 42.0);
         let delete = Action::DeleteProfile(index);

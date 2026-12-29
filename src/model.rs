@@ -66,6 +66,8 @@ pub struct Model {
     pub usage: Vec<Usage>,
     /// The last change of the settings can be taken back.
     pub can_undo: bool,
+    /// The user arranges the bar and the desktop, parts have a cross.
+    pub editing: bool,
 }
 
 impl Model {

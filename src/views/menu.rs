@@ -32,6 +32,24 @@ pub enum Choice {
     UnpinFromBar(App),
     PinToStart(App),
     UnpinFromStart(App),
+    NewGroup(App),
+    /// Program, path of the group and its name.
+    IntoGroup(App, String, String),
+    OutOfGroup(App),
+    Ungroup(App),
+    Rename(App),
+    Layouts,
+    Edit,
+    /// The program turns the profile with this number on.
+    Trigger {
+        index: usize,
+        app: App,
+        on: bool,
+    },
+    FullScreen {
+        index: usize,
+        on: bool,
+    },
     CloseWindows(Vec<HWND>),
     /// Above all other windows, or as usual again.
     OnTop(HWND, bool),
@@ -64,6 +82,8 @@ pub enum Choice {
     Island(IslandPlace),
     /// Takes a tile off the bar.
     RemoveTile(Tile),
+    /// Takes the icon of a background program off the bar.
+    UnpinTray(String),
     /// Opens a page or a program of Windows.
     Page {
         symbol: &'static str,
@@ -121,6 +141,19 @@ impl Choice {
             Choice::UnpinFromBar(_) => ("\u{E77A}", t("Odepnout z lišty")),
             Choice::PinToStart(_) => ("\u{E718}", t("Připnout do Startu")),
             Choice::UnpinFromStart(_) => ("\u{E77A}", t("Odepnout ze Startu")),
+            Choice::NewGroup(_) => ("\u{E8F4}", t("Nová skupina")),
+            Choice::IntoGroup(_, _, name) => ("\u{E8B7}", name),
+            Choice::OutOfGroup(_) => ("\u{E77A}", t("Vyndat ze skupiny")),
+            Choice::Ungroup(_) => ("\u{E77A}", t("Zrušit skupinu")),
+            Choice::Rename(app) if app.is_group() => ("\u{E70F}", t("Přejmenovat skupinu")),
+            Choice::Rename(_) => ("\u{E70F}", t("Vlastní název a ikona")),
+            Choice::Layouts => ("\u{F246}", t("Rozložení oken")),
+            Choice::Edit => ("\u{E70F}", t("Upravit lištu a plochu")),
+            Choice::Trigger { app, on, .. } => (if *on { "\u{E73E}" } else { "" }, &app.name),
+            Choice::FullScreen { on, .. } => (
+                if *on { "\u{E73E}" } else { "" },
+                t("Něco přes celou obrazovku"),
+            ),
             Choice::CloseWindows(windows) if windows.len() > 1 => {
                 ("\u{E8BB}", t("Zavřít všechna okna"))
             }
@@ -157,7 +190,7 @@ impl Choice {
             Choice::Island(IslandPlace::Bar) => ("\u{E74B}", t("Dynamický ostrůvek v liště")),
             Choice::Island(IslandPlace::Top) => ("\u{E74A}", t("Přesunout nahoru na plochu")),
             Choice::Island(IslandPlace::Off) => ("\u{ED1A}", t("Vypnout ostrůvek")),
-            Choice::RemoveTile(_) => ("\u{E77A}", t("Odebrat z lišty")),
+            Choice::RemoveTile(_) | Choice::UnpinTray(_) => ("\u{E77A}", t("Odebrat z lišty")),
             Choice::Page { symbol, name, .. } => (symbol, t(name)),
             Choice::ShowDesktop => ("\u{E8FC}", t("Zobrazit plochu")),
             Choice::ClearShelf => ("\u{E74D}", t("Vyprázdnit poličku")),

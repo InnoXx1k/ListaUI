@@ -1,7 +1,7 @@
 //! Open application windows: listing, icons, switching.
 
 use crate::apps::{APPS_FOLDER, Owner, text};
-use crate::{system, tray};
+use crate::{custom, system, tray};
 use std::ffi::c_void;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
@@ -133,6 +133,9 @@ pub fn close(window: HWND) {
 
 /// Icon of a program or Store app. The caller owns the returned bitmap.
 pub fn icon(path: &str, size: i32) -> Result<HBITMAP> {
+    if let Some(picture) = custom::icon(path) {
+        return Ok(picture);
+    }
     unsafe {
         let factory: IShellItemImageFactory =
             SHCreateItemFromParsingName(&HSTRING::from(path), None)?;
@@ -231,6 +234,6 @@ pub fn picture(path: &str) -> Result<HBITMAP> {
     unsafe {
         let item: IShellItemImageFactory = SHCreateItemFromParsingName(&HSTRING::from(path), None)?;
         let size = SIZE { cx: SIDE, cy: SIDE };
-        item.GetImage(size, SIIGBF_THUMBNAILONLY)
+        item.GetImage(size, SIIGBF_RESIZETOFIT)
     }
 }

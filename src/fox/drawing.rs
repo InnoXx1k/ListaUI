@@ -218,7 +218,11 @@ fn head(pen: &Pen, look: &Look, middle: Point, size: f32, closed: bool) -> Resul
     let at = |dx: f32, dy: f32| (x + dx * size / 24.0, y + dy * size / 24.0);
     let zoom = size / 24.0;
     if matches!(look.outfit, Some(Outfit::Scarf)) {
-        pen.line(&[at(-6.0, 8.0), at(0.0, 10.5), at(6.0, 8.0)], 4.0 * zoom, RED)?;
+        pen.line(
+            &[at(-6.0, 8.0), at(0.0, 10.5), at(6.0, 8.0)],
+            4.0 * zoom,
+            RED,
+        )?;
         pen.line(&[at(-4.0, 9.0), at(-6.0, 15.0)], 3.4 * zoom, RED)?;
     }
     // Cream behind the holes for the eyes and the nose would be too bright.
@@ -241,7 +245,12 @@ fn head(pen: &Pen, look: &Look, middle: Point, size: f32, closed: bool) -> Resul
     }
     match look.outfit {
         Some(Outfit::Santa) => {
-            let hat = [at(-7.0, -6.0), at(-1.0, -15.0), at(9.0, -9.5), at(6.5, -6.0)];
+            let hat = [
+                at(-7.0, -6.0),
+                at(-1.0, -15.0),
+                at(9.0, -9.5),
+                at(6.5, -6.0),
+            ];
             pen.shape(&hat, RED)?;
             pen.line(&[at(-7.0, -5.8), at(7.0, -5.8)], 3.2 * zoom, WHITE)?;
             pen.oval(at(9.5, -8.8), (2.2 * zoom, 2.2 * zoom), WHITE);
@@ -249,14 +258,22 @@ fn head(pen: &Pen, look: &Look, middle: Point, size: f32, closed: bool) -> Resul
         Some(Outfit::Party) => {
             let blue = rgba(0x5B7CFA, 1.0);
             pen.shape(&[at(-5.0, -5.5), at(0.0, -17.0), at(5.0, -5.5)], blue)?;
-            pen.line(&[at(-3.4, -9.0), at(2.4, -11.0)], 1.4 * zoom, rgba(0xFFD34D, 1.0))?;
+            pen.line(
+                &[at(-3.4, -9.0), at(2.4, -11.0)],
+                1.4 * zoom,
+                rgba(0xFFD34D, 1.0),
+            )?;
             pen.oval(at(0.0, -17.0), (1.9 * zoom, 1.9 * zoom), PINK);
         }
         Some(Outfit::Witch) => {
             let black = rgba(0x3A2A57, 1.0);
             pen.shape(&[at(-5.0, -6.0), at(2.0, -18.0), at(5.0, -6.0)], black)?;
             pen.line(&[at(-9.0, -5.6), at(9.0, -5.6)], 2.4 * zoom, black)?;
-            pen.line(&[at(-4.4, -7.6), at(4.6, -7.6)], 1.6 * zoom, rgba(0xF2913D, 1.0))?;
+            pen.line(
+                &[at(-4.4, -7.6), at(4.6, -7.6)],
+                1.6 * zoom,
+                rgba(0xF2913D, 1.0),
+            )?;
         }
         Some(Outfit::Glasses) => {
             let black = rgba(0x1E1E26, 1.0);
@@ -293,5 +310,9 @@ fn heart(pen: &Pen, (x, y): Point, size: f32) -> Result<()> {
 
 fn note(pen: &Pen, (x, y): Point) -> Result<()> {
     pen.oval((x, y), (2.2, 1.7), VIOLET);
-    pen.line(&[(x + 1.8, y), (x + 1.8, y - 7.0), (x + 4.4, y - 5.0)], 1.1, VIOLET)
+    pen.line(
+        &[(x + 1.8, y), (x + 1.8, y - 7.0), (x + 4.4, y - 5.0)],
+        1.1,
+        VIOLET,
+    )
 }

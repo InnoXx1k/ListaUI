@@ -1284,3 +1284,67 @@ Zůstaň na liště
 Stay on the bar
 Schovej se
 Hide
+Skupina
+Group
+Skupina už není
+The group is gone
+Název skupiny
+Name of the group
+Nový název
+New name
+Uložit název
+Save the name
+Vybrat obrázek
+Choose a picture
+Rozložení oken
+Window layouts
+Rozložení
+Layouts
+Zatím žádné, ulož si to současné
+None yet, save the current one
+Název pro současná okna
+Name for the open windows
+Uložit, jak jsou okna teď
+Save windows as they are now
+Úpravy
+Edit
+Klávesnice
+Keyboard
+Soukromí
+Privacy
+Na liště
+On the bar
+Tlačítka na liště
+Buttons on the bar
+Widgety na ploše
+Widgets on the desktop
+Přesouváš tažením, křížek na liště nebo widgetu ho skryje.
+Drag to move, the cross on the bar or on a widget hides it.
+Otevře uložená okna tam, kde byla.
+Opens saved windows where they were.
+Kdy se má profil přepnout sám
+When the profile turns itself on
+Smazat rozložení
+Delete the layout
+Nová skupina
+New group
+Vyndat ze skupiny
+Take out of the group
+Zrušit skupinu
+Ungroup
+Přejmenovat skupinu
+Rename the group
+Vlastní název a ikona
+Own name and icon
+Upravit lištu a plochu
+Edit the bar and desktop
+Něco přes celou obrazovku
+Something in full screen
+Hodiny u profilu: vyber, při čem se přepne sám.
+Clock next to a profile: choose what turns it on.
+celá obrazovka
+full screen
+Dát do skupiny
+Put in a group
+Přepnout sám, když běží
+Turn on when this runs
