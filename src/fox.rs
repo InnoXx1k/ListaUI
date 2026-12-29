@@ -9,10 +9,11 @@ use crate::graphics::{Area, Graphics, Surface};
 use crate::model::Model;
 use crate::screens::Screen;
 use crate::settings::{DesktopWidget, Edge};
-use crate::window;
+use crate::{system, window};
 use drawing::Look;
 use std::rc::Rc;
 use windows::Win32::Foundation::{HWND, POINT, RECT, SIZE};
+use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::Result;
 
@@ -101,8 +102,18 @@ struct Jump {
     to: (f32, f32),
     /// The widget where it ends, none for the bar.
     goal: Option<DesktopWidget>,
+    /// Straight down after the user has let it go.
+    falls: bool,
     /// From 0 to 1.
     done: f32,
+}
+
+/// The user has pressed the fox and may carry it.
+struct Held {
+    /// Where the pointer was, and from there to the paws.
+    start: POINT,
+    way: (f32, f32),
+    moved: bool,
 }
 
 /// A widget where the fox can be, in pixels.
@@ -150,6 +161,7 @@ pub struct Fox {
     /// The widget where it is, none on the bar.
     on: Option<DesktopWidget>,
     jump: Option<Jump>,
+    held: Option<Held>,
     /// Beats of the music so far and how much of the last one remains.
     beats: u32,
     beat: f32,
@@ -183,6 +195,7 @@ impl Fox {
             perches: Vec::new(),
             on: None,
             jump: None,
+            held: None,
             beats: 0,
             beat: 0.0,
             pictures: 0,
@@ -207,6 +220,7 @@ impl Fox {
             self.visible = !covered;
         }
         if covered {
+            self.held = None;
             return None;
         }
         let battery = model.status.battery;
@@ -260,6 +274,77 @@ impl Fox {
         self.pictures = 0;
     }
 
+    pub fn press(&mut self) {
+        let Some(start) = system::cursor() else {
+            return;
+        };
+        let way = (self.x - start.x as f32, self.ground - start.y as f32);
+        unsafe { SetCapture(self.hwnd) };
+        self.held = Some(Held {
+            start,
+            way,
+            moved: false,
+        });
+    }
+
+    /// It hangs under the pointer.
+    pub fn carry(&mut self, model: &Model) -> Result<()> {
+        /// A shorter way is still a click.
+        const FIRST_STEP: f32 = 6.0;
+        let step = self.screen.pixels(FIRST_STEP);
+        let (Some(held), Some(cursor)) = (&mut self.held, system::cursor()) else {
+            return Ok(());
+        };
+        let (x, y) = (cursor.x - held.start.x, cursor.y - held.start.y);
+        held.moved |= x.abs() >= step || y.abs() >= step;
+        if !held.moved {
+            return Ok(());
+        }
+        self.x = cursor.x as f32 + held.way.0;
+        self.ground = cursor.y as f32 + held.way.1;
+        (self.jump, self.on) = (None, None);
+        self.does = Does::Jumps;
+        self.show(model, false)
+    }
+
+    /// Returns whether the user has carried it, not only clicked.
+    pub fn release(&mut self) -> bool {
+        let held = self.held.take();
+        if held.is_some() {
+            // Fails only if Windows has already taken the pointer back.
+            let _ = unsafe { ReleaseCapture() };
+        }
+        held.is_some_and(|held| held.moved)
+    }
+
+    fn is_carried(&self) -> bool {
+        self.held.as_ref().is_some_and(|held| held.moved)
+    }
+
+    /// The same fox above the bar of another screen.
+    pub fn moved_to(&self, graphics: Rc<Graphics>, bar: &Bar) -> Result<Self> {
+        let mut fox = Self::new(graphics, bar)?;
+        (fox.x, fox.ground) = (self.x, self.ground);
+        (fox.charged, fox.worried) = (self.charged, self.worried);
+        Ok(fox)
+    }
+
+    /// Down to the nearest widget under it, or to the bar.
+    pub fn fall(&mut self, bar: &Bar, edge: Edge) {
+        let paws = self.ground as i32 - self.height() / 2;
+        let under = self.perches.iter().filter(|perch| {
+            (perch.left..perch.right).contains(&(self.x as i32)) && perch.ground >= paws
+        });
+        let perch = under.min_by_key(|perch| perch.ground).copied();
+        self.jump = Some(Jump {
+            from: (self.x, self.ground),
+            to: (self.x, self.floor(perch, self.x, bar, edge)),
+            goal: perch.map(|perch| perch.kind),
+            falls: true,
+            done: 0.0,
+        });
+    }
+
     pub fn rect(&self) -> RECT {
         let half = self.screen.pixels(WIDTH / 2.0);
         let (x, bottom) = (self.x as i32, self.ground as i32);
@@ -275,7 +360,7 @@ impl Fox {
     pub fn animate(&mut self, bar: &Bar, model: &Model, frame: u32, beats: u32) -> Result<()> {
         // It flies fast, that needs every frame.
         let wait = if self.jump.is_some() { 1 } else { FRAMES };
-        if !self.visible || !frame.is_multiple_of(wait) {
+        if !self.visible || self.is_carried() || !frame.is_multiple_of(wait) {
             return Ok(());
         }
         let music = self.listens(model);
@@ -302,6 +387,30 @@ impl Fox {
         if calm {
             return Ok(());
         }
+        self.show(model, music)
+    }
+
+    /// Instead of `animate` when the battery is saved: it sleeps on the bar and
+    /// is drawn only when something changes.
+    pub fn rest(&mut self, bar: &Bar, model: &Model) -> Result<()> {
+        let ground = self.floor(None, self.x, bar, model.settings.edge);
+        let rests = self.does == Does::Sleeps && self.on.is_none() && self.ground == ground;
+        if !self.visible || self.is_carried() || rests {
+            return Ok(());
+        }
+        (self.jump, self.on) = (None, None);
+        (self.does, self.left) = (Does::Sleeps, 1);
+        self.ground = ground;
+        self.show(model, false)
+    }
+
+    /// Above the widgets that are raised over the desktop.
+    pub fn come_forward(&self) -> Result<()> {
+        let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+        unsafe { SetWindowPos(self.hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, flags) }
+    }
+
+    fn show(&self, model: &Model, music: bool) -> Result<()> {
         let look = Look {
             does: self.does,
             looks_right: self.looks_right,
@@ -374,6 +483,7 @@ impl Fox {
             from: (self.x, self.ground),
             to: (x, self.floor(perch, x, bar, edge)),
             goal,
+            falls: false,
             done: 0.0,
         });
         self.on = None;
@@ -384,21 +494,30 @@ impl Fox {
     fn fly(&mut self) {
         /// Frames in the air.
         const LENGTH: f32 = 45.0;
+        const FALL: f32 = 20.0;
         /// How high above the straight way it gets.
         const ARC: f32 = 70.0;
         let Some(jump) = &mut self.jump else {
             return;
         };
-        jump.done = (jump.done + 1.0 / LENGTH).min(1.0);
-        let part = jump.done;
+        let length = if jump.falls { FALL } else { LENGTH };
+        jump.done = (jump.done + 1.0 / length).min(1.0);
+        let done = jump.done;
+        // Falling gets faster and faster.
+        let (part, arc) = if jump.falls {
+            (done * done, 0.0)
+        } else {
+            (done, 4.0 * done * (1.0 - done) * ARC * self.screen.scale)
+        };
         let mix = |from: f32, to: f32| from + (to - from) * part;
         self.x = mix(jump.from.0, jump.to.0);
-        let arc = 4.0 * part * (1.0 - part) * ARC * self.screen.scale;
         self.ground = mix(jump.from.1, jump.to.1) - arc;
-        if part == 1.0 {
+        if done == 1.0 {
+            // Where the user has put it, it stays for a while: 30 seconds.
+            let left = if jump.falls { 600 } else { 60 };
             self.on = jump.goal;
             self.jump = None;
-            (self.does, self.left) = (Does::Sits, 60);
+            (self.does, self.left) = (Does::Sits, left);
         }
     }
 

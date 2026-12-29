@@ -20,6 +20,7 @@ mod dialogs;
 mod displays;
 mod downloads;
 mod dragging;
+mod field;
 mod focus;
 mod fox;
 mod gpu;

@@ -379,6 +379,8 @@ struct Button {
     active: Animated,
     /// How the icon leans after the pointer, in degrees.
     lean: Spring,
+    /// The pointer over it has already made it lean.
+    pushed: bool,
 }
 
 impl Button {
@@ -397,6 +399,7 @@ impl Button {
             hover: Animated::new(0.0),
             active: Animated::new(0.0),
             lean: Spring::pendulum(),
+            pushed: false,
         }
     }
 
@@ -665,8 +668,8 @@ impl Bar {
     pub fn hover(&mut self, point: Option<(i32, i32)>) {
         /// In degrees per second.
         const PUSH: f32 = 180.0;
-        /// Longer buttons have texts, those would only be hard to read.
-        const WIDEST: f32 = 56.0;
+        /// Longer buttons turn less, so that their ends stay on the bar.
+        const SHORT: f32 = 56.0;
         let hovered = point.and_then(|point| self.kind_at(point));
         if let Some(corner) = &mut self.corner {
             let on = hovered == Some(Kind::Widget(Widget::Corner));
@@ -679,9 +682,12 @@ impl Bar {
             .map_or(0.0, |(now, before)| now - before);
         for button in &mut self.buttons {
             let on = hovered == Some(button.kind);
-            if on && button.hover.target == 0.0 && way != 0.0 && button.length <= WIDEST {
-                button.lean.speed = PUSH.copysign(way);
+            if on && !button.pushed && way != 0.0 {
+                let push = PUSH * (SHORT / button.length).min(1.0);
+                button.lean.speed = push.copysign(way);
+                button.pushed = true;
             }
+            button.pushed &= on;
             button.hover.target = f32::from(u8::from(on));
         }
     }

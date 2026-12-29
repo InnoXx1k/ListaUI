@@ -226,31 +226,52 @@ struct Session {
 
 fn sessions() -> Result<Vec<Session>> {
     let mut sessions = Vec::new();
+    for session in controls(eRender)? {
+        unsafe {
+            if session.GetState()? != AudioSessionStateExpired
+                && let Some((name, path)) = session_program(&session)
+            {
+                sessions.push(Session {
+                    name,
+                    path,
+                    process: session.GetProcessId()?,
+                    volume: session.cast()?,
+                });
+            }
+        }
+    }
+    Ok(sessions)
+}
+
+/// Processes that record from any microphone just now.
+pub fn recording() -> Result<Vec<u32>> {
+    let mut processes = Vec::new();
+    for session in controls(eCapture)? {
+        unsafe {
+            if session.GetState()? == AudioSessionStateActive {
+                processes.push(session.GetProcessId()?);
+            }
+        }
+    }
+    Ok(processes)
+}
+
+/// Sounds of all programs on all devices, not only on the main one.
+fn controls(flow: EDataFlow) -> Result<Vec<IAudioSessionControl2>> {
+    let mut controls = Vec::new();
     unsafe {
         let devices: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
-        let devices = devices.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE)?;
-        // Programs can play through other outputs than the main one.
+        let devices = devices.EnumAudioEndpoints(flow, DEVICE_STATE_ACTIVE)?;
         for index in 0..devices.GetCount()? {
             let device = devices.Item(index)?;
             let manager: IAudioSessionManager2 = device.Activate(CLSCTX_ALL, None)?;
             let list = manager.GetSessionEnumerator()?;
             for index in 0..list.GetCount()? {
-                let session: IAudioSessionControl2 = list.GetSession(index)?.cast()?;
-                if session.GetState()? == AudioSessionStateExpired {
-                    continue;
-                }
-                if let Some((name, path)) = session_program(&session) {
-                    sessions.push(Session {
-                        name,
-                        path,
-                        process: session.GetProcessId()?,
-                        volume: session.cast()?,
-                    });
-                }
+                controls.push(list.GetSession(index)?.cast()?);
             }
         }
     }
-    Ok(sessions)
+    Ok(controls)
 }
 
 /// Name and path, None when the program has just ended.

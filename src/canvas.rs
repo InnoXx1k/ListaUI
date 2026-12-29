@@ -1,6 +1,7 @@
 //! Draws a view and remembers its pictures. Panels and desktop widgets share it.
 
 use crate::bar::Animated;
+use crate::field::Field;
 use crate::graphics::{Align, Area, Bitmap, Color, Font, Graphics, Surface, WHITE, area, rgba};
 use crate::model::Model;
 use crate::screens::Screen;
@@ -19,6 +20,9 @@ use windows::core::Result;
 const RADIUS: f32 = 20.0;
 /// Space for the percentage to the right of a slider.
 const NUMBER: f32 = 46.0;
+/// Width of the caret and height of the selection.
+const CARET: f32 = 1.5;
+const LINE: f32 = 20.0;
 /// Loading more pictures in one frame would be visible as a stutter.
 const PICTURES_PER_FRAME: usize = 3;
 
@@ -36,6 +40,9 @@ pub struct Canvas {
     pub hovered: Option<Action>,
     /// What the user has chosen by the arrows.
     pub focus: Option<Area>,
+    /// What the user writes, and how far a long text is moved to the left.
+    field: Field,
+    shift: f32,
     /// Part of the view that the user holds, and how far it was moved.
     pub lifted: Option<(Area, (f32, f32))>,
     pub dirty: bool,
@@ -64,6 +71,8 @@ impl Canvas {
             radius: RADIUS,
             hovered: None,
             focus: None,
+            field: Field::default(),
+            shift: 0.0,
             lifted: None,
             dirty: true,
             screen,
@@ -164,6 +173,53 @@ impl Canvas {
             cx: self.screen.pixels(width),
             cy: self.screen.pixels(height),
         })
+    }
+
+    /// The caret stays in sight, a long text moves under it.
+    pub fn follow_field(&mut self, field: &Field) -> Result<()> {
+        let Some(place) = self.input() else {
+            return Ok(());
+        };
+        let caret = self.surface.width_of(&field[..field.caret()])?;
+        let whole = self.surface.width_of(field)?;
+        let room = place.right - place.left - CARET;
+        self.shift = self.shift.min(caret).max(caret - room);
+        self.shift = self.shift.min((whole - room).max(0.0));
+        self.field = field.clone();
+        self.dirty = true;
+        Ok(())
+    }
+
+    /// Where the text of the input is.
+    fn input(&self) -> Option<Area> {
+        let mut items = self.view.items.iter();
+        let input = items.find(|item| matches!(item.look, Look::Input { .. }))?;
+        Some(text_of_input(input.area))
+    }
+
+    pub fn is_over_input(&self, (x, y): (i32, i32)) -> bool {
+        let (x, y) = (x as f32 / self.screen.scale, y as f32 / self.screen.scale);
+        let mut items = self.view.items.iter();
+        items.any(|Item { area, look, .. }| {
+            matches!(look, Look::Input { .. })
+                && (area.left..area.right).contains(&x)
+                && (area.top..area.bottom).contains(&y)
+        })
+    }
+
+    /// The place between two letters that is the nearest to the pointer.
+    pub fn place_in_input(&self, (x, _): (i32, i32)) -> Result<usize> {
+        let left = self.input().map_or(0.0, |place| place.left);
+        let x = x as f32 / self.screen.scale - left + self.shift;
+        let places = self.field.char_indices().map(|(place, _)| place);
+        let mut nearest = (f32::MAX, 0);
+        for place in places.chain([self.field.len()]) {
+            let away = (self.surface.width_of(&self.field[..place])? - x).abs();
+            if away < nearest.0 {
+                nearest = (away, place);
+            }
+        }
+        Ok(nearest.1)
     }
 
     pub fn set_view(&mut self, view: View, model: &Model) -> Result<()> {
@@ -635,20 +691,34 @@ impl Canvas {
             }
             Look::Input { text, hint } => {
                 surface.shade(place, (height / 2.0).min(14.0), 0.08);
-                let inside = |left| area(place.left + left, place.top, width - left - 12.0, height);
+                let inside = text_of_input(place);
                 let style = (Font::Normal, Align::Left);
-                // The end of a long text is what the user is writing.
-                let hidden = text.chars().count().saturating_sub((width / 8.0) as usize);
-                let visible: String = text.chars().skip(hidden).collect();
-                surface.text(
-                    &format!("{visible}|"),
-                    style,
-                    inside(14.0),
-                    palette.text,
-                    1.0,
-                )?;
+                let line = |from: f32, to: f32| Area {
+                    left: inside.left + from - self.shift,
+                    top: place.top + (height - LINE) / 2.0,
+                    right: inside.left + to - self.shift,
+                    bottom: place.top + (height + LINE) / 2.0,
+                };
+                let selection = self.field.selection();
+                let from = surface.width_of(&self.field[..selection.start])?;
+                let to = surface.width_of(&self.field[..selection.end])?;
+                let caret = surface.width_of(&self.field[..self.field.caret()])?;
+                surface.clipped(inside, || {
+                    surface.fill(line(from, to), 3.0, palette.accent, 0.45);
+                    let whole = Area {
+                        left: inside.left - self.shift,
+                        ..inside
+                    };
+                    surface.text(text, style, whole, palette.text, 1.0)?;
+                    surface.fill(line(caret, caret + CARET), 0.0, palette.text, 1.0);
+                    Ok(())
+                })?;
                 if text.is_empty() {
-                    surface.text(hint, style, inside(20.0), palette.text, 0.5)?;
+                    let hint_place = Area {
+                        left: inside.left + 6.0,
+                        ..inside
+                    };
+                    surface.text(hint, style, hint_place, palette.text, 0.5)?;
                 }
             }
             Look::Switch(on) => {
@@ -843,6 +913,14 @@ fn is_same(a: &Look, b: &Look) -> bool {
         }
         (Look::Cover(_), Look::Cover(_)) | (Look::Progress(_), Look::Progress(_)) => true,
         _ => false,
+    }
+}
+
+fn text_of_input(input: Area) -> Area {
+    Area {
+        left: input.left + 14.0,
+        right: input.right - 12.0,
+        ..input
     }
 }
 

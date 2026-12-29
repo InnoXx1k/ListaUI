@@ -38,7 +38,7 @@ pub struct Widget {
     /// The pointer is over it.
     in_use: bool,
     /// Above the desktop, which Windows brings to the front for Win+D.
-    raised: bool,
+    pub raised: bool,
     moved: Option<window::Drag>,
     resized: Option<Resize>,
 }

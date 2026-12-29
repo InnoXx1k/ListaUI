@@ -1402,8 +1402,8 @@ Počítá čas v aplikacích, nic neopustí tenhle počítač
 Counts the time in apps, nothing leaves this computer
 Šetřit na baterii
 Save the battery
-Bez nabíječky se nic nehýbe a data se čtou méně často
-Without the charger nothing moves and data is read less often
+Se zapnutým spořičem Windows se nic nehýbe a data se čtou méně často
+With the Windows battery saver on nothing moves and data are read less often
 Celé nastavení, poznámky a úkoly v jednom souboru, třeba na nový počítač:
 All settings, notes and to-dos in one file, for example for a new computer:
 Uložit všechno

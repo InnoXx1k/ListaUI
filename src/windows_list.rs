@@ -6,6 +6,7 @@ use std::ffi::c_void;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows::Win32::Graphics::Gdi::HBITMAP;
+use windows::Win32::Storage::Packaging::Appx::GetPackageFamilyName;
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use windows::Win32::System::Threading::*;
 use windows::Win32::UI::Shell::*;
@@ -240,6 +241,20 @@ pub fn process_path(process_id: u32) -> Result<String> {
         CloseHandle(process)?;
         result?;
         Ok(String::from_utf16_lossy(&buffer[..length as usize]))
+    }
+}
+
+/// None for programs that are not from the Store.
+pub fn package_family(process_id: u32) -> Option<String> {
+    unsafe {
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, process_id).ok()?;
+        let mut buffer = [0u16; 128];
+        let mut length = buffer.len() as u32;
+        let name = PWSTR(buffer.as_mut_ptr());
+        let result = GetPackageFamilyName(process, &mut length, Some(name));
+        let _ = CloseHandle(process);
+        result.ok().ok()?;
+        name.to_string().ok()
     }
 }
 

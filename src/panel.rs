@@ -4,6 +4,8 @@ use crate::bar::{self, Animated, Widget};
 use crate::battery;
 use crate::brightness::Brightness;
 use crate::canvas::Canvas;
+use crate::clipboard::Content;
+use crate::field::Way;
 use crate::graphics::Graphics;
 use crate::model::Model;
 use crate::screens::Screen;
@@ -62,6 +64,8 @@ pub struct Panel {
     dragged: Option<Action>,
     moved: Option<window::Drag>,
     held: Option<Held>,
+    /// The user selects text with the mouse.
+    selects: bool,
     opening: Animated,
     clicked: Option<Clicked>,
     /// File under the pressed button of the mouse, and where it was pressed.
@@ -118,6 +122,7 @@ impl Panel {
             dragged: None,
             moved: None,
             held: None,
+            selects: false,
             opening,
             clicked: None,
             pulled: None,
@@ -223,7 +228,8 @@ impl Panel {
             return Ok(());
         }
         let view = views::build(self.widget, model, &self.state);
-        self.canvas.set_view(view, model)
+        self.canvas.set_view(view, model)?;
+        self.canvas.follow_field(&self.state.input)
     }
 
     pub fn animate(&mut self) -> Result<()> {
@@ -303,6 +309,9 @@ impl Panel {
         if self.held.is_some() {
             return self.move_tile(point);
         }
+        if self.selects {
+            return self.put_caret(point, true);
+        }
         self.canvas.hover(self.canvas.action_at(point));
     }
 
@@ -312,6 +321,11 @@ impl Panel {
 
     pub fn mouse_down(&mut self, point: (i32, i32), brightness: &Brightness) {
         self.canvas.focus = None;
+        if self.canvas.is_over_input(point) {
+            unsafe { SetCapture(self.hwnd) };
+            self.selects = true;
+            return self.put_caret(point, is_down(VK_SHIFT));
+        }
         if let Some((tile, place)) = self.canvas.tile_at(point) {
             let (x, y) = self.dips(point);
             self.held = Some(Held {
@@ -339,6 +353,31 @@ impl Panel {
                 self.moved = Some(window::Drag::start(self.hwnd, point));
             }
             _ => {}
+        }
+    }
+
+    /// After a double click into the text.
+    pub fn select_word(&mut self) {
+        if self.stop_selecting() {
+            self.state.input.select_word();
+            self.canvas.dirty = true;
+        }
+    }
+
+    /// Returns whether the user was selecting.
+    fn stop_selecting(&mut self) -> bool {
+        let selects = std::mem::take(&mut self.selects);
+        if selects {
+            unsafe {
+                let _ = ReleaseCapture();
+            }
+        }
+        selects
+    }
+
+    fn put_caret(&mut self, point: (i32, i32), selects: bool) {
+        if let Ok(place) = self.canvas.place_in_input(point) {
+            self.state.input.go_to(place, selects);
         }
     }
 
@@ -436,6 +475,9 @@ impl Panel {
     /// Returns what the user clicked, for the app to do.
     pub fn mouse_up(&mut self, point: (i32, i32)) -> Option<Action> {
         self.pulled = None;
+        if self.stop_selecting() {
+            return None;
+        }
         if self.dragged.take().is_some() {
             unsafe {
                 let _ = ReleaseCapture();
@@ -472,11 +514,15 @@ impl Panel {
 
     /// Returns the action of a shortcut, for the app to do.
     pub fn key_down(&mut self, key: VIRTUAL_KEY) -> Option<Action> {
-        let control = unsafe { GetKeyState(VK_CONTROL.0 as i32) } < 0;
+        // The right Alt writes signs and Windows reports it with Control.
+        let control = is_down(VK_CONTROL) && !is_down(VK_MENU);
         if key == VK_RETURN
             && let Some(item) = self.canvas.focused()
         {
             return item.action.clone();
+        }
+        if self.canvas.view.takes_text && self.edit(key, control) {
+            return None;
         }
         let view = &self.canvas.view;
         let shortcut = view
@@ -501,16 +547,69 @@ impl Panel {
                     self.scroll(way.1 as i32);
                 }
             }
-            VK_V if control && view.takes_text => {
-                // Something else than text is ignored.
-                if let Ok(text) = clipboard::text() {
-                    let line = text.lines().next().unwrap_or_default().to_string();
-                    self.type_text(&line);
-                }
-            }
             _ => {}
         }
         None
+    }
+
+    /// The usual keys of a text field. Returns false when the key is not for it.
+    fn edit(&mut self, key: VIRTUAL_KEY, control: bool) -> bool {
+        // The arrows choose buttons when there is no text or one is chosen.
+        let writes = self.canvas.focus.is_none() && !self.state.input.is_empty();
+        let input = &mut self.state.input;
+        let way = match key {
+            VK_LEFT if control => Way::WordLeft,
+            VK_RIGHT if control => Way::WordRight,
+            VK_LEFT => Way::Left,
+            VK_RIGHT => Way::Right,
+            VK_HOME => Way::Start,
+            VK_END => Way::End,
+            VK_DELETE if writes => {
+                let way = if control { Way::WordRight } else { Way::Right };
+                let deleted = input.delete(way);
+                if deleted {
+                    self.start_again();
+                }
+                return deleted;
+            }
+            VK_A if control => {
+                input.select_all();
+                self.canvas.focus = None;
+                return true;
+            }
+            VK_C | VK_X if control => {
+                let text = input.selected_text().to_string();
+                let copied =
+                    !text.is_empty() && clipboard::write(self.hwnd, &Content::Text(text)).is_ok();
+                if copied && key == VK_X {
+                    input.delete(Way::Left);
+                    self.start_again();
+                }
+                return true;
+            }
+            VK_V if control => {
+                // Something else than text is ignored.
+                if let Ok(text) = clipboard::text() {
+                    input.write(text.lines().next().unwrap_or_default());
+                    self.start_again();
+                }
+                return true;
+            }
+            VK_Z | VK_Y if control => {
+                if key == VK_Z {
+                    input.undo();
+                } else {
+                    input.redo();
+                }
+                self.start_again();
+                return true;
+            }
+            _ => return false,
+        };
+        if writes {
+            input.go(way, is_down(VK_SHIFT));
+        }
+        writes
     }
 
     /// Moves the slider chosen by the keyboard. Returns the setting that it
@@ -549,21 +648,23 @@ impl Panel {
 
     pub fn type_letter(&mut self, letter: char) {
         const BACKSPACE: char = '\u{8}';
+        const BACKSPACE_WITH_CONTROL: char = '\u{7f}';
         if !self.canvas.view.takes_text {
             return;
         }
-        if letter == BACKSPACE {
-            self.state.input.pop();
-            self.type_text("");
-        } else if !letter.is_control() {
-            self.type_text(letter.encode_utf8(&mut [0; 4]));
+        let input = &mut self.state.input;
+        match letter {
+            BACKSPACE => _ = input.delete(Way::Left),
+            BACKSPACE_WITH_CONTROL => _ = input.delete(Way::WordLeft),
+            _ if letter.is_control() => return,
+            _ => input.write(letter.encode_utf8(&mut [0; 4])),
         }
+        self.start_again();
     }
 
-    fn type_text(&mut self, text: &str) {
+    /// Different text gives different results, the list starts from the top.
+    fn start_again(&mut self) {
         self.canvas.focus = None;
-        self.state.input.push_str(text);
-        // Different results, so the list starts again from the top.
         self.state.selected = 0;
         self.state.scroll = 0;
     }
@@ -595,6 +696,10 @@ impl Panel {
             _ => sound::set_volume(value),
         };
     }
+}
+
+fn is_down(key: VIRTUAL_KEY) -> bool {
+    unsafe { GetKeyState(key.0 as i32) < 0 }
 }
 
 /// Panels that appear by themselves leave the current window active.

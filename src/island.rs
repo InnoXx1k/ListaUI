@@ -419,8 +419,8 @@ impl Island {
     fn rests(&mut self, comes: bool) -> bool {
         /// Frames before it hides.
         const WAIT: u32 = 45;
-        /// Just passing the edge does not count: 0.25 seconds.
-        const TOUCH: u32 = 15;
+        /// Just passing the edge does not count: 0.1 seconds.
+        const TOUCH: u32 = 6;
         const EDGE_PIXELS: i32 = 3;
         let hidden = self.hidden.target != 0.0;
         let place = self.own_place();

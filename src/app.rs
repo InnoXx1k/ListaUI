@@ -9,6 +9,7 @@ use crate::desktop::{self, Placement};
 use crate::dialogs::{Dialogs, Question};
 use crate::downloads::Downloads;
 use crate::dragging::{self, Event};
+use crate::field::Field;
 use crate::fox::{Fox, Perch};
 use crate::graphics::{self, Font, Graphics};
 use crate::island::{self, Island, Shown, Topics};
@@ -54,6 +55,7 @@ use crate::{
     privacy, share, sound, system, temperature, views, window, windows_list,
 };
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 use windows::Win32::Foundation::*;
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
@@ -90,6 +92,8 @@ const FRAMES_TO_PREVIEW: u32 = 25;
 const FRAMES_TO_LEAVE: u32 = 18;
 /// How long a changed volume or brightness is shown: 1.6 seconds.
 const INDICATOR_POLLS: u32 = 8;
+/// How long something removed can be taken back, also under the pointer.
+const OFFER: Duration = Duration::from_secs(5);
 /// How long the indicator of Windows has to appear, so that it can be hidden.
 const HIDING_FRAMES: u32 = 40;
 
@@ -136,6 +140,7 @@ pub struct App {
     islands: Vec<Island>,
     topics: Topics,
     /// On the first screen.
+    privacy: privacy::Watch,
     fox: Option<Fox>,
     /// What the fox says and the polls until it stops.
     speech: Option<(Panel, u32)>,
@@ -156,8 +161,8 @@ pub struct App {
     notice: Option<(Panel, u32)>,
     /// Volume or brightness and the polls until it goes away.
     indicator: Option<(Panel, u32)>,
-    /// Offers what was just removed; polls until it is really gone.
-    removed: Option<(Panel, u32)>,
+    /// Offers what was just removed, since when.
+    removed: Option<(Panel, Instant)>,
     lost: Option<Lost>,
     /// Notifications that the user has removed, Windows may still have them.
     dismissed: Vec<u32>,
@@ -319,6 +324,7 @@ impl App {
             bars: Vec::new(),
             islands: Vec::new(),
             topics: Topics::default(),
+            privacy: privacy::Watch::start(),
             fox: None,
             speech: None,
             dropped: None,
@@ -428,7 +434,7 @@ impl App {
         self.polls += 1;
         if reading {
             self.model.status = Status::read(&mut self.loads, &self.media)?;
-            self.model.sensors = privacy::read(&self.model.installed.apps);
+            self.model.sensors = self.privacy.read(&self.model.installed.apps);
             self.read_usage()?;
             self.follow_time_spent()?;
             self.follow_power();
@@ -482,7 +488,11 @@ impl App {
             }
         }
         for widget in &mut self.widgets {
+            let raised = widget.raised;
             widget.update(&windows, &self.model, changed, self.gaming)?;
+            if let Some(fox) = self.fox.as_ref().filter(|_| widget.raised && !raised) {
+                fox.come_forward()?;
+            }
         }
         self.snowfall.update(
             &self.screens,
@@ -496,13 +506,8 @@ impl App {
                 self.indicator = None;
             }
         }
-        if let Some((panel, polls)) = &mut self.removed
-            && !panel.is_pointed_at()
-        {
-            *polls -= 1;
-            if *polls == 0 {
-                self.forget_removed();
-            }
+        if matches!(&self.removed, Some((_, opened)) if opened.elapsed() >= OFFER) {
+            self.forget_removed();
         }
         for panel in self.panel.iter_mut().chain(&mut self.side) {
             if reading {
@@ -550,7 +555,7 @@ impl App {
     fn follow_power(&mut self) {
         let battery = self.model.status.battery;
         let saving =
-            self.model.settings.save_power && battery.is_some_and(|battery| !battery.plugged_in);
+            self.model.settings.save_power && battery.is_some_and(|battery| battery.saving);
         if self.saving != saving {
             self.saving = saving;
             self.use_speed();
@@ -716,17 +721,8 @@ impl App {
         if self.fox.is_none() {
             self.fox = Some(Fox::new(self.graphics.clone(), bar)?);
         }
+        self.give_perches(windows);
         if let Some(fox) = &mut self.fox {
-            let (screen, height) = (fox.screen, fox.height());
-            let windows = windows_list::places(windows);
-            let perches = self
-                .widgets
-                .iter()
-                .filter(|widget| widget.screen == screen)
-                .map(|widget| Perch::new(widget.kind, widget.place(), &screen, height))
-                .filter(|perch| !windows.iter().any(|window| perch.is_under(window, height)))
-                .collect();
-            fox.use_perches(perches);
             let covered = self.gaming || system::is_covered(&fox.screen);
             if let Some(text) = fox.follow(&self.model, covered) {
                 let size = self.graphics.measure(text, Font::Body, tips::LONGEST)?;
@@ -743,11 +739,52 @@ impl App {
         Ok(())
     }
 
+    /// The widgets on the screen of the fox that no window covers.
+    fn give_perches(&mut self, windows: &[HWND]) {
+        let Some(fox) = &mut self.fox else {
+            return;
+        };
+        let (screen, height) = (fox.screen, fox.height());
+        let windows = windows_list::places(windows);
+        let perches = self
+            .widgets
+            .iter()
+            .filter(|widget| widget.screen == screen)
+            .map(|widget| Perch::new(widget.kind, widget.place(), &screen, height))
+            .filter(|perch| !windows.iter().any(|window| perch.is_under(window, height)))
+            .collect();
+        fox.use_perches(perches);
+    }
+
+    /// The user has carried the fox somewhere, maybe to another screen.
+    fn drop_fox(&mut self) -> Result<()> {
+        let cursor = system::cursor();
+        let bar = self.bars.iter().position(|bar| {
+            cursor.is_some_and(|cursor| system::contains(&bar.screen.rect, cursor))
+        });
+        let (Some(fox), Some(index)) = (&mut self.fox, bar) else {
+            return Ok(());
+        };
+        let bar = &self.bars[index];
+        if bar.screen != fox.screen {
+            *fox = fox.moved_to(self.graphics.clone(), bar)?;
+        }
+        self.give_perches(&windows_list::open_windows()?);
+        if let Some(fox) = &mut self.fox {
+            fox.fall(&self.bars[index], self.model.settings.edge);
+        }
+        Ok(())
+    }
+
     fn handle_fox(&mut self, msg: &MSG) -> Result<()> {
         let Some(fox) = &mut self.fox else {
             return Ok(());
         };
         match msg.message {
+            // The second click of two quick ones is a stroke too.
+            WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => fox.press(),
+            WM_MOUSEMOVE => fox.carry(&self.model)?,
+            WM_LBUTTONUP if fox.release() => self.drop_fox()?,
             WM_LBUTTONUP => {
                 fox.rejoice();
                 self.model.time.stroke();
@@ -1715,8 +1752,8 @@ impl App {
         self.follow_editing()?;
         self.paste_when_ready();
         let passing = self.notice.iter_mut().chain(&mut self.indicator);
-        let passing = passing.chain(&mut self.removed);
         let passing = passing.chain(&mut self.banner).map(|(panel, _)| panel);
+        let passing = passing.chain(self.removed.iter_mut().map(|(panel, _)| panel));
         let preview = self.preview.iter_mut().map(|preview| &mut preview.panel);
         let tip = self.tip.iter_mut().filter_map(|tip| tip.panel.as_mut());
         let tip = tip.chain(self.speech.iter_mut().map(|(panel, _)| panel));
@@ -1800,8 +1837,14 @@ impl App {
             let slot = bar.place_of(Kind::Widget(Widget::Island));
             island.animate(slot, bar.hidden(), &self.topics, &self.model)?;
         }
-        if let (Some(fox), Some(bar), false) = (&mut self.fox, self.bars.first(), self.saving) {
-            fox.animate(bar, &self.model, self.frames, self.spectrum.beats())?;
+        if let Some(fox) = &mut self.fox
+            && let Some(bar) = self.bars.iter().find(|bar| bar.screen == fox.screen)
+        {
+            if self.saving {
+                fox.rest(bar, &self.model)?;
+            } else {
+                fox.animate(bar, &self.model, self.frames, self.spectrum.beats())?;
+            }
         }
         // The bars of the music widget move with every second frame.
         self.frames = self.frames.wrapping_add(1);
@@ -1879,8 +1922,8 @@ impl App {
             tip.frames = FRAMES_TO_TIP + 1;
         }
         let passing = self.notice.iter_mut().chain(&mut self.indicator);
-        let passing = passing.chain(&mut self.removed);
         let passing = passing.chain(&mut self.banner).map(|(panel, _)| panel);
+        let passing = passing.chain(self.removed.iter_mut().map(|(panel, _)| panel));
         let preview = self.preview.iter_mut().map(|preview| &mut preview.panel);
         let mut passing = passing.chain(preview).chain(&mut self.switcher);
         if self
@@ -2427,7 +2470,10 @@ impl App {
                     self.double_click = true;
                     self.click_in_panel(key, Click::Double)?;
                 }
-                _ => panel.mouse_down(point(msg.lParam), &self.brightness),
+                _ => {
+                    panel.mouse_down(point(msg.lParam), &self.brightness);
+                    panel.select_word();
+                }
             },
             WM_LBUTTONUP if std::mem::take(&mut self.double_click) => {}
             WM_LBUTTONUP => {
@@ -3221,8 +3267,6 @@ impl App {
 
     /// Lets the user return for a while what was just removed.
     fn offer_back(&mut self, text: &'static str, lost: Lost) -> Result<()> {
-        /// 6 seconds.
-        const OFFER: u32 = 30;
         self.forget_removed();
         self.lost = Some(lost);
         let (Some(screen), Some(cursor)) = (self.screen_with_pointer(), system::cursor()) else {
@@ -3231,7 +3275,7 @@ impl App {
         let (graphics, place) = (self.graphics.clone(), Place::point(cursor));
         let (widget, details) = (Widget::TakeBack, Details::TakeBack(text));
         let panel = Panel::open(graphics, screen, widget, place, details, &self.model)?;
-        self.removed = Some((panel, OFFER));
+        self.removed = Some((panel, Instant::now()));
         Ok(())
     }
 
@@ -3913,7 +3957,7 @@ impl App {
         let graphics = self.graphics.clone();
         let widget = Widget::Naming;
         let mut panel = Panel::open(graphics, screen, widget, place, details, &self.model)?;
-        panel.state.input = name;
+        panel.state.input = Field::selected(name);
         panel.rebuild(&self.model)?;
         self.panel = Some(panel);
         Ok(())

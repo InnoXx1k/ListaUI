@@ -48,7 +48,7 @@ It speaks Czech and English. Get `ListaUI-setup.exe` from the
 - barvy podle tapety nebo obalu písničky
 - widgety na ploše: hodiny, kalendář, počasí, hudba, poznámky, odpočet, fotky,
   vizualizér, baterie zařízení; každému nastavíš velikost a průhlednost
-- liška, která bydlí na liště, chodí po widgetech a hýbe se do hudby; jde schovat
+- liška, která bydlí na liště, chodí po widgetech a hýbe se do hudby; jde přenést myší i schovat
 
 **Práce**
 - rozložení oken: uloží, co je otevřené a kde, a jedním klikem to vrátí
@@ -60,7 +60,7 @@ It speaks Czech and English. Get `ListaUI-setup.exe` from the
 
 **Hry a baterie**
 - ve hře se widgety a animace zastaví, vytížení a teplota grafiky můžou být v rohu
-- výdrž, zdraví a nabití baterie, bez nabíječky se šetří
+- výdrž, zdraví a nabití baterie, se zapnutým spořičem Windows se šetří
 
 ## Co je dobré vědět
 

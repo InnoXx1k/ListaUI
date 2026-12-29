@@ -268,6 +268,18 @@ impl Graphics {
         Ok(old != palette)
     }
 
+    /// Width of one line with the spaces at its end.
+    pub fn width_of(&self, text: &str, font: Font) -> Result<f32> {
+        let text: Vec<u16> = text.encode_utf16().collect();
+        let format = &self.fonts.borrow()[font as usize];
+        let mut size = DWRITE_TEXT_METRICS::default();
+        unsafe {
+            let layout = self.write.CreateTextLayout(&text, format, 10000.0, 100.0)?;
+            layout.GetMetrics(&mut size)?;
+        }
+        Ok(size.widthIncludingTrailingWhitespace)
+    }
+
     /// Size of the text wrapped to this width.
     pub fn measure(&self, text: &str, font: Font, width: f32) -> Result<(f32, f32)> {
         let text: Vec<u16> = text.encode_utf16().collect();
@@ -615,6 +627,22 @@ impl Surface {
             self.target.SetTransform(&before);
         }
         Ok(())
+    }
+
+    /// Width of text in the usual font.
+    pub fn width_of(&self, text: &str) -> Result<f32> {
+        self.graphics.width_of(text, Font::Normal)
+    }
+
+    /// Only what is inside the area is drawn.
+    pub fn clipped(&self, place: Area, draw: impl FnOnce() -> Result<()>) -> Result<()> {
+        unsafe {
+            self.target
+                .PushAxisAlignedClip(&place, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+            let result = draw();
+            self.target.PopAxisAlignedClip();
+            result
+        }
     }
 
     /// Everything that `draw` makes is scaled from its `size` into the area.

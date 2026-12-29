@@ -501,7 +501,7 @@ fn rows(page: Page, model: &Model) -> Vec<Row> {
             ),
             switch(
                 t("Šetřit na baterii"),
-                t("Bez nabíječky se nic nehýbe a data se čtou méně často"),
+                t("Se zapnutým spořičem Windows se nic nehýbe a data se čtou méně často"),
                 Switch::SavePower,
             ),
             Row::More,

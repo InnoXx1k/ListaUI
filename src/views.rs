@@ -27,6 +27,7 @@ use crate::battery;
 use crate::calendar::{self, Date, Month};
 use crate::clipboard::Content;
 use crate::displays::Projection;
+use crate::field::Field;
 use crate::fox::Pose;
 use crate::graphics::{Align, Area, Color, Font, area};
 use crate::lang::{fill, t};
@@ -537,7 +538,7 @@ pub struct View {
 /// What the user has done in an open panel so far.
 pub struct State {
     pub details: Details,
-    pub input: String,
+    pub input: Field,
     /// Row of a list chosen by arrows, and the first row that is visible.
     pub selected: usize,
     pub scroll: usize,
@@ -547,7 +548,7 @@ impl State {
     pub fn new(details: Details) -> Self {
         Self {
             details,
-            input: String::new(),
+            input: Field::default(),
             selected: 0,
             scroll: 0,
         }

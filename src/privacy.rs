@@ -1,13 +1,13 @@
-//! Programs that use the microphone or the camera right now. Windows writes it
-//! down for its own icon in the taskbar.
+//! Programs that use the microphone or the camera right now. New versions of
+//! Windows 11 no longer write it to the registry, so the devices are asked.
 
 use crate::apps::{APPS_FOLDER, App};
-use crate::registry;
-use windows::Win32::System::SystemInformation::{GetSystemTimeAsFileTime, GetTickCount64};
-use windows::core::Result;
-
-const STORE: &str =
-    r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore";
+use crate::sound;
+use crate::windows_list::{package_family, process_path};
+use std::sync::{Arc, Mutex};
+use windows::Win32::Media::MediaFoundation::*;
+use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+use windows::core::{Error, HRESULT, Interface, Ref, Result, implement, s, w};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Sensor {
@@ -23,62 +23,97 @@ pub struct Use {
     pub path: String,
 }
 
-pub fn read(installed: &[App]) -> Vec<Use> {
-    let mut uses = Vec::new();
-    for (sensor, name) in [
-        (Sensor::Microphone, "microphone"),
-        (Sensor::Camera, "webcam"),
-    ] {
-        let store = format!(r"{STORE}\{name}");
-        let classic = format!(r"{store}\NonPackaged");
-        // The keys are missing until the first program asks for the device.
-        for key in registry::keys_in(&store).unwrap_or_default() {
-            if !is_used(&format!(r"{store}\{key}")).unwrap_or(false) {
-                continue;
+type Processes = Arc<Mutex<Vec<u32>>>;
+
+pub struct Watch {
+    /// Programs that use a camera, written by Windows from its own thread.
+    cameras: Processes,
+    /// Reports as long as it lives. None where Windows has no Media Foundation.
+    _monitor: Option<IMFSensorActivityMonitor>,
+}
+
+#[implement(IMFSensorActivitiesReportCallback)]
+struct Reports(Processes);
+
+impl IMFSensorActivitiesReportCallback_Impl for Reports_Impl {
+    fn OnActivitiesReport(&self, report: Ref<IMFSensorActivitiesReport>) -> Result<()> {
+        let mut processes = Vec::new();
+        unsafe {
+            let report = report.ok()?;
+            for index in 0..report.GetCount()? {
+                let camera = report.GetActivityReport(index)?;
+                for index in 0..camera.GetProcessCount()? {
+                    let process = camera.GetProcessActivity(index)?;
+                    if process.GetStreamingState()?.as_bool() {
+                        processes.push(process.GetProcessId()?);
+                    }
+                }
             }
-            // The name of the package begins the path of its program.
-            let path = format!("{APPS_FOLDER}{key}!");
-            let app = installed.iter().find(|app| app.path.starts_with(&path));
-            uses.push(Use {
-                sensor,
-                name: app.map_or(key, |app| app.name.clone()),
-                path: app.map(|app| app.path.clone()).unwrap_or_default(),
-            });
         }
-        for key in registry::keys_in(&classic).unwrap_or_default() {
-            if is_used(&format!(r"{classic}\{key}")).unwrap_or(false) {
-                let path = key.replace('#', r"\");
-                uses.push(Use {
-                    sensor,
-                    name: name_of(&path, installed),
-                    path,
-                });
-            }
+        *self.0.lock().unwrap() = processes;
+        Ok(())
+    }
+}
+
+impl Watch {
+    pub fn start() -> Self {
+        let cameras = Processes::default();
+        Self {
+            _monitor: monitor(Reports(cameras.clone())).ok(),
+            cameras,
         }
     }
-    uses
+
+    pub fn read(&self, installed: &[App]) -> Vec<Use> {
+        let mut uses = Vec::new();
+        // Fails when a microphone is unplugged at that moment.
+        let microphones = sound::recording().unwrap_or_default();
+        let cameras = self.cameras.lock().unwrap().clone();
+        for (sensor, processes) in [(Sensor::Microphone, microphones), (Sensor::Camera, cameras)] {
+            for process in processes {
+                // None when the program has just ended or belongs to Windows.
+                let Some((name, path)) = program(process, installed) else {
+                    continue;
+                };
+                let one = Use { sensor, name, path };
+                if !uses.contains(&one) {
+                    uses.push(one);
+                }
+            }
+        }
+        uses
+    }
 }
 
-fn name_of(path: &str, installed: &[App]) -> String {
-    let app = installed
-        .iter()
-        .find(|app| app.exe.eq_ignore_ascii_case(path));
-    let file = path.rsplit('\\').next().unwrap_or(path);
-    app.map_or(file.trim_end_matches(".exe"), |app| &app.name)
-        .into()
+/// Windows without media parts does not have this library, so it is not linked.
+fn monitor(reports: Reports) -> Result<IMFSensorActivityMonitor> {
+    type Create =
+        unsafe extern "system" fn(*mut std::ffi::c_void, *mut *mut std::ffi::c_void) -> HRESULT;
+    let reports: IMFSensorActivitiesReportCallback = reports.into();
+    unsafe {
+        let library = LoadLibraryW(w!("mfsensorgroup.dll"))?;
+        let create = GetProcAddress(library, s!("MFCreateSensorActivityMonitor"))
+            .ok_or_else(Error::from_thread)?;
+        let create: Create = std::mem::transmute(create);
+        let mut monitor = std::ptr::null_mut();
+        create(reports.as_raw(), &mut monitor).ok()?;
+        let monitor = IMFSensorActivityMonitor::from_raw(monitor);
+        monitor.Start()?;
+        Ok(monitor)
+    }
 }
 
-/// The end is zero while the program uses the device.
-fn is_used(key: &str) -> Result<bool> {
-    let start = registry::read_long(key, "LastUsedTimeStart")?;
-    let stop = registry::read_long(key, "LastUsedTimeStop")?;
-    // After a power cut the end is never written.
-    Ok(stop == 0 && start > started())
-}
-
-/// When Windows started, in the units of the registry.
-fn started() -> u64 {
-    let (now, running) = unsafe { (GetSystemTimeAsFileTime(), GetTickCount64()) };
-    let now = (now.dwHighDateTime as u64) << 32 | now.dwLowDateTime as u64;
-    now.saturating_sub(running * 10_000)
+/// Name and where its icon is.
+fn program(process: u32, installed: &[App]) -> Option<(String, String)> {
+    let path = process_path(process).ok()?;
+    let package = package_family(process).map(|family| format!("{APPS_FOLDER}{family}!"));
+    let app = installed.iter().find(|app| match &package {
+        Some(package) => app.path.starts_with(package),
+        None => app.exe.eq_ignore_ascii_case(&path),
+    });
+    if let Some(app) = app {
+        return Some((app.name.clone(), app.path.clone()));
+    }
+    let file = path.rsplit('\\').next().unwrap_or(&path);
+    Some((file.trim_end_matches(".exe").into(), path))
 }
