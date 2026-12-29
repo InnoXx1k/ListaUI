@@ -4,6 +4,7 @@
 //! the bar, replaces it and starts it again.
 
 use crate::http;
+use crate::lang::{fill, t};
 use serde::Deserialize;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -95,15 +96,15 @@ fn find() -> Result<Update> {
         return Ok(Update::NotInstalled);
     }
     let release: Release = serde_json::from_slice(&http::get(LATEST)?)
-        .map_err(|error| fail(format!("Nečekaná odpověď GitHubu: {error}")))?;
+        .map_err(|error| fail(fill(t("Nečekaná odpověď GitHubu: {}"), &[&error])))?;
     if version(&release.tag_name) <= version(env!("CARGO_PKG_VERSION")) {
         return Ok(Update::UpToDate);
     }
     let asset = release.assets.iter().find(|asset| asset.name == INSTALLER);
-    let asset = asset.ok_or_else(|| fail("Vydání nemá instalaci".into()))?;
+    let asset = asset.ok_or_else(|| fail(t("Vydání nemá instalaci").into()))?;
     let installer = http::get(&asset.browser_download_url)?;
     if asset.digest != format!("sha256:{}", sha256(&installer)?) {
-        return Err(fail("Stažená aktualizace je poškozená".into()));
+        return Err(fail(t("Stažená aktualizace je poškozená").into()));
     }
     let path = std::env::temp_dir().join(INSTALLER);
     std::fs::write(&path, installer)?;

@@ -1,6 +1,7 @@
 //! Volume of the default output and of the programs that use it.
 //! Every call can fail when the device is unplugged at that moment.
 
+use crate::lang::t;
 use crate::windows_list::process_path;
 use std::path::Path;
 use std::ptr::null;
@@ -131,6 +132,23 @@ pub fn toggle_mute() -> Result<()> {
     }
 }
 
+fn microphone() -> Result<IAudioEndpointVolume> {
+    unsafe {
+        let devices: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
+        let device = devices.GetDefaultAudioEndpoint(eCapture, eCommunications)?;
+        device.Activate(CLSCTX_ALL, None)
+    }
+}
+
+/// Fails without a microphone.
+pub fn is_microphone_on() -> Result<bool> {
+    unsafe { Ok(!microphone()?.GetMute()?.as_bool()) }
+}
+
+pub fn set_microphone(on: bool) -> Result<()> {
+    unsafe { microphone()?.SetMute(!on, null()) }
+}
+
 fn name(device: &IMMDevice) -> Result<String> {
     // The same key under the type that property stores expect.
     let key = PROPERTYKEY {
@@ -198,7 +216,7 @@ fn sessions() -> Result<Vec<Session>> {
 fn session_program(session: &IAudioSessionControl2) -> Option<(String, String)> {
     unsafe {
         if session.IsSystemSoundsSession() == S_OK {
-            return Some(("Zvuky systému".into(), String::new()));
+            return Some((t("Zvuky systému").into(), String::new()));
         }
         let path = process_path(session.GetProcessId().ok()?).ok()?;
         let name = Path::new(&path).file_stem()?.to_string_lossy().into_owned();

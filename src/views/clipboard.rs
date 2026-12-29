@@ -5,6 +5,7 @@ use super::{Action, Filter, Look, Picture, State, View};
 use crate::apps::plain;
 use crate::clipboard::{Content, Entry};
 use crate::graphics::{Align, Area, Color, Font, area, rgba};
+use crate::lang::{fill, t};
 use crate::model::Model;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 
@@ -28,12 +29,12 @@ pub fn clipboard(model: &Model, state: &State, filter: Filter) -> View {
         ..Default::default()
     };
     let place = area(EDGE, EDGE, LIST, 40.0);
-    view.input(place, &state.input, "Hledat, co jsi kopíroval");
+    view.input(place, &state.input, t("Hledat, co jsi kopíroval"));
     let filters = [
-        (Filter::All, "Vše"),
-        (Filter::Pictures, "Obrázky"),
-        (Filter::Texts, "Texty"),
-        (Filter::Files, "Soubory"),
+        (Filter::All, t("Vše")),
+        (Filter::Pictures, t("Obrázky")),
+        (Filter::Texts, t("Texty")),
+        (Filter::Files, t("Soubory")),
     ];
     let tabs = filters.map(|(one, name)| (name.to_string(), Action::Show(one), one == filter));
     let place = area(PREVIEW.left, EDGE, PREVIEW.right - PREVIEW.left, 40.0);
@@ -53,9 +54,9 @@ pub fn clipboard(model: &Model, state: &State, filter: Filter) -> View {
         Some(entry) => preview(&mut view, entry),
         None => {
             let text = if model.clipboard.is_empty() {
-                "Zatím nic, stačí něco zkopírovat"
+                t("Zatím nic, stačí něco zkopírovat")
             } else {
-                "Nic takového tu není"
+                t("Nic takového tu není")
             };
             view.text(PREVIEW, text, (Font::Normal, Align::Center), 0.6);
         }
@@ -90,9 +91,9 @@ fn list(view: &mut View, found: &[&Entry], state: &State) {
         if heading != Some(entry.pinned) {
             heading = Some(entry.pinned);
             let name = if entry.pinned {
-                "Připnuté"
+                t("Připnuté")
             } else {
-                "Nedávné"
+                t("Nedávné")
             };
             let place = area(EDGE + 6.0, top, 200.0, 20.0);
             view.text(place, name, (Font::Small, Align::Left), 0.6);
@@ -184,7 +185,7 @@ fn preview(view: &mut View, entry: &Entry) {
             view.text(line(190.0, 110.0), &text, (Font::Body, Align::Center), 0.7);
         }
     }
-    let note = format!("zkopírováno {}", ago(entry.time));
+    let note = fill(t("zkopírováno {}"), &[&ago(entry.time)]);
     view.text(line(312.0, 18.0), &note, (Font::Small, Align::Center), 0.6);
 
     let mut buttons = vec![("\u{E8C8}", Action::Copy(entry.id))];
@@ -202,7 +203,13 @@ fn preview(view: &mut View, entry: &Entry) {
         right -= 40.0;
     }
     let place = area(left, top, right - left - 2.0, 36.0);
-    view.button(place, "Vložit", Font::Strong, true, Action::Paste(entry.id));
+    view.button(
+        place,
+        t("Vložit"),
+        Font::Strong,
+        true,
+        Action::Paste(entry.id),
+    );
 
     view.keys = vec![
         (VK_RETURN, false, Action::Paste(entry.id)),
@@ -216,11 +223,11 @@ fn hints(view: &mut View) {
     let top = HEIGHT - 34.0;
     let mut left = EDGE;
     for (key, name, key_width, name_width) in [
-        ("Enter", "Vložit", 44.0, 46.0),
-        ("Ctrl+Enter", "Jen kopírovat", 72.0, 82.0),
-        ("Ctrl+P", "Připnout", 50.0, 58.0),
-        ("Del", "Smazat", 34.0, 50.0),
-        ("Esc", "Zavřít", 34.0, 46.0),
+        ("Enter", t("Vložit"), 44.0, 46.0),
+        ("Ctrl+Enter", t("Jen kopírovat"), 72.0, 82.0),
+        ("Ctrl+P", t("Připnout"), 50.0, 58.0),
+        ("Del", t("Smazat"), 34.0, 50.0),
+        ("Esc", t("Zavřít"), 34.0, 46.0),
     ] {
         let place = area(left, top, key_width, 20.0);
         view.add(place, Look::Card, None);
@@ -230,7 +237,7 @@ fn hints(view: &mut View) {
         left += key_width + name_width + 14.0;
     }
     let place = area(WIDTH - 114.0, top, 100.0, 20.0);
-    let count = format!("položek: {}", view.count);
+    let count = fill(t("položek: {}"), &[&view.count]);
     view.text(place, &count, (Font::Small, Align::Right), 0.6);
 }
 
@@ -245,7 +252,7 @@ fn title(content: &Content) -> String {
             1 => file_name(&files[0]).to_string(),
             count => format!("{} +{}", file_name(&files[0]), count - 1),
         },
-        Content::Picture { .. } => "Obrázek".into(),
+        Content::Picture { .. } => t("Obrázek").into(),
     }
 }
 
@@ -253,7 +260,7 @@ fn note(content: &Content) -> String {
     match content {
         Content::Picture { width, height, .. } => format!("{width} × {height}"),
         Content::Text(text) if text.chars().count() > 60 => {
-            format!("znaků: {}", text.chars().count())
+            fill(t("znaků: {}"), &[&text.chars().count()])
         }
         _ => String::new(),
     }

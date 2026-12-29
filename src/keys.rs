@@ -22,6 +22,8 @@ pub const SWITCH_CANCEL: u32 = WM_APP + 5;
 pub const VOLUME_UP: u32 = WM_APP + 6;
 pub const VOLUME_DOWN: u32 = WM_APP + 7;
 pub const MUTE: u32 = WM_APP + 8;
+/// Windows and a digit, which comes with it.
+pub const OPEN_NUMBER: u32 = WM_APP + 10;
 /// Comes with the new brightness in percent.
 pub const BRIGHTNESS: u32 = WM_APP + 9;
 
@@ -135,10 +137,16 @@ fn takes_start(key: VIRTUAL_KEY, is_down: bool) -> bool {
         }
         (_, true) => {
             USED.store(true, Relaxed);
-            let taken = key == VK_V && is_windows_v();
+            let taken = key == VK_V && is_with_windows();
             if taken && !V_HELD.swap(true, Relaxed) {
                 system::press(&[system::UNUSED_KEY]);
                 tell(OPEN_CLIPBOARD, 0);
+            }
+            let digit = key.0.wrapping_sub(VK_1.0);
+            if digit < 9 && is_with_windows() {
+                system::press(&[system::UNUSED_KEY]);
+                tell(OPEN_NUMBER, digit as usize);
+                return true;
             }
             taken
         }
@@ -150,7 +158,7 @@ fn takes_start(key: VIRTUAL_KEY, is_down: bool) -> bool {
     }
 }
 
-fn is_windows_v() -> bool {
+fn is_with_windows() -> bool {
     let others = [VK_SHIFT, VK_CONTROL, VK_MENU];
     (is_held(VK_LWIN) || is_held(VK_RWIN)) && !others.into_iter().any(is_held)
 }

@@ -1,12 +1,16 @@
 //! All data that the bars and panels show.
 
 use crate::apps::{App, Installed};
+use crate::bar::Slot;
 use crate::clipboard::Entry;
 use crate::notifications::Notifications;
 use crate::planner::{Planner, Timer};
 use crate::processes::Usage;
+use crate::rates::Rates;
 use crate::settings::Settings;
+use crate::shelf::Shelf;
 use crate::status::Status;
+use crate::taskband::Mark;
 use crate::update::Update;
 use crate::weather::Weather;
 use crate::{quick, tray};
@@ -25,6 +29,22 @@ pub struct Model {
     pub timer: Option<Timer>,
     pub notifications: Notifications,
     pub installed: Installed,
+    /// What programs show on their buttons.
+    pub marks: Vec<Mark>,
+    /// Order of the programs on all bars since the user changed it.
+    pub slots: Vec<Slot>,
+    pub shelf: Shelf,
+    /// Short name of the language of the keyboard, None with only one.
+    pub keyboard: Option<String>,
+    /// The computer does not fall asleep.
+    pub awake: bool,
+    /// The user turned the game mode on by hand.
+    pub playing: bool,
+    pub rates: Rates,
+    /// Picture for the widget.
+    pub photo: Option<String>,
+    /// Loudness of low to high tones, 0 to 1.
+    pub spectrum: Vec<f32>,
     pub recent: Vec<App>,
     /// The bar starts together with Windows.
     pub autostart: bool,

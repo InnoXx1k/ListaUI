@@ -25,9 +25,12 @@ pub struct Event {
 }
 
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Planner {
     pub todos: Vec<Todo>,
     pub events: Vec<Event>,
+    /// Short notes for the widget.
+    pub notes: Vec<String>,
 }
 
 impl Planner {

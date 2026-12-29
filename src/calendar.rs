@@ -1,5 +1,6 @@
 //! Dates for the calendar panel.
 
+use crate::lang::{is_english, t};
 use serde::{Deserialize, Serialize};
 use windows::Win32::System::SystemInformation::GetLocalTime;
 
@@ -65,6 +66,16 @@ pub fn today() -> Date {
     }
 }
 
+pub fn next_new_year() -> Date {
+    Date {
+        month: Month {
+            year: today().month.year + 1,
+            index: 0,
+        },
+        day: 1,
+    }
+}
+
 /// Minutes since midnight.
 pub fn minute_of_day() -> u16 {
     let now = unsafe { GetLocalTime() };
@@ -88,13 +99,26 @@ impl Date {
     }
 
     pub fn weekday(self) -> &'static str {
-        DAYS[((self.month.first_weekday() + self.day - 1) % 7) as usize]
+        t(DAYS[((self.month.first_weekday() + self.day - 1) % 7) as usize])
+    }
+
+    pub fn is_weekend(self) -> bool {
+        (self.month.first_weekday() + self.day - 1) % 7 > 4
+    }
+
+    /// Days from this day to the other one.
+    pub fn days_to(self, other: Date) -> i32 {
+        let days = |date: Date| date.month.days_since_year_zero() + date.day;
+        days(other) - days(self)
     }
 
     /// "pondělí 28. prosince"
     pub fn text(&self) -> String {
-        let month = MONTHS_IN_DATE[self.month.index as usize];
-        format!("{} {}. {month}", self.weekday(), self.day)
+        let index = self.month.index as usize;
+        if is_english() {
+            return format!("{} {} {}", self.weekday(), self.day, t(MONTHS[index]));
+        }
+        format!("{} {}. {}", self.weekday(), self.day, MONTHS_IN_DATE[index])
     }
 }
 
@@ -108,7 +132,7 @@ impl Month {
     }
 
     pub fn name(self) -> String {
-        format!("{} {}", MONTHS[self.index as usize], self.year)
+        format!("{} {}", t(MONTHS[self.index as usize]), self.year)
     }
 
     pub fn days(self) -> i32 {
@@ -174,5 +198,6 @@ mod tests {
             day: 28,
         };
         assert_eq!(today.text(), "pondělí 28. prosince");
+        assert_eq!(today.days_to(Date::parse("2027-01-01")), 4);
     }
 }

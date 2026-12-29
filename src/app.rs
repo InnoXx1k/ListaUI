@@ -3,35 +3,50 @@
 use crate::apps::{self, APPS_FOLDER, App as Program, Apps, Owner};
 use crate::bar::{self, Bar, Kind, Widget};
 use crate::brightness::Brightness;
-use crate::clipboard::{self, Clipboard};
+use crate::clipboard::{self, Clipboard, Content};
 use crate::desktop::{self, Placement};
+use crate::dialogs::{Dialogs, Question};
+use crate::dragging::{self, Event};
 use crate::graphics::{Graphics, Palette};
-use crate::media::Media;
+use crate::lang::{fill, t};
+use crate::live::Snowfall;
+use crate::media::{Command, Media};
 use crate::model::Model;
 use crate::notifications::Center;
-use crate::panel::{self, Panel};
+use crate::panel::{Panel, Place};
+use crate::photos::Photos;
+use crate::picker::Picker;
 use crate::planner::{Planner, Timer};
 use crate::processes::Processes;
 use crate::quick::Quick;
+use crate::rates::Exchange;
 use crate::screens::{self, Screen};
-use crate::settings::{DesktopWidget, Meter, Placed, Profile, Settings, Side, Tile};
+use crate::settings::{Countdown, DesktopWidget, Meter, Placed, Profile, Settings, Side};
+use crate::shelf::Shelf;
+use crate::spectrum::Spectrum;
 use crate::stats::Loads;
 use crate::status::Status;
 use crate::system::Leave;
+use crate::taskband::{self, Taskband};
 use crate::taskbar_pins;
 use crate::tint::Tint;
 use crate::tray::{self, Click, Tray};
 use crate::update::{Update, Updates};
-use crate::views::menu::{Choice, Row};
+use crate::views::menu::{Choice, Row, part_rows};
 use crate::views::{Action, Details, Page, State, Switch, Tab, quick};
+use crate::wallpaper::Daylight;
 use crate::wallpaper::{self, Motif, Wallpaper};
 use crate::weather::Forecast;
-use crate::{autostart, jump_list, keys, network, sound, system, views, window, windows_list};
+use crate::{
+    autostart, calc, jump_list, keyboard, keys, lang, network, share, sound, system, views, window,
+    windows_list,
+};
 use std::rc::Rc;
 use windows::Win32::Foundation::*;
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VIRTUAL_KEY, VK_MENU,
+    ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VIRTUAL_KEY,
+    VK_ESCAPE, VK_MENU, VK_SHIFT,
 };
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::Result;
@@ -44,6 +59,8 @@ const POLLS_PER_READING: u32 = 5;
 const NOTICE_POLLS: u32 = 50;
 /// An offer of a new version stays for a minute.
 const OFFER_POLLS: u32 = 300;
+/// How long the update is announced: 12 seconds.
+const UPDATED_POLLS: u32 = 60;
 /// How long to wait for the window to paste into: half a second.
 const PASTE_FRAMES: u32 = 30;
 /// How long the pointer waits over a button before a preview opens: 0.4 s.
@@ -66,17 +83,34 @@ pub struct App {
     apps: Apps,
     updates: Updates,
     model: Model,
+    /// Goes before the window that it writes to.
+    _taskband: Taskband,
     tray: Tray,
+    exchange: Exchange,
+    dialogs: Dialogs,
+    photos: Photos,
+    spectrum: Spectrum,
+    snowfall: Snowfall,
+    picker: Option<Picker>,
+    /// The light of our wallpaper.
+    daylight: Daylight,
     /// The installer is running and will close the bar.
     update_offered: bool,
     /// The button of the mouse is still down after a double click on an icon.
     double_click: bool,
     polls: u32,
+    frames: u32,
     screens: Vec<Screen>,
     bars: Vec<Bar>,
     widgets: Vec<desktop::Widget>,
     panel: Option<Panel>,
+    /// List next to the panel, opened by an arrow in it.
+    side: Option<Panel>,
+    /// The user works in the list and not in the panel.
+    in_side: bool,
     menu: Option<Panel>,
+    /// Number of the desktop widget whose menu was opened last.
+    menu_widget: Option<usize>,
     /// A notice and the polls until it goes away.
     notice: Option<(Panel, u32)>,
     /// Volume or brightness and the polls until it goes away.
@@ -103,8 +137,12 @@ impl App {
         let media = Media::start();
         let mut loads = Loads::new();
         let mut settings = Settings::load()?;
+        // Older versions had no guide, but they took over the pinned apps.
+        settings.guide_seen |= settings.took_pins;
         system::free_taskbar_space(&mut settings)?;
+        lang::choose(settings.language);
         let clipboard = Clipboard::load()?;
+        let tray = Tray::new()?;
         let apps = Apps::default();
         apps.refresh();
         keys::enable(&settings);
@@ -126,6 +164,15 @@ impl App {
                 timer: None,
                 notifications: Default::default(),
                 installed: apps.get(),
+                marks: Vec::new(),
+                slots: Vec::new(),
+                shelf: Shelf::load()?,
+                keyboard: None,
+                awake: false,
+                playing: false,
+                rates: Default::default(),
+                photo: None,
+                spectrum: Vec::new(),
                 recent: Vec::new(),
                 autostart: autostart::is_on(),
                 update: Update::Unknown,
@@ -136,17 +183,29 @@ impl App {
             apps,
             updates: Updates::new(),
             processes: Processes::default(),
-            tray: Tray::new()?,
+            _taskband: Taskband::new(&tray)?,
+            tray,
+            exchange: Exchange::default(),
+            dialogs: Dialogs::default(),
+            photos: Photos::default(),
+            spectrum: Spectrum::default(),
+            snowfall: Snowfall::default(),
+            picker: None,
+            daylight: Daylight::now(),
             media,
             loads,
             update_offered: false,
             double_click: false,
             polls: 0,
+            frames: 0,
             screens: Vec::new(),
             bars: Vec::new(),
             widgets: Vec::new(),
             panel: None,
+            side: None,
+            in_side: false,
             menu: None,
+            menu_widget: None,
             notice: None,
             indicator: None,
             hiding_frames: 0,
@@ -164,6 +223,7 @@ impl App {
     pub fn run(&mut self) -> Result<()> {
         self.poll()?;
         self.replace_old_wallpaper()?;
+        self.welcome()?;
         unsafe {
             // Timers without a window: their messages come only to this loop.
             let poll = SetTimer(None, 0, POLL_MS, None);
@@ -192,13 +252,35 @@ impl App {
         };
         let variant = self.model.settings.variant;
         // Windows without a wallpaper has nothing to replace.
-        if (Wallpaper { motif, variant })
-            .is_outdated()
-            .unwrap_or(false)
-        {
+        let light = self.model.settings.time_of_day.then(Daylight::now);
+        let wallpaper = Wallpaper {
+            motif,
+            variant,
+            light,
+        };
+        if wallpaper.is_outdated().unwrap_or(false) {
             self.set_wallpaper(Some(motif))?;
         }
         Ok(())
+    }
+
+    /// The first start shows the guide, the first one after an update tells
+    /// about it.
+    fn welcome(&mut self) -> Result<()> {
+        const VERSION: &str = env!("CARGO_PKG_VERSION");
+        let settings = &mut self.model.settings;
+        let is_new = settings.version != VERSION;
+        let first = !settings.guide_seen;
+        settings.version = VERSION.into();
+        settings.guide_seen = true;
+        settings.save()?;
+        if first && let Some(&screen) = self.screens.first() {
+            self.open_panel(screen, Widget::Guide, Place::Center)
+        } else if is_new {
+            self.show_notice(Details::Updated(0), UPDATED_POLLS)
+        } else {
+            Ok(())
+        }
     }
 
     /// Compares everything with the current state of Windows.
@@ -208,7 +290,8 @@ impl App {
 
         self.tray.stay_first();
 
-        self.gaming = self.model.settings.game_mode && self.screens.iter().any(system::is_covered);
+        let covered = self.screens.iter().any(system::is_covered);
+        self.gaming = self.model.playing || self.model.settings.game_mode && covered;
         let before = self.model.clone();
         // Nobody watches the numbers during a game.
         let rarely = if self.gaming { 5 } else { 1 };
@@ -219,15 +302,21 @@ impl App {
             self.read_usage()?;
             self.follow_colors()?;
             self.follow_taskbar()?;
+            self.follow_daylight()?;
             // Buttons on the bar can wait longer than an open panel.
             let on_bar = self.polls % 50 == 1;
-            if on_bar || matches!(&self.panel, Some(panel) if panel.widget == Widget::Quick) {
+            if on_bar || self.panels().any(Panel::shows_quick) {
                 self.quick.refresh();
             }
         } else {
             self.model.status.refresh_quick(&self.media);
         }
         self.model.tray = self.tray.icons();
+        self.model.marks = taskband::marks();
+        self.model.keyboard = keyboard::language();
+        self.model.rates = self.exchange.get();
+        self.model.photo = self.photos.current(self.model.settings.photos.as_ref());
+        self.take_answers()?;
         self.model.quick = self.quick.get();
         self.model.brightness = self.brightness.get();
         self.clipboard.poll()?;
@@ -250,13 +339,15 @@ impl App {
         for widget in &mut self.widgets {
             widget.update(&windows, &self.model, changed, self.gaming)?;
         }
+        self.snowfall
+            .update(&self.screens, &windows, &self.model, self.gaming)?;
         if let Some((_, polls)) = &mut self.indicator {
             *polls -= 1;
             if *polls == 0 {
                 self.indicator = None;
             }
         }
-        if let Some(panel) = &mut self.panel {
+        for panel in self.panel.iter_mut().chain(&mut self.side) {
             if reading {
                 panel.reload(&self.model)?;
             } else if changed {
@@ -282,7 +373,8 @@ impl App {
         }
         settings.save()?;
         if let Err(error) = result {
-            self.notify(format!("Připnuté aplikace se nepřevzaly: {error}"))?;
+            let text = t("Připnuté aplikace se nepřevzaly: {}");
+            self.notify(fill(text, &[&error.message()]))?;
         }
         Ok(())
     }
@@ -338,11 +430,11 @@ impl App {
     fn follow_time(&mut self) -> Result<()> {
         if self.model.timer.as_mut().is_some_and(Timer::tick) {
             self.model.timer = None;
-            self.notify("Čas vypršel".into())?;
+            self.notify(t("Čas vypršel").into())?;
         }
         if let Some(event) = self.model.planner.starting() {
             self.model.planner.save()?;
-            self.notify(format!("Začíná: {event}"))?;
+            self.notify(fill(t("Začíná: {}"), &[&event]))?;
         }
         if let Some((_, polls)) = &mut self.notice {
             *polls -= 1;
@@ -359,12 +451,21 @@ impl App {
 
     fn show_notice(&mut self, details: Details, polls: u32) -> Result<()> {
         // Without a screen there is nobody to tell.
-        if let Some(&screen) = self.screens.first() {
-            system::sound_alert();
+        if let Some(bar) = self.bars.first() {
+            // The update is announced without a sound.
+            if !matches!(details, Details::Updated(_)) {
+                system::sound_alert();
+            }
             let graphics = self.graphics.clone();
-            let widget = Widget::Notice;
-            let place = middle_above_bar(&screen);
-            let panel = Panel::open(graphics, screen, widget, place, details, &self.model)?;
+            let (screen, place) = (bar.screen, Place::Bar(bar.middle()));
+            let panel = Panel::open(
+                graphics,
+                screen,
+                Widget::Notice,
+                place,
+                details,
+                &self.model,
+            )?;
             self.notice = Some((panel, polls));
         }
         Ok(())
@@ -378,10 +479,11 @@ impl App {
             panel.state.details = details;
             return panel.rebuild(&self.model);
         }
-        if let Some(screen) = self.screen_with_pointer() {
+        if let Some(index) = self.bar_with_pointer() {
             let graphics = self.graphics.clone();
             let widget = Widget::Indicator;
-            let place = middle_above_bar(&screen);
+            let bar = &self.bars[index];
+            let (screen, place) = (bar.screen, Place::Bar(bar.middle()));
             let panel = Panel::open(graphics, screen, widget, place, details, &self.model)?;
             self.indicator = Some((panel, INDICATOR_POLLS));
         }
@@ -418,7 +520,7 @@ impl App {
     fn follow_preview(&mut self) -> Result<()> {
         let hovered = self.bars.iter().find_map(|bar| {
             let window = bar.hovered_window()?;
-            Some((bar.screen, bar.middle_of(Kind::App(window))?, window))
+            Some((bar.screen, bar.place_of(Kind::App(window))?, window))
         });
         if !self.model.settings.previews || self.panel.is_some() || self.menu.is_some() {
             self.preview = None;
@@ -439,13 +541,13 @@ impl App {
                 self.preview = None;
             }
         }
-        if let Some((screen, middle, window)) = hovered
+        if let Some((screen, button, window)) = hovered
             && matches!(self.hovered, Some((_, FRAMES_TO_PREVIEW)))
         {
             let details = Details::Preview(windows_list::describe(window));
             let graphics = self.graphics.clone();
             let widget = Widget::Preview;
-            let place = (middle, panel::above_bar(&screen));
+            let place = Place::Bar(button);
             let panel = Panel::open(graphics, screen, widget, place, details, &self.model)?;
             self.preview = Some((panel, window, 0));
         }
@@ -471,7 +573,7 @@ impl App {
             let details = Details::Switcher { windows, space };
             let graphics = self.graphics.clone();
             let widget = Widget::Switcher;
-            let place = middle_above_bar(&screen);
+            let place = Place::Center;
             let panel = Panel::open(graphics, screen, widget, place, details, &self.model)?;
             self.preview = None;
             self.switcher = Some(panel);
@@ -512,12 +614,8 @@ impl App {
         if palette != self.graphics.palette.replace(palette) {
             self.bars.iter_mut().for_each(Bar::refresh);
             self.widgets.iter_mut().for_each(desktop::Widget::refresh);
-            if let Some(panel) = &mut self.panel {
-                panel.refresh();
-            }
-            if let Some(menu) = &mut self.menu {
-                menu.refresh();
-            }
+            let panels = self.panel.iter_mut().chain(&mut self.side);
+            panels.chain(&mut self.menu).for_each(Panel::refresh);
         }
         Ok(())
     }
@@ -526,7 +624,7 @@ impl App {
     fn follow_screens(&mut self) -> Result<()> {
         let screens = screens::all();
         if screens != self.screens {
-            self.panel = None;
+            self.close_panels();
             self.menu = None;
             self.preview = None;
             self.indicator = None;
@@ -550,18 +648,15 @@ impl App {
             self.animate_bars()?;
             self.follow_preview()?;
         }
-        if self.menu.as_mut().is_some_and(Panel::is_abandoned) {
-            self.menu = None;
-        }
-        // Start stays open under its menu.
-        if self.menu.is_none() && self.panel.as_mut().is_some_and(Panel::is_abandoned) {
-            self.panel = None;
-        }
+        self.follow_files()?;
+        self.follow_picker()?;
+        self.close_abandoned();
         self.paste_when_ready();
         let passing = self.notice.iter_mut().chain(&mut self.indicator);
         let passing = passing.map(|(panel, _)| panel);
         let preview = self.preview.iter_mut().map(|(panel, ..)| panel);
-        let panels = self.panel.iter_mut().chain(&mut self.menu);
+        let panels = self.panel.iter_mut().chain(&mut self.side);
+        let panels = panels.chain(&mut self.menu);
         for panel in panels
             .chain(passing)
             .chain(preview)
@@ -572,15 +667,79 @@ impl App {
         Ok(())
     }
 
+    /// A click elsewhere closes what is open. A list belongs to its panel and a
+    /// menu to both, so work in one of them keeps the others.
+    fn close_abandoned(&mut self) {
+        let active = unsafe { GetForegroundWindow() };
+        if self.menu.as_mut().is_some_and(Panel::is_abandoned) {
+            self.menu = None;
+        }
+        let in_ours = self.panels().any(|panel| panel.hwnd == active);
+        if self.menu.is_none() && !in_ours && self.panel.as_mut().is_some_and(Panel::is_abandoned) {
+            self.close_panels();
+        }
+    }
+
+    /// The open panel and the list next to it.
+    fn panels(&self) -> impl Iterator<Item = &Panel> {
+        self.panel.iter().chain(&self.side)
+    }
+
+    fn close_panels(&mut self) {
+        self.side = None;
+        self.panel = None;
+        self.in_side = false;
+    }
+
+    /// Closes only the list, so that the panel can be used further.
+    fn close_side(&mut self) {
+        if let Some(panel) = &self.panel {
+            // Allowed while our list is still active.
+            system::bring_to_front(panel.hwnd);
+        }
+        self.side = None;
+        self.in_side = false;
+    }
+
+    /// The panel that the user works in.
+    fn current(&mut self) -> &mut Option<Panel> {
+        if self.in_side {
+            &mut self.side
+        } else {
+            &mut self.panel
+        }
+    }
+
     fn animate_bars(&mut self) -> Result<()> {
         for bar in &mut self.bars {
             let preview = self.preview.iter().map(|(panel, ..)| panel);
-            let mut opened = self.panel.iter().chain(&self.menu).chain(preview);
+            let panels = self.panel.iter().chain(&self.side);
+            let mut opened = panels.chain(&self.menu).chain(preview);
             let in_use = opened.any(|panel| panel.keeps_bar(&bar.screen));
             bar.animate(&self.model, in_use)?;
         }
+        // The bars of the music widget move with every second frame.
+        self.frames = self.frames.wrapping_add(1);
+        let even = self.frames.is_multiple_of(2);
+        let plays = |widget: &desktop::Widget| {
+            widget.kind == DesktopWidget::Visualizer && widget.is_visible()
+        };
+        self.spectrum.want(self.widgets.iter().any(plays));
         for widget in &mut self.widgets {
+            if even && plays(widget) {
+                self.model.spectrum = self.spectrum.get();
+                widget.rebuild(&self.model)?;
+            }
             widget.animate()?;
+        }
+        if even {
+            self.snowfall.draw()?;
+        }
+        if let Some((panel, _)) = &mut self.notice
+            && let Details::Updated(frame) = &mut panel.state.details
+        {
+            *frame += 1;
+            panel.rebuild(&self.model)?;
         }
         Ok(())
     }
@@ -608,6 +767,7 @@ impl App {
             return match msg.message {
                 keys::OPEN_START => self.open_from_keyboard(Widget::Start),
                 keys::OPEN_CLIPBOARD => self.open_from_keyboard(Widget::Clipboard),
+                keys::OPEN_NUMBER => self.open_number(msg.wParam.0),
                 keys::SWITCH_NEXT => self.switch(1),
                 keys::SWITCH_BACK => self.switch(-1),
                 keys::SWITCH_CANCEL => {
@@ -629,6 +789,12 @@ impl App {
             match msg.message {
                 WM_MOUSEMOVE => panel.mouse_move(point(msg.lParam), &self.brightness),
                 WM_MOUSELEAVE => panel.mouse_leave(),
+                // The middle button closes the window in the preview.
+                WM_MBUTTONUP => {
+                    if let Details::Preview(window) = &panel.state.details {
+                        windows_list::close(window.hwnd);
+                    }
+                }
                 WM_LBUTTONUP => {
                     let (widget, action) = (panel.widget, panel.action_at(point(msg.lParam)));
                     self.close_passing(widget);
@@ -641,6 +807,9 @@ impl App {
             }
             return Ok(());
         }
+        if self.picker.as_ref().is_some_and(|one| one.hwnd == msg.hwnd) {
+            return self.handle_picker(msg);
+        }
         if self.menu.as_ref().is_some_and(|menu| menu.hwnd == msg.hwnd) {
             return self.handle_menu(msg);
         }
@@ -650,7 +819,8 @@ impl App {
         }
         if let Some(index) = self.bars.iter().position(|bar| bar.hwnd == msg.hwnd) {
             self.handle_bar(index, msg)
-        } else if self.panel.as_ref().is_some_and(|p| p.hwnd == msg.hwnd) {
+        } else if self.panels().any(|panel| panel.hwnd == msg.hwnd) {
+            self.in_side = self.side.as_ref().is_some_and(|p| p.hwnd == msg.hwnd);
             self.handle_panel(msg)
         } else if let Some(index) = self.widgets.iter().position(|w| w.hwnd == msg.hwnd) {
             self.handle_widget(index, msg)
@@ -680,8 +850,20 @@ impl App {
             }
         }
         let bar = &mut self.bars[index];
-        let (x, _) = point(msg.lParam);
-        if let Some(kind @ Kind::Tray(key)) = bar.kind_at(x) {
+        let point = point(msg.lParam);
+        if msg.message == WM_MOUSEMOVE && bar.drag(point) {
+            self.model.slots = bar.slots(&self.model);
+            self.model.settings.bar_order = bar.names(&self.model);
+            return Ok(());
+        }
+        if msg.message == WM_LBUTTONUP {
+            let _ = unsafe { ReleaseCapture() };
+            if bar.release() {
+                return self.keep_order(index);
+            }
+        }
+        let kind = bar.kind_at(point);
+        if let Some(kind @ Kind::Tray(key)) = kind {
             let click = match msg.message {
                 WM_LBUTTONUP if std::mem::take(&mut self.double_click) => return Ok(()),
                 WM_LBUTTONUP => Some(Click::Left),
@@ -695,58 +877,231 @@ impl App {
             }
         }
         match msg.message {
-            WM_MOUSEMOVE => bar.hover(Some(x)),
+            WM_MOUSEMOVE => bar.hover(Some(point)),
             WM_MOUSELEAVE => bar.hover(None),
-            WM_LBUTTONUP => match bar.kind_at(x) {
-                Some(Kind::App(window)) => windows_list::toggle(window),
-                Some(Kind::Pinned(number)) => {
-                    if let Some(app) = self.pinned(number) {
-                        system::open(&app.path);
+            WM_LBUTTONDOWN => {
+                bar.press(point);
+                unsafe { SetCapture(msg.hwnd) };
+            }
+            WM_LBUTTONUP => match kind {
+                Some(Kind::App(window)) => {
+                    // As on the Windows taskbar, Shift opens another window.
+                    if keys::is_held(VK_SHIFT) {
+                        self.open_again(index, window);
+                    } else {
+                        windows_list::toggle(window);
                     }
                 }
+                Some(Kind::Pinned(number)) => self.open_pinned(number),
                 // Handled above.
                 Some(Kind::Tray(_)) => {}
-                Some(Kind::Widget(widget)) => {
-                    let middle = bar.middle_of(Kind::Widget(widget));
-                    self.toggle_panel(index, widget, middle)?;
-                }
+                Some(Kind::Widget(Widget::Corner)) => system::show_desktop(),
+                Some(Kind::Widget(Widget::Keyboard)) => keyboard::next(),
+                Some(kind @ Kind::Widget(widget)) => self.toggle_panel(index, widget, kind)?,
                 Some(kind @ Kind::Tile(tile)) => {
-                    let (screen, middle) = (bar.screen, bar.middle_of(kind));
-                    self.click_tile(tile, screen, middle)?;
+                    let look = quick::look(tile, &self.model);
+                    match quick::panel_of(&look) {
+                        Some(widget) => self.toggle_panel(index, widget, kind)?,
+                        None => self.perform(look.action)?,
+                    }
                 }
                 None => {}
             },
+            WM_MBUTTONUP => match kind {
+                Some(Kind::App(window)) => self.open_again(index, window),
+                Some(Kind::Pinned(number)) => self.open_pinned(number),
+                Some(Kind::Widget(Widget::Sound)) => self.perform(Action::ToggleMute)?,
+                Some(Kind::Widget(Widget::Music)) => {
+                    self.perform(Action::Media(Command::PlayPause))?;
+                }
+                _ => {}
+            },
             WM_MOUSEWHEEL => {
                 // Unlike the other messages, this one has screen coordinates.
-                let x = x - bar.screen.rect.left;
-                if bar.kind_at(x) == Some(Kind::Widget(Widget::Sound)) {
+                let origin = bar.rect();
+                let point = (point.0 - origin.left, point.1 - origin.top);
+                if bar.kind_at(point) == Some(Kind::Widget(Widget::Sound)) {
                     self.change_volume((msg.wParam.0 >> 16) as i16);
                 }
             }
-            WM_RBUTTONUP => {
-                let kind = bar.kind_at(x);
-                self.show_menu(index, kind)?;
-            }
+            WM_RBUTTONUP => self.show_menu(index, kind)?,
             _ => {}
         }
         Ok(())
     }
 
-    /// Wi-Fi and Bluetooth open their list, the rest does the same as in the
-    /// quick settings.
-    fn click_tile(&mut self, tile: Tile, screen: Screen, middle: Option<i32>) -> Result<()> {
-        let page = match tile {
-            Tile::Wifi => quick::Page::Wifi,
-            Tile::Bluetooth => quick::Page::Bluetooth,
-            _ => return self.perform(quick::look(tile, &self.model).action),
+    /// Remembers how the user arranged the buttons. All bars look the same.
+    fn keep_order(&mut self, index: usize) -> Result<()> {
+        let bar = &self.bars[index];
+        let (slots, names) = (bar.slots(&self.model), bar.names(&self.model));
+        let settings = &mut self.model.settings;
+        settings.bar_order = names;
+        settings.bar_pins.sort_by_key(|app| {
+            let program = Kind::Pinned(bar::pin_number(app));
+            slots.iter().position(|slot| slot.program == program)
+        });
+        self.model.slots = slots;
+        self.model.settings.save()
+    }
+
+    /// Another window of a running program.
+    fn open_again(&self, index: usize, window: HWND) {
+        let owner = self.bars[index].owner_of(window);
+        system::open(&self.program(&owner).path);
+    }
+
+    fn open_pinned(&self, number: u64) {
+        if let Some(app) = self.pinned(number) {
+            system::open(&app.path);
+        }
+    }
+
+    /// Windows and a digit: the first nine programs on the bar.
+    fn open_number(&mut self, number: usize) -> Result<()> {
+        let Some(bar) = self.bars.first() else {
+            return Ok(());
         };
-        self.panel = None;
-        if let Some(middle) = middle {
-            self.open_panel(screen, Widget::Quick, middle)?;
-            self.perform(Action::ShowQuick(page))?;
-            if let Some(panel) = &mut self.panel {
-                panel.reload(&self.model)?;
+        let owner = |kind| match kind {
+            Kind::App(window) => bar.owner_of(window),
+            _ => Owner::default(),
+        };
+        // Windows of one program next to each other count as one.
+        let mut programs: Vec<Vec<Kind>> = Vec::new();
+        for slot in bar.slots(&self.model) {
+            match programs.last_mut() {
+                Some(last)
+                    if matches!(slot.kind, Kind::App(_)) && owner(last[0]) == owner(slot.kind) =>
+                {
+                    last.push(slot.kind);
+                }
+                _ => programs.push(vec![slot.kind]),
             }
+        }
+        match programs.get(number).map(Vec::as_slice) {
+            Some([Kind::Pinned(number)]) => self.open_pinned(*number),
+            Some([Kind::App(window)]) => windows_list::toggle(*window),
+            // More windows take turns.
+            Some(windows) => {
+                let active = |kind: &Kind| matches!(kind, Kind::App(window) if windows_list::is_active(*window));
+                let next = windows.iter().position(active).map_or(0, |index| index + 1);
+                if let Kind::App(window) = windows[next % windows.len()] {
+                    windows_list::activate(window);
+                }
+            }
+            None => {}
+        }
+        Ok(())
+    }
+
+    /// Files dragged over the bar or dropped on it.
+    fn follow_files(&mut self) -> Result<()> {
+        for event in dragging::events() {
+            match event {
+                Event::Over(window, point) => {
+                    self.model.shelf.offered = true;
+                    for bar in &mut self.bars {
+                        let kind = (bar.hwnd == window).then(|| bar.kind_on_screen(point));
+                        bar.aim(kind.flatten().filter(|kind| takes_files(*kind)));
+                    }
+                }
+                Event::Left => {
+                    self.model.shelf.offered = false;
+                    self.bars.iter_mut().for_each(|bar| bar.aim(None));
+                }
+                Event::Dropped(window, point, files) => self.drop_files(window, point, files)?,
+            }
+        }
+        Ok(())
+    }
+
+    fn drop_files(&mut self, window: HWND, point: (i32, i32), files: Vec<String>) -> Result<()> {
+        let bar = self.bars.iter().find(|bar| bar.hwnd == window);
+        let kind = bar.and_then(|bar| Some((bar, bar.kind_on_screen(point)?)));
+        let program = match kind {
+            Some((bar, Kind::App(window))) => Some(self.program(&bar.owner_of(window))),
+            Some((_, Kind::Pinned(number))) => self.pinned(number).cloned(),
+            _ => None,
+        };
+        let result = match program {
+            Some(program) => program.open_files(&files),
+            // Anywhere else they wait on the shelf.
+            None => {
+                self.model.shelf.add(files);
+                self.model.shelf.save()
+            }
+        };
+        match result {
+            Ok(()) => Ok(()),
+            Err(error) => self.notify_failure(&error),
+        }
+    }
+
+    fn notify_failure(&mut self, error: &windows::core::Error) -> Result<()> {
+        self.notify(fill(t("Nepovedlo se: {}"), &[&error.message()]))
+    }
+
+    /// What the user chose in dialogs of Windows.
+    fn take_answers(&mut self) -> Result<()> {
+        for (question, path) in self.dialogs.answers() {
+            let result = match question {
+                Question::PhotoFolder => {
+                    self.model.settings.photos = Some(path);
+                    self.model.settings.save()
+                }
+                Question::SaveTheme => share::save(&self.model.settings, &path),
+                Question::OpenTheme => self.use_theme(&path),
+            };
+            if let Err(error) = result {
+                self.notify_failure(&error)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn use_theme(&mut self, path: &str) -> Result<()> {
+        let motif = share::load(&mut self.model.settings, path)?;
+        self.model.settings.save()?;
+        if let Some(motif) = motif {
+            self.set_wallpaper(Some(motif))?;
+        }
+        self.follow_colors()?;
+        self.rebuild_bars()?;
+        self.rebuild_widgets()
+    }
+
+    /// The light in our wallpaper changes a few times a day.
+    fn follow_daylight(&mut self) -> Result<()> {
+        let now = Daylight::now();
+        let changed = std::mem::replace(&mut self.daylight, now) != now;
+        match self.model.settings.motif {
+            Some(motif) if changed && self.model.settings.time_of_day => {
+                self.set_wallpaper(Some(motif))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// The picker shows the colour under the pointer.
+    fn follow_picker(&mut self) -> Result<()> {
+        match &mut self.picker {
+            Some(picker) => picker.follow(&self.model),
+            None => Ok(()),
+        }
+    }
+
+    fn handle_picker(&mut self, msg: &MSG) -> Result<()> {
+        let escape = msg.message == WM_KEYDOWN && msg.wParam.0 == VK_ESCAPE.0 as usize;
+        match msg.message {
+            WM_LBUTTONUP => {
+                if let Some(picker) = self.picker.take() {
+                    let text = quick::hex(picker.color());
+                    clipboard::write(picker.hwnd, &Content::Text(text.clone()))?;
+                    self.notify(fill(t("Zkopírováno: {}"), &[&text]))?;
+                }
+            }
+            WM_RBUTTONUP => self.picker = None,
+            _ if escape => self.picker = None,
+            _ => {}
         }
         Ok(())
     }
@@ -774,14 +1129,22 @@ impl App {
             WM_RBUTTONUP => {
                 let (screen, rows) = (
                     widget.screen,
-                    views::desktop::menu(widget.kind, widget.side),
+                    views::desktop::menu(widget.kind, widget.side, &self.model.settings),
                 );
-                self.panel.take_if(|panel| !panel.is_window());
+                self.close_passing_panels();
+                self.menu_widget = Some(index);
                 self.open_menu_at_pointer(screen, rows)?;
             }
             _ => {}
         }
         Ok(())
+    }
+
+    /// Settings stay open like any window.
+    fn close_passing_panels(&mut self) {
+        if self.panel.as_ref().is_some_and(|panel| !panel.is_window()) {
+            self.close_panels();
+        }
     }
 
     fn handle_menu(&mut self, msg: &MSG) -> Result<()> {
@@ -819,17 +1182,30 @@ impl App {
         if let Action::Choose(choice) = action
             && let Err(error) = self.choose(choice, screen)
         {
-            self.notify(format!("Nepovedlo se: {error}"))?;
+            self.notify_failure(&error)?;
         }
         self.rebuild_panel()
     }
 
     fn handle_panel(&mut self, msg: &MSG) -> Result<()> {
-        let Some(panel) = &mut self.panel else {
+        let panel = if self.in_side {
+            &mut self.side
+        } else {
+            &mut self.panel
+        };
+        let Some(panel) = panel else {
             return Ok(());
         };
         match msg.message {
-            WM_MOUSEMOVE => panel.mouse_move(point(msg.lParam), &self.brightness),
+            WM_MOUSEMOVE => {
+                panel.mouse_move(point(msg.lParam), &self.brightness);
+                if let Some(file) = panel.pulled_out(point(msg.lParam)) {
+                    // Waits until the user drops the file somewhere.
+                    if let Err(error) = dragging::drag_out(msg.hwnd, &file) {
+                        self.notify_failure(&error)?;
+                    }
+                }
+            }
             WM_MOUSELEAVE => panel.mouse_leave(),
             WM_LBUTTONDOWN => panel.mouse_down(point(msg.lParam), &self.brightness),
             WM_LBUTTONDBLCLK => match panel.action_at(point(msg.lParam)) {
@@ -845,13 +1221,15 @@ impl App {
                     self.perform(action)?;
                 }
                 self.model.status.refresh_quick(&self.media);
-                if let Some(panel) = &mut self.panel {
+                for panel in self.panel.iter_mut().chain(&mut self.side) {
                     panel.reload(&self.model)?;
                 }
             }
             WM_RBUTTONUP => match panel.action_at(point(msg.lParam)) {
                 Some(Action::Tray(key)) => self.click_in_panel(key, Click::Right)?,
-                Some(Action::Launch(path)) => self.show_program_menu(&path)?,
+                Some(Action::Launch(path) | Action::DragOut(path)) => {
+                    self.show_program_menu(&path)?;
+                }
                 _ => {}
             },
             WM_MOUSEWHEEL => {
@@ -869,6 +1247,10 @@ impl App {
             WM_CHAR => {
                 if let Some(letter) = char::from_u32(msg.wParam.0 as u32) {
                     panel.type_letter(letter);
+                    if calc::needs_rates(&panel.state.input) {
+                        self.exchange.refresh();
+                        self.model.rates = self.exchange.get();
+                    }
                     panel.rebuild(&self.model)?;
                 }
             }
@@ -881,7 +1263,7 @@ impl App {
     fn perform(&mut self, action: Action) -> Result<()> {
         match self.try_to_perform(action) {
             Ok(()) => Ok(()),
-            Err(error) => self.notify(format!("Nepovedlo se: {error}")),
+            Err(error) => self.notify_failure(&error),
         }
     }
 
@@ -889,35 +1271,114 @@ impl App {
         match action {
             Action::Volume | Action::AppVolume(_) | Action::Brightness => {}
             Action::UseOutput(id) => sound::use_output(&id)?,
-            Action::ShowQuick(page) => {
-                if page == quick::Page::Wifi {
-                    network::scan();
-                }
-                if let Some(panel) = &mut self.panel {
-                    panel.state.change(action);
-                }
-            }
-            Action::SetWireless(what, on) => {
-                self.quick.set(what, on);
+            Action::SetPart(part, on) => {
+                self.quick.set(part, on);
                 self.model.quick = self.quick.get();
             }
+            Action::SetRate(rate) => self.quick.set_rate(rate),
+            Action::Project(projection) => self.quick.project(projection),
+            Action::ToggleAwake => {
+                self.model.awake = !self.model.awake;
+                system::keep_awake(self.model.awake);
+            }
+            Action::TogglePlaying => self.model.playing = !self.model.playing,
+            Action::PickColor => {
+                self.close_panels();
+                self.picker = Some(Picker::open(self.graphics.clone(), &self.model)?);
+            }
+            Action::ShowDesktop => {
+                self.close_panels();
+                system::show_desktop();
+            }
             Action::PinTile(tile) => {
-                let tiles = &mut self.model.settings.tiles;
-                if tiles.contains(&tile) {
-                    tiles.retain(|pinned| *pinned != tile);
+                tile.toggle(&mut self.model.settings.tiles);
+                self.model.settings.save()?;
+            }
+            Action::ChooseTile(tile) => {
+                tile.toggle(&mut self.model.settings.quick_tiles);
+                self.model.settings.save()?;
+            }
+            Action::ShowPanel(widget) => self.toggle_side(widget)?,
+            Action::DragOut(path) => system::open(&path),
+            Action::TakeFromShelf(index) => {
+                self.model.shelf.files.remove(index);
+                self.model.shelf.save()?;
+            }
+            Action::ClearShelf => {
+                self.model.shelf.files.clear();
+                self.model.shelf.save()?;
+            }
+            Action::SetEdge(edge) => {
+                self.model.settings.edge = edge;
+                self.model.settings.save()?;
+                self.rebuild_bars()?;
+                self.arrange_widgets()?;
+            }
+            Action::SetLanguage(language) => {
+                self.model.settings.language = language;
+                self.model.settings.save()?;
+                lang::choose(language);
+                self.rebuild_widgets()?;
+            }
+            Action::SetLive(live) => {
+                self.model.settings.live = live;
+                self.model.settings.save()?;
+            }
+            Action::ToggleTimeOfDay => {
+                let settings = &mut self.model.settings;
+                settings.time_of_day = !settings.time_of_day;
+                match settings.motif {
+                    Some(motif) => self.set_wallpaper(Some(motif))?,
+                    None => settings.save()?,
+                }
+            }
+            Action::SaveTheme => self.dialogs.ask(Question::SaveTheme),
+            Action::LoadTheme => self.dialogs.ask(Question::OpenTheme),
+            Action::ChoosePhotos => self.dialogs.ask(Question::PhotoFolder),
+            Action::OpenWidget(kind) => {
+                self.menu_widget = self.widgets.iter().position(|widget| widget.kind == kind);
+                if let Some(widget) = views::extras::panel_of(kind) {
+                    self.open_beside_widget(widget)?;
+                }
+            }
+            Action::ShowGuide => {
+                if let Some(screen) = self.panel.as_ref().map(|panel| panel.screen) {
+                    self.close_panels();
+                    self.open_panel(screen, Widget::Guide, Place::Center)?;
+                }
+            }
+            Action::ChooseDate(date) => {
+                let text = self.input().trim().to_string();
+                let settings = &mut self.model.settings;
+                let old = settings.countdown.take().map(|countdown| countdown.name);
+                let name = if text.is_empty() {
+                    old.unwrap_or_default()
                 } else {
-                    // In the same order as in the panel.
-                    *tiles = Tile::ALL
-                        .into_iter()
-                        .filter(|one| *one == tile || tiles.contains(one))
-                        .collect();
+                    text
+                };
+                settings.countdown = Some(Countdown { name, date });
+                settings.save()?;
+                self.refresh_widgets()?;
+            }
+            Action::DeleteNote(index) => {
+                self.model.planner.notes.remove(index);
+                self.model.planner.save()?;
+                self.refresh_widgets()?;
+            }
+            Action::PinApp(app) => {
+                let pinned = &mut self.model.settings.pinned;
+                if pinned.contains(&app) {
+                    pinned.retain(|known| *known != app);
+                } else {
+                    pinned.push(app);
                 }
                 self.model.settings.save()?;
             }
-            Action::ShowPanel(widget) => {
-                if let Some(panel) = self.panel.take() {
-                    self.open_panel(panel.screen, widget, panel.middle())?;
+            Action::CopyText(text) => {
+                if let Some(panel) = &self.panel {
+                    clipboard::write(panel.hwnd, &Content::Text(text))?;
                 }
+                self.close_panels();
             }
             Action::ShowWindow(window) => windows_list::activate(window),
             Action::CloseWindow(window) => windows_list::close(window),
@@ -944,7 +1405,8 @@ impl App {
                 }
                 self.model.settings.save()?;
             }
-            Action::Close => self.panel = None,
+            Action::Close if self.in_side => self.close_side(),
+            Action::Close => self.close_panels(),
             Action::SetTheme(theme) => {
                 self.model.settings.theme = theme;
                 self.model.settings.save()?;
@@ -956,7 +1418,7 @@ impl App {
                 self.model.settings.save()?;
                 keys::enable(&self.model.settings);
                 self.follow_colors()?;
-                if switch == Switch::Autohide {
+                if matches!(switch, Switch::Autohide | Switch::ShowCorner) {
                     self.rebuild_bars()?;
                 }
             }
@@ -1008,7 +1470,7 @@ impl App {
             }
             Action::StartTimer => {
                 if let Some(Details::Home { minutes, .. }) = self.details() {
-                    self.model.timer = Some(Timer::start(*minutes as u64));
+                    self.model.timer = Some(Timer::start(minutes as u64));
                 }
             }
             Action::StopTimer => self.model.timer = None,
@@ -1042,16 +1504,17 @@ impl App {
                 self.model.settings.save()?;
             }
             Action::Launch(target) => {
-                self.panel = None;
+                self.close_panels();
                 system::open(&target);
             }
             Action::Leave(how) => {
-                self.panel = None;
+                self.close_panels();
                 system::leave(how)?;
             }
             Action::OpenSettings => {
-                if let Some(screen) = self.panel.take().map(|panel| panel.screen) {
-                    self.open_panel(screen, Widget::Settings, 0)?;
+                if let Some(screen) = self.panel.as_ref().map(|panel| panel.screen) {
+                    self.close_panels();
+                    self.open_panel(screen, Widget::Settings, Place::Center)?;
                 }
             }
             Action::Paste(id) => {
@@ -1067,7 +1530,10 @@ impl App {
             Action::Delete(id) => self.clipboard.delete(id)?,
             // The rest only changes what the open panel shows.
             action => {
-                if let Some(panel) = &mut self.panel {
+                if matches!(action, Action::ChooseTiles(_)) {
+                    self.close_side();
+                }
+                if let Some(panel) = self.current() {
                     panel.state.change(action);
                 }
                 self.read_usage()?;
@@ -1077,34 +1543,63 @@ impl App {
         Ok(())
     }
 
-    fn details(&self) -> Option<&Details> {
-        self.panel.as_ref().map(|panel| &panel.state.details)
+    fn details(&mut self) -> Option<Details> {
+        let panel = self.current().as_ref();
+        panel.map(|panel| panel.state.details.clone())
+    }
+
+    fn input(&mut self) -> &str {
+        let panel = self.current().as_ref();
+        panel.map_or("", |panel| &panel.state.input)
     }
 
     fn rebuild_panel(&mut self) -> Result<()> {
-        match &mut self.panel {
-            Some(panel) => panel.rebuild(&self.model),
-            None => Ok(()),
+        for panel in self.panel.iter_mut().chain(&mut self.side) {
+            panel.rebuild(&self.model)?;
         }
+        Ok(())
     }
 
     fn clear_input(&mut self) {
-        if let Some(panel) = &mut self.panel {
+        if let Some(panel) = self.current() {
             panel.state.input.clear();
         }
     }
 
+    /// The widgets show what the user wrote at once.
+    fn refresh_widgets(&mut self) -> Result<()> {
+        for widget in &mut self.widgets {
+            widget.rebuild(&self.model)?;
+        }
+        Ok(())
+    }
+
     /// Adds or finds what the user wrote, depending on the panel.
     fn submit(&mut self) -> Result<()> {
-        let Some(State { details, input, .. }) = self.panel.as_ref().map(|panel| &panel.state)
-        else {
+        let Some(panel) = self.current() else {
             return Ok(());
         };
+        let State { details, input, .. } = &panel.state;
+        let (widget, details, input) = (panel.widget, details.clone(), input.clone());
         let text = input.trim();
         if text.is_empty() {
             return Ok(());
         }
-        match details {
+        match &details {
+            _ if widget == Widget::Notes => {
+                self.model.planner.notes.push(text.to_string());
+                self.refresh_widgets()?;
+            }
+            Details::Countdown { .. } => {
+                let settings = &mut self.model.settings;
+                let date = settings.countdown.as_ref().map(|countdown| countdown.date);
+                let name = text.to_string();
+                let date = date.unwrap_or_else(crate::calendar::next_new_year);
+                settings.countdown = Some(Countdown { name, date });
+                settings.save()?;
+                self.clear_input();
+                return self.refresh_widgets();
+            }
             Details::Home {
                 tab: Tab::Todos, ..
             } => self.model.planner.add_todo(text),
@@ -1132,7 +1627,7 @@ impl App {
         };
         clipboard::write(panel.hwnd, &entry.content)?;
         let previous = panel.previous;
-        self.panel = None;
+        self.close_panels();
         Ok(Some(previous))
     }
 
@@ -1153,7 +1648,9 @@ impl App {
         self.widgets.sort_by_key(|widget| widget.side.is_some());
         for widget in &mut self.widgets {
             if let Some(side) = widget.side {
-                let position = desktop::aligned(side, widget.pixels(), &widget.screen, &placed);
+                let free = bar::free_space(&widget.screen, self.model.settings.edge);
+                let position =
+                    desktop::aligned(side, widget.pixels(), free, &widget.screen, &placed);
                 widget.move_to(position, &self.model)?;
             }
             placed.push(widget.place());
@@ -1189,7 +1686,12 @@ impl App {
                 });
                 if let Some((width, height)) = sizes.max_by_key(|(width, _)| *width) {
                     let variant = settings.variant;
-                    let wallpaper = Wallpaper { motif, variant };
+                    let light = settings.time_of_day.then(Daylight::now);
+                    let wallpaper = Wallpaper {
+                        motif,
+                        variant,
+                        light,
+                    };
                     wallpaper.use_on_desktop(width as usize, height as usize);
                 }
             }
@@ -1207,9 +1709,9 @@ impl App {
     fn rebuild_bars(&mut self) -> Result<()> {
         self.bars.clear();
         for &screen in &self.screens {
-            let autohide = self.model.settings.autohide;
+            let graphics = self.graphics.clone();
             self.bars
-                .push(Bar::new(self.graphics.clone(), screen, autohide)?);
+                .push(Bar::new(graphics, screen, &self.model.settings)?);
         }
         Ok(())
     }
@@ -1222,58 +1724,89 @@ impl App {
     }
 
     /// The same button closes its panel, another one replaces it.
-    /// `middle` is None for a panel without a button on the bar.
-    fn toggle_panel(&mut self, index: usize, widget: Widget, middle: Option<i32>) -> Result<()> {
-        let screen = self.bars[index].screen;
-        let middle = middle.unwrap_or((screen.rect.left + screen.rect.right) / 2);
-        let was_open = self
-            .panel
-            .take()
-            .is_some_and(|panel| panel.widget == widget && panel.middle() == middle);
+    fn toggle_panel(&mut self, index: usize, widget: Widget, button: Kind) -> Result<()> {
+        let bar = &self.bars[index];
+        // Panels opened from the keyboard may have no button.
+        let place = Place::Bar(bar.place_of(button).unwrap_or(bar.middle()));
+        let screen = bar.screen;
+        let is_open = |panel: &Panel| panel.widget == widget && panel.place == place;
+        let was_open = self.panel.as_ref().is_some_and(is_open);
+        self.close_panels();
         if was_open {
             return Ok(());
         }
-        self.open_panel(screen, widget, middle)
+        self.open_panel(screen, widget, place)
     }
 
-    fn open_panel(&mut self, screen: Screen, widget: Widget, middle: i32) -> Result<()> {
+    fn open_panel(&mut self, screen: Screen, widget: Widget, place: Place) -> Result<()> {
+        self.close_panels();
+        self.panel = Some(self.new_panel(screen, widget, place)?);
+        Ok(())
+    }
+
+    /// Opens the list of a tile next to the panel, at the height of the tile.
+    /// The same arrow closes it again.
+    fn toggle_side(&mut self, widget: Widget) -> Result<()> {
+        let was_open = self.side.as_ref().is_some_and(|side| side.widget == widget);
+        self.close_side();
+        let Some(panel) = self.panel.as_ref().filter(|_| !was_open) else {
+            return Ok(());
+        };
+        let Some(tile) = panel.place_of(&Action::ShowPanel(widget)) else {
+            return Ok(());
+        };
+        let (screen, previous) = (panel.screen, panel.previous);
+        let place = Place::Beside(RECT {
+            top: tile.top,
+            bottom: tile.bottom,
+            ..panel.rect()
+        });
+        let mut side = self.new_panel(screen, widget, place)?;
+        // Pasting goes to the window that was active before both of them.
+        side.previous = previous;
+        self.side = Some(side);
+        Ok(())
+    }
+
+    fn new_panel(&mut self, screen: Screen, widget: Widget, place: Place) -> Result<Panel> {
         match widget {
             Widget::Start | Widget::Search => {
                 self.model.recent = apps::recent_files()?;
                 self.apps.refresh();
             }
             Widget::Clock => self.center.refresh(),
-            Widget::Quick => self.quick.refresh(),
+            Widget::Wifi => {
+                network::scan();
+                self.quick.refresh();
+            }
+            Widget::Quick | Widget::Bluetooth | Widget::Project | Widget::Refresh => {
+                self.quick.refresh()
+            }
             Widget::System => self.model.usage.clear(),
             _ => {}
         }
         let details = Details::first(widget, &self.model);
         let graphics = self.graphics.clone();
-        let place = (middle, panel::above_bar(&screen));
-        let panel = Panel::open(graphics, screen, widget, place, details, &self.model)?;
-        self.panel = Some(panel);
-        Ok(())
+        Panel::open(graphics, screen, widget, place, details, &self.model)
     }
 
     fn screen_with_pointer(&self) -> Option<Screen> {
         let cursor = system::cursor()?;
-        let holds = |screen: &&Screen| {
-            let rect = screen.rect;
-            (rect.left..rect.right).contains(&cursor.x)
-                && (rect.top..rect.bottom).contains(&cursor.y)
-        };
+        let holds = |screen: &&Screen| system::contains(&screen.rect, cursor);
         self.screens.iter().find(holds).copied()
+    }
+
+    fn bar_with_pointer(&self) -> Option<usize> {
+        let screen = self.screen_with_pointer()?;
+        self.bars.iter().position(|bar| bar.screen == screen)
     }
 
     /// Opens on the screen with the pointer.
     fn open_from_keyboard(&mut self, widget: Widget) -> Result<()> {
-        let screen = self.screen_with_pointer();
-        let index = self.bars.iter().position(|bar| Some(bar.screen) == screen);
-        let Some(index) = index else {
-            return Ok(());
-        };
-        let middle = self.bars[index].middle_of(Kind::Widget(widget));
-        self.toggle_panel(index, widget, middle)
+        match self.bar_with_pointer() {
+            Some(index) => self.toggle_panel(index, widget, Kind::Widget(widget)),
+            None => Ok(()),
+        }
     }
 
     fn pinned(&self, number: u64) -> Option<&Program> {
@@ -1282,7 +1815,7 @@ impl App {
     }
 
     fn click_in_panel(&mut self, key: tray::Key, click: Click) -> Result<()> {
-        let Some(panel) = &mut self.panel else {
+        let Some(panel) = self.current() else {
             return Ok(());
         };
         panel.wait_for_program();
@@ -1307,17 +1840,46 @@ impl App {
                 let id = app.id().unwrap_or_default().to_string();
                 self.program_rows(app, &id)
             }
-            _ => self.bar_rows(),
+            kind => {
+                let mut rows = part_rows(kind, &self.model);
+                if !rows.is_empty() {
+                    rows.push(Row::Line);
+                }
+                rows.extend(self.bar_rows());
+                rows
+            }
         };
-        self.panel.take_if(|panel| !panel.is_window());
-        self.open_menu_at_pointer(screen, rows)
+        let button = kind.and_then(|kind| bar.place_of(kind));
+        self.close_passing_panels();
+        match button {
+            Some(button) => self.open_menu(screen, rows, Place::Bar(button)),
+            None => self.open_menu_at_pointer(screen, rows),
+        }
     }
 
+    /// What every menu of the bar ends with.
     fn bar_rows(&self) -> Vec<Row> {
         let settings = &self.model.settings;
         let mut rows = Vec::new();
+        // Hidden parts must be easy to bring back.
+        let parts = [
+            Switch::ShowMeters,
+            Switch::ShowMusic,
+            Switch::ShowSearch,
+            Switch::ShowWeather,
+            Switch::ShowKeyboard,
+            Switch::ShowCorner,
+        ];
+        for switch in parts {
+            if !*switch.of(&mut settings.clone()) {
+                rows.push(Row::Choice(Choice::Part { switch, on: false }));
+            }
+        }
+        if !rows.is_empty() {
+            rows.push(Row::Line);
+        }
         if settings.profiles.len() > 1 {
-            rows.push(Row::Heading("Profil".into()));
+            rows.push(Row::Heading(t("Profil").into()));
             for (index, profile) in settings.profiles.iter().enumerate() {
                 rows.push(Row::Choice(Choice::Profile {
                     index,
@@ -1327,7 +1889,19 @@ impl App {
             }
             rows.push(Row::Line);
         }
-        rows.extend([Choice::Settings, Choice::Quit].map(Row::Choice));
+        rows.extend(
+            [
+                Choice::ShowDesktop,
+                Choice::Page {
+                    symbol: "\u{E9D9}",
+                    name: t("Správce úloh"),
+                    target: "taskmgr.exe",
+                },
+                Choice::Settings,
+                Choice::Quit,
+            ]
+            .map(Row::Choice),
+        );
         rows
     }
 
@@ -1346,10 +1920,7 @@ impl App {
             Leave::ShutDown,
         ];
         let screen = panel.screen;
-        let place = (
-            (button.left + button.right) / 2,
-            button.top - screen.pixels(6.0),
-        );
+        let place = Place::Above(button);
         let rows = ways.map(|way| Row::Choice(Choice::Leave(way)));
         self.open_menu(screen, rows.into(), place)
     }
@@ -1367,7 +1938,7 @@ impl App {
                     }
                 }
                 Err(error) => {
-                    let text = format!("Nabídka se nenačetla: {}", error.message());
+                    let text = fill(t("Nabídka se nenačetla: {}"), &[&error.message()]);
                     rows.push(Row::Heading(text));
                 }
             }
@@ -1413,12 +1984,10 @@ impl App {
         let Some(cursor) = system::cursor() else {
             return Ok(());
         };
-        let bottom = cursor.y.min(panel::above_bar(&screen));
-        self.open_menu(screen, rows, (cursor.x, bottom))
+        self.open_menu(screen, rows, Place::point(cursor))
     }
 
-    /// The menu ends at the `place`: its middle and its lower edge.
-    fn open_menu(&mut self, screen: Screen, rows: Vec<Row>, place: (i32, i32)) -> Result<()> {
+    fn open_menu(&mut self, screen: Screen, rows: Vec<Row>, place: Place) -> Result<()> {
         let details = Details::Menu(rows);
         let graphics = self.graphics.clone();
         let widget = Widget::Menu;
@@ -1431,11 +2000,11 @@ impl App {
         let settings = &mut self.model.settings;
         match choice {
             Choice::Open(entry) => {
-                self.panel = None;
+                self.close_panels();
                 entry.open()?;
             }
             Choice::Launch(app) => {
-                self.panel = None;
+                self.close_panels();
                 system::open(&app.path);
             }
             Choice::PinToBar(app) => settings.bar_pins.push(app),
@@ -1444,14 +2013,33 @@ impl App {
             Choice::UnpinFromStart(app) => settings.pinned.retain(|pinned| *pinned != app),
             Choice::CloseWindow(window) => windows_list::close(window),
             Choice::Leave(how) => {
-                self.panel = None;
+                self.close_panels();
                 return system::leave(how);
             }
             Choice::Profile { index, .. } => return self.use_profile(index),
-            Choice::City => {
-                let middle = (screen.rect.left + screen.rect.right) / 2;
-                return self.open_panel(screen, Widget::Weather, middle);
+            Choice::Part { switch, .. } => return self.try_to_perform(Action::Toggle(switch)),
+            Choice::Meter(meter, _) => return self.try_to_perform(Action::ToggleMeter(meter)),
+            Choice::RemoveTile(tile) => settings.tiles.retain(|pinned| *pinned != tile),
+            Choice::Page { target, .. } => system::open(target),
+            Choice::ShowDesktop => system::show_desktop(),
+            Choice::ClearShelf => return self.try_to_perform(Action::ClearShelf),
+            Choice::ChooseTrayIcons => {
+                let index = self.bars.iter().position(|bar| bar.screen == screen);
+                if let Some(index) = index {
+                    self.toggle_panel(index, Widget::Tray, Kind::Widget(Widget::Tray))?;
+                    return self.try_to_perform(Action::ChooseTray(true));
+                }
             }
+            Choice::Words(on) => {
+                settings.clock_in_words = !on;
+                settings.save()?;
+                return self.refresh_widgets();
+            }
+            Choice::City => return self.open_beside_widget(Widget::Weather),
+            Choice::WriteNotes => return self.open_beside_widget(Widget::Notes),
+            Choice::ChooseDay => return self.open_beside_widget(Widget::Countdown),
+            Choice::ChoosePhotos => self.dialogs.ask(Question::PhotoFolder),
+            Choice::NextPhoto => self.photos.next(),
             Choice::FirstSize(kind) => {
                 let mut widgets = self.widgets.iter_mut();
                 if let Some(widget) = widgets.find(|widget| widget.kind == kind) {
@@ -1461,7 +2049,7 @@ impl App {
             }
             Choice::Align(kind, side) => return self.align_widget(kind, side),
             Choice::WidgetSettings => {
-                self.open_panel(screen, Widget::Settings, 0)?;
+                self.open_panel(screen, Widget::Settings, Place::Center)?;
                 if let Some(panel) = &mut self.panel {
                     panel.state.details = Details::Page(Page::Desktop);
                     panel.rebuild(&self.model)?;
@@ -1471,10 +2059,24 @@ impl App {
             Choice::HideWidget(kind) => {
                 return self.try_to_perform(Action::ToggleDesktop(kind));
             }
-            Choice::Settings => return self.open_panel(screen, Widget::Settings, 0),
+            Choice::Settings => return self.open_panel(screen, Widget::Settings, Place::Center),
             Choice::Quit => unsafe { PostQuitMessage(0) },
         }
         self.model.settings.save()
+    }
+
+    /// Settings of a widget open next to it, or above the bar when they were
+    /// opened from there.
+    fn open_beside_widget(&mut self, widget: Widget) -> Result<()> {
+        let opened = self.menu_widget.take();
+        if let Some(desktop) = opened.and_then(|index| self.widgets.get(index)) {
+            let (screen, place) = (desktop.screen, Place::Beside(desktop.place()));
+            return self.open_panel(screen, widget, place);
+        }
+        match self.bar_with_pointer() {
+            Some(index) => self.toggle_panel(index, widget, Kind::Widget(widget)),
+            None => Ok(()),
+        }
     }
 
     /// The program that the window belongs to.
@@ -1505,9 +2107,11 @@ impl App {
     }
 }
 
-fn middle_above_bar(screen: &Screen) -> (i32, i32) {
-    let middle = (screen.rect.left + screen.rect.right) / 2;
-    (middle, panel::above_bar(screen))
+fn takes_files(kind: Kind) -> bool {
+    matches!(
+        kind,
+        Kind::App(_) | Kind::Pinned(_) | Kind::Widget(Widget::Shelf)
+    )
 }
 
 fn point(lparam: LPARAM) -> (i32, i32) {

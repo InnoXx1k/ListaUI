@@ -1,0 +1,734 @@
+Připnuté aplikace se nepřevzaly: {}
+Pinned apps were not taken over: {}
+Čas vypršel
+Time is up
+Začíná: {}
+Starting: {}
+Nepovedlo se: {}
+It did not work: {}
+Zkopírováno: {}
+Copied: {}
+Profil
+Profile
+Správce úloh
+Task Manager
+Nabídka se nenačetla: {}
+The menu did not load: {}
+Chybí proměnná APPDATA
+The APPDATA variable is missing
+Baterie o sobě nic neříká
+The battery reports nothing
+Chyba zařízení {}
+Device error {}
+leden
+January
+únor
+February
+březen
+March
+duben
+April
+květen
+May
+červen
+June
+červenec
+July
+srpen
+August
+září
+September
+říjen
+October
+listopad
+November
+prosinec
+December
+pondělí
+Monday
+úterý
+Tuesday
+středa
+Wednesday
+čtvrtek
+Thursday
+pátek
+Friday
+sobota
+Saturday
+neděle
+Sunday
+Po
+Mo
+Út
+Tu
+St
+We
+Čt
+Th
+Pá
+Fr
+So
+Sa
+Ne
+Su
+Vzhled ListaUI
+ListaUI look
+Můj vzhled
+My look
+obrazovka odmítla {} Hz (chyba {})
+the screen refused {} Hz (error {})
+Neplatná adresa {}
+Invalid address {}
+Server odpověděl {}
+The server answered {}
+Nedostatek paměti
+Not enough memory
+Neznámý formát seznamu
+Unknown list format
+Úkoly
+Tasks
+Neznámý druh seznamu
+Unknown kind of list
+Poškozený seznam
+Damaged list
+Seznam není celý
+The list is not complete
+Časté
+Frequent
+Nedávné
+Recent
+ListaUI už běží.
+ListaUI is already running.
+spořič funguje jen bez nabíječky
+battery saver works only without the charger
+ČNB změnila formát kurzů
+The Czech National Bank changed the format of its rates
+Procesor
+Processor
+Paměť
+Memory
+Grafika
+Graphics
+Síť
+Network
+Práce
+Work
+Hraní
+Gaming
+Poškozený {}: {}
+Damaged {}: {}
+soubor není vzhled ListaUI: {}
+the file is not a ListaUI look: {}
+Zvuky systému
+System sounds
+Nečekaná odpověď GitHubu: {}
+Unexpected answer from GitHub: {}
+Vydání nemá instalaci
+The release has no installer
+Stažená aktualizace je poškozená
+The downloaded update is damaged
+Zvuk
+Sound
+Zapnout zvuk
+Unmute
+Ztlumit
+Mute
+Není připojené žádné zvukové zařízení
+No sound device is connected
+Směšovač hlasitosti
+Volume mixer
+Nastavení zvuku
+Sound settings
+Nic nehraje
+Nothing is playing
+Na pozadí
+In the background
+Klikni, co má být na liště
+Click what should be on the bar
+ListaUI {} je připravená
+ListaUI {} is ready
+Nainstalovat
+Install
+Později
+Later
+Hledat, co jsi kopíroval
+Search what you copied
+Vše
+All
+Obrázky
+Pictures
+Texty
+Texts
+Soubory
+Files
+Zatím nic, stačí něco zkopírovat
+Nothing yet, just copy something
+Nic takového tu není
+Nothing like that here
+Připnuté
+Pinned
+zkopírováno {}
+copied {}
+Vložit
+Paste
+Jen kopírovat
+Just copy
+Připnout
+Pin
+Smazat
+Delete
+Zavřít
+Close
+položek: {}
+items: {}
+Obrázek
+Picture
+znaků: {}
+characters: {}
+Kalendář
+Calendar
+Počasí
+Weather
+Hudba
+Music
+Hodiny
+Clock
+Poznámky
+Notes
+Fotorámeček
+Photo frame
+Odpočet
+Countdown
+Vizualizér hudby
+Music visualizer
+Baterie zařízení
+Device batteries
+Zarovnat na obrazovce
+Align on the screen
+Plusem něco napíšeš
+Write something with the plus
+Vybrat složku
+Choose a folder
+Nový rok
+New Year
+je to dnes
+it is today
+den do
+day until
+dny do
+days until
+dní do
+days until
+dní od
+days since
+Žádné zařízení neposílá stav baterie
+No device reports its battery
+Nic v plánu
+Nothing planned
+Město pro počasí vybereš pravým kliknutím
+Right-click to choose the city for the weather
+Pocitově {}°
+Feels like {}°
+Vítr {} km/h
+Wind {} km/h
+Vlhkost {} %
+Humidity {} %
+Nejvíc {}°, nejmíň {}°
+High {}°, low {}°
+Zatím nic
+Nothing yet
+Napsat poznámku
+Write a note
+Na co čekáš? Třeba dovolená
+What are you waiting for? A holiday, say
+Vítej v ListaUI
+Welcome to ListaUI
+Kde má lišta být?
+Where should the bar be?
+Všechno jde přesunout
+Everything can be moved
+Hledání umí i počítat
+Search can also calculate
+Lišta nahrazuje panel Windows. Kdykoli ji ukončíš pravým klikem a panel Windows se vrátí tak, jak byl.
+The bar replaces the Windows taskbar. Quit it any time with a right click and the Windows taskbar comes back as it was.
+Může se schovávat a vyjet po dotyku myší s okrajem, nebo být vidět pořád. Okna pak končí vedle ní.
+It can hide and slide out when the mouse touches the edge, or stay visible. Windows then end next to it.
+Ikony na liště přesuneš tažením myši. Pravý klik na kteroukoli část ukáže, co s ní jde dělat, i jak ji skrýt. Na plochu si přidáš widgety a do poličky odložíš soubory: stačí je přetáhnout na lištu.
+Drag the icons on the bar to move them. A right click on any part shows what it can do and how to hide it. You can add widgets to the desktop and put files on the shelf: just drag them to the bar.
+Zkus napsat 15 % z 200, 5 km na mi nebo 100 eur. Enter výsledek zkopíruje. Aplikaci připneš do Startu špendlíkem u výsledku hledání.
+Try typing 15 % of 200, 5 km to mi or 100 eur. Enter copies the result. Pin an app to Start with the pin next to its search result.
+Schovávat
+Hide
+Pořád vidět
+Always visible
+Zpět
+Back
+Dál
+Next
+Hotovo
+Done
+Dole
+Bottom
+Nahoře
+Top
+Vlevo
+Left
+Vpravo
+Right
+Aktualizováno na {}
+Updated to {}
+Dobré ráno
+Good morning
+Dobré dopoledne
+Good morning
+Dobré odpoledne
+Good afternoon
+Dobrý večer
+Good evening
+Oznámení
+Notifications
+Zrušit
+Cancel
+Soustředění
+Focus
+Přidat k vybranému dni: oběd 13:00
+Add to the chosen day: lunch 13:00
+Žádné úkoly
+No tasks
+Přidat úkol
+Add a task
+Windows nedovolil číst oznámení
+Windows did not allow reading notifications
+Povolit v nastavení
+Allow in Settings
+Žádná nová oznámení
+No new notifications
+Smazat všechna
+Clear all
+teď
+now
+před {} min
+{} min ago
+před {} h
+{} h ago
+před {} d
+{} d ago
+Připnout na lištu
+Pin to the bar
+Odepnout z lišty
+Unpin from the bar
+Připnout do Startu
+Pin to Start
+Odepnout ze Startu
+Unpin from Start
+Zavřít okno
+Close window
+Zamknout
+Lock
+Uspat
+Sleep
+Odhlásit
+Sign out
+Restartovat
+Restart
+Vypnout
+Shut down
+Odebrat z lišty
+Remove from the bar
+Zobrazit plochu
+Show desktop
+Vyprázdnit poličku
+Empty the shelf
+Vybrat ikony pro lištu
+Choose icons for the bar
+Čas slovy
+Time in words
+Upravit poznámky
+Edit notes
+Změnit den
+Change the day
+Další fotka
+Next photo
+Změnit město
+Change the city
+Původní velikost
+Original size
+Nastavení widgetů
+Widget settings
+Skrýt widget
+Hide widget
+Nastavení
+Settings
+Ukončit ListaUI
+Quit ListaUI
+Skrýt statistiky
+Hide statistics
+Ukázat statistiky
+Show statistics
+Skrýt přehrávač
+Hide player
+Ukázat přehrávač
+Show player
+Skrýt hledání
+Hide search
+Ukázat hledání
+Show search
+Skrýt počasí
+Hide weather
+Ukázat počasí
+Show weather
+Skrýt jazyk klávesnice
+Hide keyboard language
+Ukázat jazyk klávesnice
+Show keyboard language
+Vypnout roh s plochou
+Turn off the desktop corner
+Zapnout roh s plochou
+Turn on the desktop corner
+Co ukazovat
+What to show
+Nastavení klávesnice
+Keyboard settings
+Nastavení napájení
+Power settings
+Nastavení sítě
+Network settings
+Nastavení data a času
+Date and time settings
+Nastavení oznámení
+Notification settings
+Nainstalované aplikace
+Installed apps
+Možnosti napájení
+Power options
+O systému
+About the system
+Správce zařízení
+Device Manager
+Správa disků
+Disk Management
+Terminál
+Terminal
+Průzkumník souborů
+File Explorer
+Nastavení Windows
+Windows Settings
+Schránka
+Clipboard
+Baterie {} %
+Battery {} %
+Spořič baterie
+Battery saver
+Letadlo
+Airplane mode
+Noční světlo
+Night light
+Nerušit
+Do not disturb
+Promítat
+Project
+Přístupnost
+Accessibility
+Mikrofon
+Microphone
+Neusínat
+Stay awake
+Tmavý režim
+Dark mode
+Výřez
+Snip
+Kapátko
+Colour picker
+Herní režim
+Game mode
+Jiná tapeta
+New wallpaper
+Časovač
+Timer
+Plocha
+Desktop
+Připojeno přes Wi-Fi
+Connected over Wi-Fi
+Připojeno kabelem
+Connected by cable
+Odpojeno
+Disconnected
+Klikni, co má být tady v nastavení
+Click what should be here in the panel
+Tužkou přidáš další dlaždice
+The pencil adds more tiles
+Hledám sítě…
+Looking for networks…
+Počítač nemá Wi-Fi
+The computer has no Wi-Fi
+Wi-Fi je vypnutá
+Wi-Fi is off
+Sítě nejde načíst (chyba {})
+Networks cannot be read (error {})
+Windows ukáže sítě až po povolení polohy
+Windows shows networks only after you allow location
+Povolit polohu
+Allow location
+Další nastavení Wi-Fi
+More Wi-Fi settings
+Připojeno
+Connected
+Uložená · {} %
+Saved · {} %
+Počítač nemá Bluetooth
+The computer has no Bluetooth
+Bluetooth je vypnuté
+Bluetooth is off
+Žádné spárované zařízení
+No paired device
+Přidat nebo připojit zařízení
+Add or connect a device
+Jenom obrazovka počítače
+PC screen only
+Duplikovat
+Duplicate
+Rozšířit
+Extend
+Jenom druhá obrazovka
+Second screen only
+Bezdrátový displej
+Wireless display
+Další nastavení
+More settings
+Obnovovací frekvence
+Refresh rate
+Polička
+Shelf
+Přetáhni sem soubory
+Drag files here
+Vyprázdnit
+Empty
+Klik otevře, přetažením vezmeš soubor jinam
+Click opens, drag takes the file elsewhere
+Uložit vzhled
+Save look
+Načíst vzhled
+Load look
+Podle denní doby
+By time of day
+Statistiky
+Statistics
+Přehrávač
+Player
+Hledání
+Search
+Jazyk klávesnice
+Keyboard language
+Roh s plochou
+Desktop corner
+Náhledy oken
+Window previews
+Odznaky a průběh
+Badges and progress
+Nainstalovat verzi {}
+Install version {}
+Hledání se nepovedlo: {}
+The search failed: {}
+Ukázat průvodce
+Show the guide
+Název nového profilu
+Name of the new profile
+Zamíchat tapety
+Shuffle wallpapers
+Vrátit původní
+Restore the original
+Vzhled
+Look
+Tapety
+Wallpapers
+Lišta
+Bar
+Profily
+Profiles
+Systém
+System
+O aplikaci
+About
+Motiv
+Theme
+Podle systému
+Like the system
+Světlý
+Light
+Tmavý
+Dark
+Jinak se drží barvy zvolené ve Windows
+Otherwise it keeps the colour chosen in Windows
+Barvy podle tapety
+Colours from the wallpaper
+Jazyk
+Language
+Vzhled si můžeš uložit do souboru a poslat ho kamarádům.
+You can save your look to a file and send it to friends.
+Nejsou v něm tvoje aplikace, soubory, poznámky ani město.
+It does not contain your apps, files, notes or city.
+Pohyb na ploše, zastaví se pod otevřeným oknem
+Motion on the desktop, stops under an open window
+Nic
+Nothing
+Sníh
+Snow
+Světlušky
+Fireflies
+Kde je
+Position
+Vyjede po dotyku myší s okrajem
+Slides out when the mouse touches the edge
+Teď je z ní stálý pás, okna končí vedle něj
+Now it is a fixed strip, windows end next to it
+Skrývat lištu
+Hide the bar
+Co ukazují statistiky
+What the statistics show
+Další tlačítka připneš v rychlém nastavení špendlíkem.
+Pin more buttons with the pin in quick settings.
+Widgety se schovají a zastaví, když otevřeš okno.
+Widgets hide and stop when you open a window.
+Přetáhneš je myší a velikost změníš za okraj.
+Drag them with the mouse, resize them by an edge.
+Zarovnání a nastavení je v nabídce po pravém kliku.
+Alignment and settings are in the right-click menu.
+Každý má své ikony, widgety a první ostrůvek.
+Each has its own icons, widgets and first island.
+Přepneš je i pravým klikem na lištu.
+You can also switch them with a right click on the bar.
+Po vypnutí i po ukončení ListaUI platí zase to z Windows.
+Once turned off, or after ListaUI quits, Windows does it again.
+Klávesa Windows otevře náš Start a Windows+V naši schránku
+The Windows key opens our Start and Windows+V our clipboard
+Klávesové zkratky
+Keyboard shortcuts
+Přepínání oken s náhledy
+Switching windows with previews
+Vlastní Alt+Tab
+Own Alt+Tab
+Místo okénka z Windows
+Instead of the one from Windows
+Vlastní ukazatel hlasitosti a jasu
+Own volume and brightness indicator
+Widgety a animace stojí, když je něco přes celou obrazovku
+Widgets and animations stop while something is full screen
+Lišta naběhne sama po přihlášení
+The bar starts by itself after you sign in
+Spouštět s Windows
+Start with Windows
+Po spuštění a pak jednou denně, instalace až po potvrzení
+After start and then once a day, installs only when you agree
+Hledat aktualizace automaticky
+Check for updates automatically
+Hledám novou verzi…
+Looking for a new version…
+Máš nejnovější verzi.
+You have the latest version.
+Aktualizace jdou jen po instalaci přes setup.
+Updates work only when installed with the setup.
+Otevřený program v Rustu s licencí GPLv3.
+Open source, written in Rust, GPLv3 licence.
+Připojuje se jen na Open-Meteo, GitHub a kvůli kurzům na ČNB.
+Connects only to Open-Meteo, GitHub and, for rates, the Czech National Bank.
+Hledat aplikace, soubory a web
+Search apps, files and the web
+Napiš název aplikace a špendlíkem u výsledku ji sem připneš. Hledání umí i počítat: zkus 15 % z 200 nebo 100 eur.
+Type the name of an app and pin it here with the pin next to the result. Search can also calculate: try 15 % of 200 or 100 eur.
+Hledat soubory
+Search files
+Hledat na webu
+Search the web
+Aplikace se nenačetly: {}
+Apps did not load: {}
+Enter zkopíruje
+Enter copies
+Kurzy se nenačetly: {}
+Rates did not load: {}
+Načítám kurzy ČNB…
+Loading exchange rates…
+Co bere procesor
+What uses the processor
+podíl z celku
+share of the total
+Co bere paměť
+What uses memory
+Co bere grafiku
+What uses graphics
+Co pracuje s diskem
+What uses the disk
+čtení a zápis
+reading and writing
+Provoz po programech ukáže Správce úloh
+Task Manager shows traffic by program
+Teď nic
+Nothing now
+Baterie
+Battery
+Počítač nemá baterii
+The computer has no battery
+Nabíjí se
+Charging
+V zásuvce
+Plugged in
+Na baterii
+On battery
+plná asi za {}
+full in about {}
+vydrží asi {}
+lasts about {}
+Rychlost nabíjení
+Charging speed
+Spotřeba
+Consumption
+{} z {} Wh
+{} of {} Wh
+Uložená energie
+Stored energy
+Zdraví
+Health
+Kapacita nové
+Capacity when new
+Počet nabití
+Charge cycles
+Stahuju předpověď…
+Downloading the forecast…
+Předpověď se nestáhla: {}
+The forecast did not download: {}
+Napiš město a dej Enter
+Type a city and press Enter
+Takové město neznám
+I do not know such a city
+dnes
+today
+Jelen v mlze
+Deer in the mist
+Stan pod hvězdami
+Tent under the stars
+Chata v horách
+Mountain hut
+Most v mlze
+Bridge in the fog
+Lampiony
+Lanterns
+Loďka na jezeře
+Boat on a lake
+Maják
+Lighthouse
+Lampa ve sněhu
+Lamp in the snow
+Jasno
+Clear
+Polojasno
+Partly cloudy
+Zataženo
+Cloudy
+Mlha
+Fog
+Déšť
+Rain
+Bouřka
+Storm
+Nečekaná odpověď serveru: {}
+Unexpected answer from the server: {}
