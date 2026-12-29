@@ -7,11 +7,7 @@ use crate::canvas::{Canvas, NUMBER};
 use crate::graphics::Graphics;
 use crate::model::Model;
 use crate::screens::Screen;
-<<<<<<< HEAD
-use crate::settings::Edge;
-=======
 use crate::settings::{Dock, Edge, Tile};
->>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
 use crate::views::{self, Action, Details, Look, State};
 use crate::{clipboard, network, sound, system, window, windows_list};
 use std::rc::Rc;
@@ -60,11 +56,7 @@ pub struct Panel {
     canvas: Canvas,
     pub place: Place,
     /// Where the bar is.
-<<<<<<< HEAD
-    edge: Edge,
-=======
     dock: Dock,
->>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
     dragged: Option<Action>,
     moved: Option<window::Drag>,
     held: Option<Held>,
@@ -103,11 +95,8 @@ impl Panel {
     ) -> Result<Self> {
         let hwnd = window::create(match widget {
             Widget::Settings | Widget::Guide => WINDOW_EX_STYLE(0),
-<<<<<<< HEAD
-=======
             // Clicks go through to what is under it.
             Widget::Tip => WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT,
->>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
             _ if !takes_focus(widget) => WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
             _ => WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
         })?;
@@ -121,11 +110,7 @@ impl Panel {
             screen,
             canvas: Canvas::new(graphics, hwnd, screen)?,
             place,
-<<<<<<< HEAD
-            edge: model.settings.edge,
-=======
             dock: model.settings.dock(),
->>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
             dragged: None,
             moved: None,
             held: None,
@@ -247,11 +232,7 @@ impl Panel {
 
     /// `hidden` goes from 1 to 0 as the panel slides away from the bar.
     fn position(&self, hidden: f32) -> POINT {
-<<<<<<< HEAD
-        let free = bar::free_space(&self.screen, self.edge);
-=======
         let free = bar::free_space(&self.screen, self.dock);
->>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
         let gap = self.screen.pixels(GAP);
         let width = self.screen.pixels(self.canvas.view.width);
         let height = self.screen.pixels(self.canvas.view.height);
@@ -265,11 +246,7 @@ impl Panel {
                 )
             }
             // Pushed out of the bar into the free space below.
-<<<<<<< HEAD
-            Place::Bar(button) if self.edge.is_upright() => {
-=======
             Place::Bar(button) if self.dock.edge.is_upright() => {
->>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
                 (button.left, middle(button.top, button.bottom, height))
             }
             Place::Bar(button) => (middle(button.left, button.right, width), button.top),
@@ -288,11 +265,7 @@ impl Panel {
             }
         };
         let slide = self.screen.pixels(SLIDE * hidden);
-<<<<<<< HEAD
-        let (dx, dy) = match self.edge {
-=======
         let (dx, dy) = match self.dock.edge {
->>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
             Edge::Bottom => (0, slide),
             Edge::Top => (0, -slide),
             Edge::Left => (-slide, 0),
@@ -361,17 +334,9 @@ impl Panel {
     }
 
     /// The file that the user has just started to drag out of the panel.
-<<<<<<< HEAD
-    pub fn pulled_out(&mut self, (x, y): (i32, i32)) -> Option<String> {
-        const FIRST_STEP: i32 = 6;
-        let (file, start) = self.pulled.as_ref()?;
-        let step = self.screen.pixels(FIRST_STEP as f32);
-        if (x - start.0).abs() < step && (y - start.1).abs() < step {
-=======
     pub fn pulled_out(&mut self, point: (i32, i32)) -> Option<String> {
         let (file, start) = self.pulled.as_ref()?;
         if !self.is_far(*start, point) {
->>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
             return None;
         }
         let file = file.clone();
@@ -379,8 +344,6 @@ impl Panel {
         Some(file)
     }
 
-<<<<<<< HEAD
-=======
     fn is_far(&self, start: (i32, i32), (x, y): (i32, i32)) -> bool {
         let step = self.screen.pixels(FIRST_STEP);
         (x - start.0).abs() >= step || (y - start.1).abs() >= step
@@ -454,7 +417,6 @@ impl Panel {
         Some((Place::Above(self.place_of(&action)?), text.into()))
     }
 
->>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
     /// The panel shows something that the quick settings read.
     pub fn shows_quick(&self) -> bool {
         matches!(
@@ -597,9 +559,6 @@ impl Panel {
 fn takes_focus(widget: Widget) -> bool {
     !matches!(
         widget,
-<<<<<<< HEAD
-        Widget::Notice | Widget::Indicator | Widget::Preview | Widget::Switcher | Widget::Picker
-=======
         Widget::Notice
             | Widget::Banner
             | Widget::Tip
@@ -607,7 +566,6 @@ fn takes_focus(widget: Widget) -> bool {
             | Widget::Preview
             | Widget::Switcher
             | Widget::Picker
->>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
     )
 }
 

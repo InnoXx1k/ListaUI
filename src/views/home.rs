@@ -45,11 +45,7 @@ pub fn home(view: &mut View, model: &Model, state: &State) {
         _ => format!("{name} {count}"),
     };
     let tabs = [
-<<<<<<< HEAD
-        (Tab::Notifications, name(t("Oznámení"), notifications.len())),
-=======
         (Tab::Notifications, name(t("Oznámení"), count)),
->>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
         (Tab::Calendar, t("Kalendář").to_string()),
         (Tab::Todos, name(t("Úkoly"), todos.count())),
     ];
@@ -205,44 +201,6 @@ pub fn delete_button(view: &mut View, top: f32, height: f32, action: Action) {
     view.button(place, "\u{E711}", Font::SmallSymbol, false, action);
 }
 
-<<<<<<< HEAD
-fn notification_list(view: &mut View, model: &Model, state: &State) {
-    let notifications = &model.notifications;
-    if notifications.denied {
-        view.message(t("Windows nedovolil číst oznámení"));
-        let page = Action::Open("ms-settings:privacy-notifications".into());
-        view.buttons(&[(t("Povolit v nastavení"), page)]);
-        return;
-    }
-    let list = &notifications.list;
-    if list.is_empty() {
-        return view.message(t("Žádná nová oznámení"));
-    }
-    view.count = list.len();
-    view.visible = 5;
-    for notification in list.iter().skip(state.scroll).take(5) {
-        let top = view.card(70.0);
-        let open = Action::Launch(notification.path.clone());
-        let whole = view.items.last_mut().expect("the card was just added");
-        whole.action = Some(open);
-        let place = area(EDGE + 10.0, top + 10.0, 24.0, 24.0);
-        view.icon(place, &notification.path, &notification.app);
-        let from = format!("{} · {}", notification.app, ago(notification.time));
-        let line = |offset, height| area(EDGE + 44.0, top + offset, INNER - 84.0, height);
-        view.text(line(8.0, 16.0), &from, (Font::Small, Align::Left), 0.6);
-        let title = &notification.title;
-        view.text(line(25.0, 18.0), title, (Font::Strong, Align::Left), 1.0);
-        let text = notification.text.replace(['\r', '\n'], " ");
-        view.text(line(44.0, 18.0), &text, (Font::Normal, Align::Left), 0.8);
-        let dismiss = Action::DismissNotifications(vec![notification.id]);
-        delete_button(view, top, 40.0, dismiss);
-    }
-    let all = list.iter().map(|notification| notification.id).collect();
-    view.buttons(&[(t("Smazat všechna"), Action::DismissNotifications(all))]);
-}
-
-=======
->>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
 /// "před 5 min"
 pub fn ago(time: u64) -> String {
     match now().saturating_sub(time) / 60 {

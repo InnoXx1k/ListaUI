@@ -136,18 +136,12 @@ fn work(state: &Mutex<State>, commands: &Receiver<Command>) {
         .ok()
         .expect("a new thread has no other mode");
     let mut radios = Radios::default();
-<<<<<<< HEAD
-=======
     let mut wanted = Wanted::default();
->>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
     while let Ok(command) = commands.recv() {
         let mut error = None;
         for command in std::iter::once(command).chain(commands.try_iter()) {
             let result = match command {
                 Command::Refresh => continue,
-<<<<<<< HEAD
-                Command::Set(part, on) => set(part, on, &mut radios),
-=======
                 Command::Set(part, on) => {
                     let result = set(part, on, &mut radios);
                     match result {
@@ -156,7 +150,6 @@ fn work(state: &Mutex<State>, commands: &Receiver<Command>) {
                     }
                     result
                 }
->>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
                 Command::SetRate(rate) => displays::set_rate(rate),
                 Command::Project(projection) => displays::project(projection),
             };
@@ -164,11 +157,7 @@ fn work(state: &Mutex<State>, commands: &Receiver<Command>) {
         }
         // What the computer does not have cannot be read either.
         let parts = Part::ALL.into_iter();
-<<<<<<< HEAD
-        let parts = parts.filter_map(|part| Some((part, is_on(part).ok()?)));
-=======
         let parts = parts.filter_map(|part| Some((part, wanted.check(part, is_on(part).ok()?))));
->>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
         let new = State {
             parts: parts.collect(),
             devices: devices().unwrap_or_default(),
@@ -180,8 +169,6 @@ fn work(state: &Mutex<State>, commands: &Receiver<Command>) {
     }
 }
 
-<<<<<<< HEAD
-=======
 /// Windows needs a while for some changes and still reports the old state.
 /// Until then the tiles show what the user chose.
 #[derive(Default)]
@@ -211,7 +198,6 @@ impl Wanted {
     }
 }
 
->>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
 fn is_on(part: Part) -> Result<bool> {
     match part {
         Part::Wifi => is_radio_on(&radio(RadioKind::WiFi)?),

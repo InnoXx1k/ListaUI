@@ -2,10 +2,7 @@
 
 use crate::apps::App;
 use crate::calendar::Date;
-<<<<<<< HEAD
-=======
 use crate::clipboard::now;
->>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
 use crate::lang::{fill, t};
 use crate::wallpaper::Motif;
 use crate::weather::City;
@@ -82,8 +79,6 @@ impl Edge {
     }
 }
 
-<<<<<<< HEAD
-=======
 /// Where the bar lies and how large it is.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Dock {
@@ -92,7 +87,6 @@ pub struct Dock {
     pub size: f32,
 }
 
->>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
 /// Snow or fireflies over the wallpaper.
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 pub enum Live {
@@ -171,18 +165,11 @@ pub enum Tile {
     Timer,
     Lock,
     Desktop,
-<<<<<<< HEAD
-}
-
-impl Tile {
-    pub const ALL: [Tile; 25] = [
-=======
     Notifications,
 }
 
 impl Tile {
     pub const ALL: [Tile; 26] = [
->>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
         Tile::Wifi,
         Tile::Bluetooth,
         Tile::Airplane,
@@ -208,21 +195,6 @@ impl Tile {
         Tile::Timer,
         Tile::Lock,
         Tile::Desktop,
-<<<<<<< HEAD
-    ];
-
-    /// Adds the tile to the others in the usual order, or takes it away.
-    pub fn toggle(self, tiles: &mut Vec<Tile>) {
-        let on = !tiles.contains(&self);
-        let chosen = |one: &Tile| {
-            if *one == self {
-                on
-            } else {
-                tiles.contains(one)
-            }
-        };
-        *tiles = Tile::ALL.into_iter().filter(chosen).collect();
-=======
         Tile::Notifications,
     ];
 
@@ -242,7 +214,6 @@ impl Tile {
             tiles.remove(from);
             tiles.insert(to, self);
         }
->>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
     }
 }
 
@@ -296,11 +267,8 @@ pub struct Settings {
     /// The bar slides away and comes back when the pointer touches the edge.
     pub autohide: bool,
     pub edge: Edge,
-<<<<<<< HEAD
-=======
     /// 1 is the size of the Windows taskbar.
     pub bar_size: f32,
->>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
     pub meters: Vec<Meter>,
     pub show_music: bool,
     pub show_weather: bool,
@@ -318,8 +286,6 @@ pub struct Settings {
     pub bar_order: Vec<String>,
     /// Progress and small pictures that programs put on their buttons.
     pub badges: bool,
-<<<<<<< HEAD
-=======
     /// Windows of one program share one button.
     pub group_windows: bool,
     /// Names of buttons under the pointer.
@@ -337,7 +303,6 @@ pub struct Settings {
     pub seen_until: u64,
     /// How do not disturb was set in Windows before the bar turned it on.
     pub windows_quiet: Option<bool>,
->>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
     /// The Windows key opens our Start and Win+V our clipboard.
     pub take_keys: bool,
     /// Where to show the weather for.
@@ -394,10 +359,7 @@ impl Default for Settings {
             theme: Theme::System,
             autohide: true,
             edge: Edge::Bottom,
-<<<<<<< HEAD
-=======
             bar_size: 1.0,
->>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
             meters: vec![Meter::Processor, Meter::Memory],
             show_music: true,
             show_weather: true,
@@ -409,8 +371,6 @@ impl Default for Settings {
             quick_tiles: Tile::ALL[..12].to_vec(),
             bar_order: Vec::new(),
             badges: true,
-<<<<<<< HEAD
-=======
             group_windows: true,
             tips: true,
             show_recent: true,
@@ -420,7 +380,6 @@ impl Default for Settings {
             silent_apps: Vec::new(),
             seen_until: 0,
             windows_quiet: None,
->>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
             take_keys: true,
             city: None,
             pinned: Vec::new(),

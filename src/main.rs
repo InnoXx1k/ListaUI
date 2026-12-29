@@ -68,13 +68,10 @@ use windows::core::{HSTRING, Result, w};
 
 fn main() {
     lang::choose(settings::Language::System);
-<<<<<<< HEAD
-=======
     let mut arguments = std::env::args().skip(1);
     if let Some(process) = crash::watched(&mut arguments) {
         return crash::watch(process);
     }
->>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
     if window::already_running() {
         return show_error(t("ListaUI už běží."));
     }

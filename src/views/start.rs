@@ -4,11 +4,7 @@
 use super::{Action, Look, State, Switch, View};
 use crate::apps::{App, search};
 use crate::calc;
-<<<<<<< HEAD
-use crate::graphics::{Align, Area, Font, area};
-=======
 use crate::graphics::{Align, Area, FOX, Font, area};
->>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
 use crate::http::encode;
 use crate::lang::{fill, t};
 use crate::model::Model;
@@ -77,13 +73,8 @@ pub fn search_only(model: &Model, state: &State) -> View {
     }
     let mut top = 68.0;
     if !model.recent.is_empty() {
-<<<<<<< HEAD
-        heading(&mut view, &mut top, t("Nedávné"));
-        for file in &model.recent {
-=======
         recent_heading(&mut view, &mut top, model);
         for file in shown_files(model) {
->>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
             let place = area(EDGE, top, INNER, ROW - 4.0);
             result(&mut view, place, file, false);
             top += ROW;
@@ -126,24 +117,15 @@ fn recent_heading(view: &mut View, top: &mut f32, model: &Model) {
 fn overview(view: &mut View, model: &Model, scroll: usize) {
     let mut top = 68.0;
     let pinned_rows = model.settings.pinned.len().div_ceil(COLUMNS);
-<<<<<<< HEAD
-    let recent = model.recent.len().div_ceil(2) as f32 * 38.0 + 28.0;
-=======
     let recent = shown_files(model).len().div_ceil(2) as f32 * 38.0 + 28.0;
->>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
     let space = BOTTOM - top - 24.0 - if model.recent.is_empty() { 0.0 } else { recent };
     view.visible = (space / CELL_HEIGHT) as usize;
     view.count = pinned_rows;
     let skipped = scroll.min(pinned_rows.saturating_sub(view.visible));
     top = pinned_grid(view, model, top, skipped, view.visible);
     if !model.recent.is_empty() {
-<<<<<<< HEAD
-        heading(view, &mut top, t("Nedávné"));
-        for (index, file) in model.recent.iter().enumerate() {
-=======
         recent_heading(view, &mut top, model);
         for (index, file) in shown_files(model).iter().enumerate() {
->>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
             let left = EDGE + (index % 2) as f32 * INNER / 2.0;
             let row = top + (index / 2) as f32 * 38.0;
             let place = area(left, row, INNER / 2.0 - 6.0, 36.0);

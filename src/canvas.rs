@@ -500,18 +500,6 @@ impl Canvas {
                 Some((_, Some(picture))) => surface.photo(picture, place, RADIUS - 6.0)?,
                 _ => surface.shade(place, RADIUS - 6.0, 0.06),
             },
-<<<<<<< HEAD
-            Look::Line { down, width } => {
-                let (top, bottom) = if *down {
-                    (place.top, place.bottom)
-                } else {
-                    (place.bottom, place.top)
-                };
-                surface.line((place.left, top), (place.right, bottom), *width);
-            }
-            Look::Circle => surface.fill(place, width / 2.0, palette.text, 1.0),
-=======
->>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
             Look::Bars(values) => {
                 let step = width / values.len().max(1) as f32;
                 for (index, value) in values.iter().enumerate() {

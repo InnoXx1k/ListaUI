@@ -26,14 +26,9 @@ use crate::lang::{fill, t};
 use crate::media::Command;
 use crate::model::Model;
 use crate::network::Networks;
-<<<<<<< HEAD
-use crate::quick::Part;
-use crate::settings::{DesktopWidget, Edge, Language, Live, Meter, Settings, Theme, Tile};
-=======
 use crate::notifications::Notification;
 use crate::quick::Part;
 use crate::settings::{DesktopWidget, Dock, Edge, Language, Live, Meter, Settings, Theme, Tile};
->>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
 use crate::sound::{AppVolume, Output};
 use crate::status::Status;
 use crate::system::Leave;
@@ -314,15 +309,6 @@ pub enum Look {
     /// Live picture of an open window.
     Window(HWND),
     Swatch(Color),
-<<<<<<< HEAD
-    /// Line between two corners of the area; true goes down to the right.
-    Line {
-        down: bool,
-        width: f32,
-    },
-    Circle,
-=======
->>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
     /// Bars from the bottom, 0 to 1.
     Bars(Vec<f32>),
     /// Picture from the disk, fills the area.
@@ -410,15 +396,11 @@ impl State {
                 self.scroll = 0;
             }
             (Details::Meter(meter), Action::ShowMeter(new)) => *meter = new,
-<<<<<<< HEAD
-            (Details::Page(page), Action::Page(new)) => *page = new,
-=======
             (Details::Page(page), Action::Page(new)) => {
                 *page = new;
                 self.input.clear();
                 self.scroll = 0;
             }
->>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
             (Details::Quick(mode), Action::ChooseTiles(new)) => *mode = new,
             (Details::Guide(step), Action::GuideStep(new)) => *step = new,
             (Details::Countdown { month, .. }, Action::ChangeMonth(step)) => {
@@ -447,8 +429,6 @@ pub enum Details {
     Networks(Networks),
     Countdown {
         month: Month,
-<<<<<<< HEAD
-=======
     },
     Color([u8; 3]),
     /// Page of the guide.
@@ -463,13 +443,7 @@ pub enum Details {
     Tip {
         text: String,
         size: (f32, f32),
->>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
     },
-    Color([u8; 3]),
-    /// Page of the guide.
-    Guide(usize),
-    /// The bar has just been updated. Holds the frames since then.
-    Updated(u32),
     /// Or why they could not be read.
     Battery(Result<battery::Details, String>),
     /// The opened meter of the system panel.
@@ -576,14 +550,10 @@ pub fn build(widget: Widget, model: &Model, state: &State) -> View {
             extras::countdown(&mut view, model, *month, &state.input);
         }
         (Widget::Guide, Details::Guide(step)) => return extras::guide(model, *step),
-<<<<<<< HEAD
-        (Widget::Notice, Details::Updated(frame)) => return extras::updated(*frame),
-=======
         (Widget::Notice, Details::Updated) => extras::updated(&mut view),
         (Widget::Notice, Details::Crashed) => extras::crashed(&mut view),
         (Widget::Banner, Details::Banners(list)) => notifications::banners(&mut view, list),
         (Widget::Tip, Details::Tip { text, size }) => return tips::tip(text, *size),
->>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
         (Widget::System, Details::Meter(meter)) => system::meters(&mut view, model, *meter),
         (Widget::Battery, Details::Battery(details)) => {
             system::battery(&mut view, status, details);

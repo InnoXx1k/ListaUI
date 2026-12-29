@@ -7,30 +7,18 @@ use crate::clipboard::{self, Clipboard, Content};
 use crate::desktop::{self, Placement};
 use crate::dialogs::{Dialogs, Question};
 use crate::dragging::{self, Event};
-<<<<<<< HEAD
-use crate::graphics::{Graphics, Palette};
-=======
 use crate::graphics::{Font, Graphics, Palette};
->>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
 use crate::lang::{fill, t};
 use crate::live::Snowfall;
 use crate::media::{Command, Media};
 use crate::model::Model;
-<<<<<<< HEAD
-use crate::notifications::Center;
-=======
 use crate::notifications::{Center, Notification};
->>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
 use crate::panel::{Panel, Place};
 use crate::photos::Photos;
 use crate::picker::Picker;
 use crate::planner::{Planner, Timer};
 use crate::processes::Processes;
-<<<<<<< HEAD
-use crate::quick::Quick;
-=======
 use crate::quick::{Part, Quick};
->>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
 use crate::rates::Exchange;
 use crate::screens::{self, Screen};
 use crate::settings::{Countdown, DesktopWidget, Meter, Placed, Profile, Settings, Side};
@@ -44,16 +32,6 @@ use crate::taskbar_pins;
 use crate::tint::Tint;
 use crate::tray::{self, Click, Tray};
 use crate::update::{Update, Updates};
-<<<<<<< HEAD
-use crate::views::menu::{Choice, Row, part_rows};
-use crate::views::{Action, Details, Page, State, Switch, Tab, quick};
-use crate::wallpaper::Daylight;
-use crate::wallpaper::{self, Motif, Wallpaper};
-use crate::weather::Forecast;
-use crate::{
-    autostart, calc, jump_list, keyboard, keys, lang, network, share, sound, system, views, window,
-    windows_list,
-=======
 use crate::views::menu::{Choice, Row, part_rows, pauses};
 use crate::views::notifications::Pause;
 use crate::views::{Action, Details, Page, State, Switch, Tab, quick, tips};
@@ -64,18 +42,13 @@ use crate::windows_list::Window;
 use crate::{
     autostart, calc, crash, jump_list, keyboard, keys, lang, network, share, sound, system, views,
     window, windows_list,
->>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
 };
 use std::rc::Rc;
 use windows::Win32::Foundation::*;
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VIRTUAL_KEY,
-<<<<<<< HEAD
-    VK_ESCAPE, VK_MENU, VK_SHIFT,
-=======
     VK_CONTROL, VK_ESCAPE, VK_MENU, VK_SHIFT,
->>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
 };
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::Result;
@@ -88,10 +61,6 @@ const POLLS_PER_READING: u32 = 5;
 const NOTICE_POLLS: u32 = 50;
 /// An offer of a new version stays for a minute.
 const OFFER_POLLS: u32 = 300;
-<<<<<<< HEAD
-/// How long the update is announced: 12 seconds.
-const UPDATED_POLLS: u32 = 60;
-=======
 /// How long the news after an update stay: 20 seconds.
 const NEWS_POLLS: u32 = 100;
 /// How long a notification stays: 6 seconds.
@@ -103,7 +72,6 @@ const MOST_BANNERS: usize = 3;
 const FRAMES_TO_TIP: u32 = 38;
 /// How many changes of the settings can be taken back.
 const MOST_CHANGES: usize = 20;
->>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
 /// How long to wait for the window to paste into: half a second.
 const PASTE_FRAMES: u32 = 30;
 /// How long the pointer waits over a button before a preview opens: 0.4 s.
@@ -359,10 +327,7 @@ impl App {
         const VERSION: &str = env!("CARGO_PKG_VERSION");
         let settings = &mut self.model.settings;
         let is_new = settings.version != VERSION;
-<<<<<<< HEAD
-=======
         let crashed = crash::is_new()?;
->>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
         let first = !settings.guide_seen;
         settings.version = VERSION.into();
         settings.guide_seen = true;
@@ -370,13 +335,9 @@ impl App {
         if first && let Some(&screen) = self.screens.first() {
             self.open_panel(screen, Widget::Guide, Place::Center)
         } else if is_new {
-<<<<<<< HEAD
-            self.show_notice(Details::Updated(0), UPDATED_POLLS)
-=======
             self.show_notice(Details::Updated, NEWS_POLLS)
         } else if crashed {
             self.show_notice(Details::Crashed, NEWS_POLLS)
->>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
         } else {
             Ok(())
         }
@@ -554,11 +515,7 @@ impl App {
         // Without a screen there is nobody to tell.
         if let Some(bar) = self.bars.first() {
             // The update is announced without a sound.
-<<<<<<< HEAD
-            if !matches!(details, Details::Updated(_)) {
-=======
             if !matches!(details, Details::Updated) {
->>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
                 system::sound_alert();
             }
             let graphics = self.graphics.clone();
@@ -743,15 +700,6 @@ impl App {
 
     /// Opens pictures of the windows whose button is under the pointer.
     fn follow_preview(&mut self) -> Result<()> {
-<<<<<<< HEAD
-        let hovered = self.bars.iter().find_map(|bar| {
-            let window = bar.hovered_window()?;
-            Some((bar.screen, bar.place_of(Kind::App(window))?, window))
-        });
-        let moving = self.bars.iter().any(Bar::is_moving);
-        let busy = self.panel.is_some() || self.menu.is_some() || moving;
-        if !self.model.settings.previews || busy {
-=======
         let hovered = self.bars.iter().enumerate().find_map(|(index, bar)| {
             let window = match bar.hovered()? {
                 Kind::App(window) => window,
@@ -764,7 +712,6 @@ impl App {
         let panel = self.panel.as_ref();
         let busy = panel.is_some_and(|panel| !panel.is_window()) || self.menu.is_some() || moving;
         if busy {
->>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
             self.preview = None;
             return Ok(());
         }
@@ -774,34 +721,13 @@ impl App {
             _ if self.preview.is_some() => (window, FRAMES_TO_PREVIEW),
             _ => (window, 0),
         });
-<<<<<<< HEAD
-        if let Some((panel, shown, left)) = &mut self.preview {
-            let stays = window == Some(*shown) || panel.is_pointed_at();
-            *left = if stays { 0 } else { *left + 1 };
-            let closed = !unsafe { IsWindow(Some(*shown)) }.as_bool();
-            if *left > FRAMES_TO_LEAVE || closed {
-                self.preview = None;
-            }
-        }
-        if let Some((screen, button, window)) = hovered
-=======
         self.follow_open_preview(window)?;
         if let Some((index, window)) = hovered
             && self.model.settings.previews
->>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
             && matches!(self.hovered, Some((_, FRAMES_TO_PREVIEW)))
             && !self.preview.as_ref().is_some_and(|one| one.shows(window))
         {
-<<<<<<< HEAD
-            let details = Details::Preview(windows_list::describe(window));
-            let graphics = self.graphics.clone();
-            let widget = Widget::Preview;
-            let place = Place::Bar(button);
-            let panel = Panel::open(graphics, screen, widget, place, details, &self.model)?;
-            self.preview = Some((panel, window, 0));
-=======
             self.open_preview(index, window, false)?;
->>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
         }
         Ok(())
     }
@@ -1032,23 +958,15 @@ impl App {
             self.animate_bars()?;
             self.follow_preview()?;
         }
-<<<<<<< HEAD
-=======
         self.follow_tip()?;
->>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
         self.follow_files()?;
         self.follow_picker()?;
         self.close_abandoned();
         self.paste_when_ready();
         let passing = self.notice.iter_mut().chain(&mut self.indicator);
-<<<<<<< HEAD
-        let passing = passing.map(|(panel, _)| panel);
-        let preview = self.preview.iter_mut().map(|(panel, ..)| panel);
-=======
         let passing = passing.chain(&mut self.banner).map(|(panel, _)| panel);
         let preview = self.preview.iter_mut().map(|preview| &mut preview.panel);
         let tip = self.tip.iter_mut().filter_map(|tip| tip.panel.as_mut());
->>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
         let panels = self.panel.iter_mut().chain(&mut self.side);
         let panels = panels.chain(&mut self.menu);
         for panel in panels
@@ -1107,11 +1025,7 @@ impl App {
 
     fn animate_bars(&mut self) -> Result<()> {
         for bar in &mut self.bars {
-<<<<<<< HEAD
-            let preview = self.preview.iter().map(|(panel, ..)| panel);
-=======
             let preview = self.preview.iter().map(|preview| &preview.panel);
->>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
             let panels = self.panel.iter().chain(&self.side);
             let mut opened = panels.chain(&self.menu).chain(preview);
             let in_use = opened.any(|panel| panel.keeps_bar(&bar.screen));
@@ -1134,15 +1048,6 @@ impl App {
         if even {
             self.snowfall.draw()?;
         }
-<<<<<<< HEAD
-        if let Some((panel, _)) = &mut self.notice
-            && let Details::Updated(frame) = &mut panel.state.details
-        {
-            *frame += 1;
-            panel.rebuild(&self.model)?;
-        }
-=======
->>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
         Ok(())
     }
 
@@ -1202,10 +1107,6 @@ impl App {
                 WM_MOUSELEAVE => panel.mouse_leave(),
                 // The middle button closes the window in the preview.
                 WM_MBUTTONUP => {
-<<<<<<< HEAD
-                    if let Details::Preview(window) = &panel.state.details {
-                        windows_list::close(window.hwnd);
-=======
                     let action = panel.action_at(point(msg.lParam));
                     if let Some(Action::ShowWindow(window)) = action {
                         windows_list::close(window);
@@ -1214,7 +1115,6 @@ impl App {
                 WM_RBUTTONUP => {
                     if let Some(Action::OpenNotification(id)) = panel.action_at(point(msg.lParam)) {
                         self.show_notification_menu(id)?;
->>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
                     }
                 }
                 WM_LBUTTONUP => {
@@ -1314,18 +1214,7 @@ impl App {
             WM_MOUSEMOVE => bar.hover(Some(point)),
             WM_MOUSELEAVE => bar.hover(None),
             WM_LBUTTONUP => match kind {
-<<<<<<< HEAD
-                Some(Kind::App(window)) => {
-                    // As on the Windows taskbar, Shift opens another window.
-                    if keys::is_held(VK_SHIFT) {
-                        self.open_again(index, window);
-                    } else {
-                        windows_list::toggle(window);
-                    }
-                }
-=======
                 Some(Kind::App(window)) => self.click_program(index, window)?,
->>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
                 Some(Kind::Pinned(number)) => self.open_pinned(number),
                 // Handled above.
                 Some(Kind::Tray(_)) => {}
@@ -1371,11 +1260,7 @@ impl App {
         let settings = &mut self.model.settings;
         settings.bar_order = names;
         settings.bar_pins.sort_by_key(|app| {
-<<<<<<< HEAD
-            let program = Kind::Pinned(bar::pin_number(app));
-=======
             let program = bar::pin_number(app);
->>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
             slots.iter().position(|slot| slot.program == program)
         });
         self.model.slots = slots;
@@ -1399,35 +1284,6 @@ impl App {
         let Some(bar) = self.bars.first() else {
             return Ok(());
         };
-<<<<<<< HEAD
-        let owner = |kind| match kind {
-            Kind::App(window) => bar.owner_of(window),
-            _ => Owner::default(),
-        };
-        // Windows of one program next to each other count as one.
-        let mut programs: Vec<Vec<Kind>> = Vec::new();
-        for slot in bar.slots(&self.model) {
-            match programs.last_mut() {
-                Some(last)
-                    if matches!(slot.kind, Kind::App(_)) && owner(last[0]) == owner(slot.kind) =>
-                {
-                    last.push(slot.kind);
-                }
-                _ => programs.push(vec![slot.kind]),
-            }
-        }
-        match programs.get(number).map(Vec::as_slice) {
-            Some([Kind::Pinned(number)]) => self.open_pinned(*number),
-            Some([Kind::App(window)]) => windows_list::toggle(*window),
-            // More windows take turns.
-            Some(windows) => {
-                let active = |kind: &Kind| matches!(kind, Kind::App(window) if windows_list::is_active(*window));
-                let next = windows.iter().position(active).map_or(0, |index| index + 1);
-                if let Kind::App(window) = windows[next % windows.len()] {
-                    windows_list::activate(window);
-                }
-            }
-=======
         let mut programs: Vec<(u64, Vec<HWND>)> = Vec::new();
         for slot in bar.slots(&self.model) {
             let windows = bar.windows_of(slot.kind);
@@ -1440,7 +1296,6 @@ impl App {
         match programs.get(number) {
             Some((program, windows)) if windows.is_empty() => self.open_pinned(*program),
             Some((_, windows)) => show_next(windows),
->>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
             None => {}
         }
         Ok(())
@@ -1652,8 +1507,6 @@ impl App {
         match msg.message {
             WM_MOUSEMOVE => {
                 panel.mouse_move(point(msg.lParam), &self.brightness);
-<<<<<<< HEAD
-=======
                 let (size, moved) = (panel.bar_size(), panel.moved_tiles(point(msg.lParam)));
                 if let Some((tile, other)) = moved {
                     tile.move_to(other, &mut self.model.settings.quick_tiles);
@@ -1665,7 +1518,6 @@ impl App {
                 if let Some(size) = size {
                     return self.set_bar_size(size);
                 }
->>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
                 if let Some(file) = panel.pulled_out(point(msg.lParam)) {
                     // Waits until the user drops the file somewhere.
                     if let Err(error) = dragging::drag_out(msg.hwnd, &file) {
@@ -1704,10 +1556,7 @@ impl App {
                 Some(Action::Launch(path) | Action::DragOut(path)) => {
                     self.show_program_menu(&path)?;
                 }
-<<<<<<< HEAD
-=======
                 Some(Action::OpenNotification(id)) => self.show_notification_menu(id)?,
->>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
                 _ => {}
             },
             WM_MOUSEWHEEL => {
@@ -1820,11 +1669,7 @@ impl App {
                 }
             }
             Action::ShowGuide => {
-<<<<<<< HEAD
-                if let Some(screen) = self.panel.as_ref().map(|panel| panel.screen) {
-=======
                 if let Some(screen) = self.screen_with_pointer() {
->>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
                     self.close_panels();
                     self.open_panel(screen, Widget::Guide, Place::Center)?;
                 }
@@ -2031,11 +1876,7 @@ impl App {
                 system::leave(how)?;
             }
             Action::OpenSettings => {
-<<<<<<< HEAD
-                if let Some(screen) = self.panel.as_ref().map(|panel| panel.screen) {
-=======
                 if let Some(screen) = self.screen_with_pointer() {
->>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
                     self.close_panels();
                     self.open_panel(screen, Widget::Settings, Place::Center)?;
                 }
@@ -2171,11 +2012,7 @@ impl App {
         self.widgets.sort_by_key(|widget| widget.side.is_some());
         for widget in &mut self.widgets {
             if let Some(side) = widget.side {
-<<<<<<< HEAD
-                let free = bar::free_space(&widget.screen, self.model.settings.edge);
-=======
                 let free = bar::free_space(&widget.screen, self.model.settings.dock());
->>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
                 let position =
                     desktop::aligned(side, widget.pixels(), free, &widget.screen, &placed);
                 widget.move_to(position, &self.model)?;
@@ -2300,15 +2137,12 @@ impl App {
             let graphics = self.graphics.clone();
             self.bars
                 .push(Bar::new(graphics, screen, &self.model.settings)?);
-<<<<<<< HEAD
-=======
         }
         // Without this the bar would blink.
         let windows = windows_list::open_windows()?;
         for bar in &mut self.bars {
             bar.update(&windows, &self.model, true)?;
             bar.jump(&self.model)?;
->>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
         }
         Ok(())
     }
@@ -2337,11 +2171,8 @@ impl App {
 
     fn open_panel(&mut self, screen: Screen, widget: Widget, place: Place) -> Result<()> {
         self.close_panels();
-<<<<<<< HEAD
-=======
         // They wait in the list and must not cover the panel.
         self.banner = None;
->>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
         self.panel = Some(self.new_panel(screen, widget, place)?);
         Ok(())
     }
@@ -2376,11 +2207,7 @@ impl App {
                 self.model.recent = apps::recent_files()?;
                 self.apps.refresh();
             }
-<<<<<<< HEAD
-            Widget::Clock => self.center.refresh(),
-=======
             Widget::Clock | Widget::Notifications => self.center.refresh(),
->>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
             Widget::Wifi => {
                 network::scan();
                 self.quick.refresh();
@@ -2747,8 +2574,6 @@ impl App {
     }
 }
 
-<<<<<<< HEAD
-=======
 fn banners_in(panel: &Panel) -> &[Notification] {
     match &panel.state.details {
         Details::Banners(banners) => banners,
@@ -2766,7 +2591,6 @@ fn show_next(windows: &[HWND]) {
     windows_list::activate(windows[next % windows.len()]);
 }
 
->>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
 fn takes_files(kind: Kind) -> bool {
     matches!(
         kind,

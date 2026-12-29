@@ -456,11 +456,6 @@ Odpojeno
 Disconnected
 Klikni, co má být tady v nastavení
 Click what should be here in the panel
-<<<<<<< HEAD
-Tužkou přidáš další dlaždice
-The pencil adds more tiles
-=======
->>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
 Hledám sítě…
 Looking for networks…
 Počítač nemá Wi-Fi
@@ -561,60 +556,20 @@ Světlý
 Light
 Tmavý
 Dark
-<<<<<<< HEAD
-Jinak se drží barvy zvolené ve Windows
-Otherwise it keeps the colour chosen in Windows
-=======
->>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
 Barvy podle tapety
 Colours from the wallpaper
 Jazyk
 Language
-<<<<<<< HEAD
-Vzhled si můžeš uložit do souboru a poslat ho kamarádům.
-You can save your look to a file and send it to friends.
-Nejsou v něm tvoje aplikace, soubory, poznámky ani město.
-It does not contain your apps, files, notes or city.
-Pohyb na ploše, zastaví se pod otevřeným oknem
-Motion on the desktop, stops under an open window
-=======
->>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
 Nic
 Nothing
 Sníh
 Snow
 Světlušky
 Fireflies
-<<<<<<< HEAD
-Kde je
-Position
-Vyjede po dotyku myší s okrajem
-Slides out when the mouse touches the edge
-Teď je z ní stálý pás, okna končí vedle něj
-Now it is a fixed strip, windows end next to it
-Skrývat lištu
-Hide the bar
-=======
->>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
 Co ukazují statistiky
 What the statistics show
 Další tlačítka připneš v rychlém nastavení špendlíkem.
 Pin more buttons with the pin in quick settings.
-<<<<<<< HEAD
-Widgety se schovají a zastaví, když otevřeš okno.
-Widgets hide and stop when you open a window.
-Přetáhneš je myší a velikost změníš za okraj.
-Drag them with the mouse, resize them by an edge.
-Zarovnání a nastavení je v nabídce po pravém kliku.
-Alignment and settings are in the right-click menu.
-Každý má své ikony, widgety a první ostrůvek.
-Each has its own icons, widgets and first island.
-Přepneš je i pravým klikem na lištu.
-You can also switch them with a right click on the bar.
-Po vypnutí i po ukončení ListaUI platí zase to z Windows.
-Once turned off, or after ListaUI quits, Windows does it again.
-=======
->>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
 Klávesa Windows otevře náš Start a Windows+V naši schránku
 The Windows key opens our Start and Windows+V our clipboard
 Klávesové zkratky
@@ -633,11 +588,6 @@ Lišta naběhne sama po přihlášení
 The bar starts by itself after you sign in
 Spouštět s Windows
 Start with Windows
-<<<<<<< HEAD
-Po spuštění a pak jednou denně, instalace až po potvrzení
-After start and then once a day, installs only when you agree
-=======
->>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
 Hledat aktualizace automaticky
 Check for updates automatically
 Hledám novou verzi…
@@ -750,8 +700,6 @@ Bouřka
 Storm
 Nečekaná odpověď serveru: {}
 Unexpected answer from the server: {}
-<<<<<<< HEAD
-=======
 Aplikace na pozadí
 Background apps
 Aplikaci ztlumíš pravým klikem na její oznámení.
@@ -940,4 +888,3 @@ Zvuk oznámení
 Notification sound
 Účet
 Account
->>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5

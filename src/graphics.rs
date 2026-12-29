@@ -763,19 +763,6 @@ impl Surface {
         Ok(())
     }
 
-<<<<<<< HEAD
-    /// Line with round ends in the colour of text.
-    pub fn line(&self, from: (f32, f32), to: (f32, f32), width: f32) {
-        self.set_color(self.palette().text, 1.0);
-        let ends = &self.graphics.round_ends;
-        unsafe {
-            self.target
-                .DrawLine(vector(from), vector(to), &self.brush, width, ends);
-        }
-    }
-
-=======
->>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
     /// Fills the area with the middle of the picture.
     pub fn picture(&self, picture: &Bitmap, area: Area, opacity: f32) {
         unsafe {

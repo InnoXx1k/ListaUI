@@ -66,14 +66,9 @@ thread_local! {
     static MARKS: RefCell<Vec<Mark>> = const { RefCell::new(Vec::new()) };
 }
 
-<<<<<<< HEAD
-pub fn mark(marks: &[Mark], window: HWND) -> Option<&Mark> {
-    marks.iter().find(|mark| mark.window == window)
-=======
 /// What the windows of one button show.
 pub fn marks_of<'a>(marks: &'a [Mark], windows: &'a [HWND]) -> impl Iterator<Item = &'a Mark> {
     marks.iter().filter(|mark| windows.contains(&mark.window))
->>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
 }
 
 /// Marks of the windows that still exist. Looking at a window answers its call.
