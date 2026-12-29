@@ -863,6 +863,13 @@ impl App {
             if bar.release() {
                 return self.keep_order(index);
             }
+            if !bar.is_click(point) {
+                return Ok(());
+            }
+        }
+        if matches!(msg.message, WM_LBUTTONDOWN | WM_LBUTTONDBLCLK) {
+            bar.press(point);
+            unsafe { SetCapture(msg.hwnd) };
         }
         let kind = bar.kind_at(point);
         if let Some(kind @ Kind::Tray(key)) = kind {
@@ -881,10 +888,6 @@ impl App {
         match msg.message {
             WM_MOUSEMOVE => bar.hover(Some(point)),
             WM_MOUSELEAVE => bar.hover(None),
-            WM_LBUTTONDOWN => {
-                bar.press(point);
-                unsafe { SetCapture(msg.hwnd) };
-            }
             WM_LBUTTONUP => match kind {
                 Some(Kind::App(window)) => {
                     // As on the Windows taskbar, Shift opens another window.
