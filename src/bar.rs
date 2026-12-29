@@ -6,11 +6,16 @@ use crate::apps::{App, Owner};
 use crate::calendar;
 use crate::graphics::{Align, Area, Bitmap, Color, Font, Graphics, Surface, area, rgba};
 use crate::model::Model;
+use crate::privacy::Sensor;
 use crate::screens::Screen;
-use crate::settings::{DesktopWidget, Dock, Edge, Meter, Settings, Speed, Tile};
+use crate::settings::{
+    DesktopWidget, Dock, Edge, IslandPlace, Meter, Settings, Speed, Tile, Topic,
+};
 use crate::status::Status;
 use crate::taskband::{self, Progress};
-use crate::{dragging, system, tray, views, window, windows_list};
+use crate::views::Switch;
+use crate::views::menu::Choice;
+use crate::{dragging, stats, system, tray, views, window, windows_list};
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
@@ -41,11 +46,21 @@ pub fn set_speed(speed: Speed) {
     EASING.store(percent, Ordering::Relaxed);
 }
 
+/// How fast everything moves, 1 is the usual speed. None without animations.
+pub fn pace() -> Option<f32> {
+    match EASING.load(Ordering::Relaxed) {
+        100 => None,
+        percent => Some(f32::from(percent) / 22.0),
+    }
+}
+
 /// Buttons that open a panel, and the panels without a button.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Widget {
     System,
     Music,
+    /// Only a free place, the island is a window of its own.
+    Island,
     /// Wi-Fi, Bluetooth, brightness and more.
     Quick,
     Sound,
@@ -73,6 +88,10 @@ pub enum Widget {
     Switcher,
     /// Files put aside.
     Shelf,
+    /// The recycle bin.
+    Bin,
+    /// Who uses the microphone or the camera.
+    Privacy,
     /// Language of the keyboard.
     Keyboard,
     /// The end of the bar, shows the desktop.
@@ -83,6 +102,22 @@ pub enum Widget {
     Project,
     Refresh,
     Profiles,
+    Layouts,
+    ScreenTime,
+    /// The most used programs and songs of this year.
+    Year,
+    /// Load and temperature over a game.
+    Overlay,
+    /// Old and large files.
+    Downloads,
+    /// The file selected in Explorer.
+    Peek,
+    /// Programs in the group with this number.
+    Group(u64),
+    /// A new name for a program or a group.
+    Naming,
+    /// Everything that can be on the bar and on the desktop.
+    Edit,
     /// Settings of a desktop widget, next to it.
     Notes,
     Countdown,
@@ -118,8 +153,9 @@ const METER: f32 = 66.0;
 const SIDE_METER: f32 = 44.0;
 
 impl Kind {
-    /// Space along the bar. The first island grows with the number of `meters`.
-    fn length(self, meters: usize, upright: bool) -> f32 {
+    /// Space along the bar.
+    fn length(self, model: &Model, upright: bool) -> f32 {
+        let meters = model.settings.meters.len();
         match self {
             Kind::Widget(Widget::Start | Widget::Search) | Kind::App(_) | Kind::Pinned(_) => 40.0,
             Kind::Tray(_) => 32.0,
@@ -130,6 +166,8 @@ impl Kind {
                 (Widget::Weather, false) => 62.0,
                 (Widget::Weather | Widget::Battery, true) => 46.0,
                 (Widget::Timer, false) => 58.0,
+                (Widget::Bin, false) if model.bin.files > 0 => 78.0,
+                (Widget::Bin, true) if model.bin.files > 0 => 46.0,
                 (Widget::Music, false) => 180.0,
                 (Widget::Music, true) => 40.0,
                 (Widget::Battery, false) => 62.0,
@@ -137,6 +175,8 @@ impl Kind {
                 (Widget::Clock, true) => 46.0,
                 (
                     Widget::Quick
+                    | Widget::Bin
+                    | Widget::Privacy
                     | Widget::Sound
                     | Widget::Clipboard
                     | Widget::Shelf
@@ -153,7 +193,7 @@ impl Kind {
     fn island(self) -> u8 {
         match self {
             Kind::Widget(Widget::System) => 0,
-            Kind::Widget(Widget::Music) => 1,
+            Kind::Widget(Widget::Music | Widget::Island) => 1,
             Kind::Widget(Widget::Start | Widget::Search) | Kind::App(_) | Kind::Pinned(_) => 2,
             Kind::Widget(_) | Kind::Tray(_) | Kind::Tile(_) => 3,
         }
@@ -185,6 +225,9 @@ pub fn pin_number(app: &App) -> u64 {
     app.path.hash(&mut hasher);
     hasher.finish()
 }
+
+/// One of the four in a group.
+const SMALL_ICON: f32 = 11.5;
 
 const BETWEEN_ISLANDS: f32 = 2.0 * PADDING + GAP;
 
@@ -268,6 +311,8 @@ struct Button {
     windows: Vec<HWND>,
     length: f32,
     icon: Option<Bitmap>,
+    /// Small icons of the programs in a group.
+    group: Vec<Bitmap>,
     letter: String,
     /// What the background program shows now; it can change any time.
     picture: Option<Rc<tray::Picture>>,
@@ -287,6 +332,7 @@ impl Button {
             windows: Vec::new(),
             length: 0.0,
             icon: None,
+            group: Vec::new(),
             letter: String::new(),
             picture: None,
             badge: None,
@@ -346,6 +392,8 @@ pub struct Bar {
     scale: f32,
     surface: Surface,
     buttons: Vec<Button>,
+    /// How much space the dynamic island needs, 0 when it is elsewhere.
+    island: f32,
     held: Option<Held>,
     /// What the user pressed, a click ends on the same thing.
     pressed: Option<Kind>,
@@ -422,6 +470,7 @@ impl Bar {
             scale,
             surface,
             buttons: Vec::new(),
+            island: 0.0,
             held: None,
             pressed: None,
             corner: settings.show_corner.then(|| Animated::new(0.0)),
@@ -438,6 +487,43 @@ impl Bar {
     /// Redraws the bar in the next frame.
     pub fn refresh(&mut self) {
         self.dirty = true;
+    }
+
+    /// The others move away from the island as it grows.
+    pub fn make_room(&mut self, length: f32) {
+        self.island = length;
+        let mut buttons = self.buttons.iter_mut();
+        if let Some(button) = buttons.find(|one| one.kind == Kind::Widget(Widget::Island)) {
+            button.length = (length - 2.0 * PADDING).max(0.0);
+            self.layout();
+        }
+    }
+
+    /// Where the buttons start and end on the screen; a strip is as long as the
+    /// whole screen.
+    pub fn reach(&self) -> (i32, i32) {
+        let rect = self.rect();
+        if !self.autohide {
+            return (rect.left, rect.right);
+        }
+        let at = |x: f32| rect.left + self.pixels(self.center() + x);
+        let start = self.buttons.first().map_or(0.0, |one| one.x.target);
+        let end = self
+            .buttons
+            .last()
+            .map_or(0.0, |one| one.x.target + one.length);
+        (at(start - PADDING), at(end + PADDING))
+    }
+
+    /// The upper edge of what is seen, in pixels.
+    pub fn top(&self) -> i32 {
+        let above = if self.autohide { TOP } else { 0.0 };
+        self.rect().top + self.pixels(above)
+    }
+
+    /// How far it is behind the edge, 0 to 1.
+    pub fn hidden(&self) -> f32 {
+        self.hiding.value
     }
 
     pub fn update(&mut self, windows: &[HWND], model: &Model, changed: bool) -> Result<()> {
@@ -535,7 +621,13 @@ impl Bar {
     pub fn press(&mut self, point: (i32, i32)) {
         self.pressed = self.kind_at(point);
         self.held = self.pressed.and_then(|kind| {
-            let fixed = [Widget::Start, Widget::Search, Widget::System, Widget::Music];
+            let fixed = [
+                Widget::Start,
+                Widget::Search,
+                Widget::System,
+                Widget::Music,
+                Widget::Island,
+            ];
             if fixed.map(Kind::Widget).contains(&kind) {
                 return None;
             }
@@ -626,6 +718,11 @@ impl Bar {
 
     pub fn is_moving(&self) -> bool {
         self.held.as_ref().is_some_and(|held| held.moved)
+    }
+
+    /// The user holds a button without moving it, so it is no click.
+    pub fn forget_press(&mut self) {
+        self.pressed = None;
     }
 
     /// Lets the held button go. Returns true if it was moved and not clicked.
@@ -793,8 +890,10 @@ impl Bar {
         for button in &mut self.buttons {
             let active = button.windows.iter().copied().any(windows_list::is_active);
             button.active.target = if active { 1.0 } else { 0.0 };
-            let meters = model.settings.meters.len();
-            button.length = button.kind.length(meters, self.edge.is_upright());
+            button.length = match button.kind {
+                Kind::Widget(Widget::Island) => self.island - 2.0 * PADDING,
+                kind => kind.length(model, self.edge.is_upright()),
+            };
             if !button.windows.is_empty() {
                 let mut marks = taskband::marks_of(&model.marks, &button.windows);
                 let badge = marks.find_map(|mark| mark.badge.clone());
@@ -853,7 +952,10 @@ impl Bar {
         if settings.show_meters && !settings.meters.is_empty() {
             first.push(Kind::Widget(Widget::System));
         }
-        if settings.show_music && status.track.is_some() {
+        if self.island > 0.0 {
+            first.push(Kind::Widget(Widget::Island));
+        }
+        if settings.island == IslandPlace::Off && settings.show_music && status.track.is_some() {
             first.push(Kind::Widget(Widget::Music));
         }
         first.push(Kind::Widget(Widget::Start));
@@ -915,11 +1017,27 @@ impl Bar {
     fn new_button(&self, kind: Kind, model: &Model) -> Result<Button> {
         let mut button = Button::new(kind);
         let (path, name) = match kind {
-            Kind::App(window) => (self.owner_of(window).path, windows_list::title(window)),
+            Kind::App(window) => {
+                let owner = self.owner_of(window);
+                let mut customs = model.settings.custom.iter();
+                let custom = customs.find(|one| one.app.owns(&owner, &model.installed.apps));
+                let path = custom.map_or(owner.path, |one| one.app.path.clone());
+                (path, windows_list::title(window))
+            }
             Kind::Pinned(number) => {
                 let mut pins = model.settings.bar_pins.iter();
                 let app = pins.find(|app| pin_number(app) == number);
                 let app = app.expect("only pinned programs have such a button");
+                if app.is_group() {
+                    let size = self.pixels(SMALL_ICON);
+                    // A program without an icon is left out.
+                    let icons = app.apps.iter().filter_map(|app| {
+                        let icon = windows_list::icon(&app.path, size).ok()?;
+                        self.surface.load_icon(icon).ok()
+                    });
+                    button.group = icons.take(4).collect();
+                    return Ok(button);
+                }
                 (app.path.clone(), app.name.clone())
             }
             Kind::Widget(_) | Kind::Tray(_) | Kind::Tile(_) => return Ok(button),
@@ -991,6 +1109,9 @@ impl Bar {
             .buttons
             .chunk_by(|a, b| a.kind.island() == b.kind.island())
         {
+            if island[0].kind == Kind::Widget(Widget::Island) {
+                continue;
+            }
             if self.autohide {
                 let start = island.iter().map(|b| b.x.value).fold(f32::MAX, f32::min);
                 let end = island.iter().map(Button::end).fold(f32::MIN, f32::max);
@@ -1000,6 +1121,9 @@ impl Bar {
             }
             for button in island {
                 self.draw_button(button, model)?;
+                if model.editing && self.removal(button.kind, model).is_some() {
+                    self.draw_cross(button)?;
+                }
             }
         }
         if let Some(corner) = &self.corner {
@@ -1016,6 +1140,56 @@ impl Bar {
             y: rect.top,
         };
         self.surface.show_at(position, 1.0)
+    }
+
+    /// Shows that a click takes the button away.
+    fn draw_cross(&self, button: &Button) -> Result<()> {
+        const SIDE: f32 = 14.0;
+        let place = self.across(button.end() - SIDE, SIDE, TOP);
+        let place = area(place.left, place.top, SIDE, SIDE);
+        self.surface
+            .fill(place, SIDE / 2.0, rgba(0xD13438, 1.0), 1.0);
+        let style = (Font::SmallSymbol, Align::Center);
+        let white = rgba(0xFFFFFF, 1.0);
+        self.surface.text("\u{E711}", style, place, white, 1.0)
+    }
+
+    /// How the button can be taken off the bar, None when it cannot.
+    pub fn removal(&self, kind: Kind, model: &Model) -> Option<Choice> {
+        let hide = |switch| Some(Choice::Part { switch, on: true });
+        match kind {
+            Kind::App(_) | Kind::Pinned(_) => {
+                let number = match kind {
+                    Kind::App(window) => self.program_of(window, model),
+                    Kind::Pinned(number) => number,
+                    _ => return None,
+                };
+                let mut pins = model.settings.bar_pins.iter();
+                let app = pins.find(|app| pin_number(app) == number)?.clone();
+                Some(if app.is_group() {
+                    Choice::Ungroup(app)
+                } else {
+                    Choice::UnpinFromBar(app)
+                })
+            }
+            Kind::Tray(key) => {
+                let icon = model.tray.iter().find(|icon| icon.key == key)?;
+                Some(Choice::UnpinTray(icon.program.clone()))
+            }
+            Kind::Tile(tile) => Some(Choice::RemoveTile(tile)),
+            Kind::Widget(widget) => match widget {
+                Widget::System => hide(Switch::ShowMeters),
+                Widget::Music => hide(Switch::ShowMusic),
+                Widget::Search => hide(Switch::ShowSearch),
+                Widget::Weather => hide(Switch::ShowWeather),
+                Widget::Keyboard => hide(Switch::ShowKeyboard),
+                Widget::Clipboard => Some(Choice::RemoveTile(Tile::Clipboard)),
+                Widget::Sound => Some(Choice::RemoveTile(Tile::Sound)),
+                Widget::Battery => Some(Choice::RemoveTile(Tile::Battery)),
+                Widget::Bin => Some(Choice::RemoveTile(Tile::Bin)),
+                _ => None,
+            },
+        }
     }
 
     /// Part of the bar between its edges, without `margin` on both sides.
@@ -1152,6 +1326,17 @@ impl Bar {
                 let code = model.keyboard.as_deref().unwrap_or_default();
                 self.text(code, centered(Font::Strong), place, opacity)?;
             }
+            Kind::Widget(Widget::Privacy) => {
+                // Being watched matters more.
+                let camera = model
+                    .sensors
+                    .iter()
+                    .find(|one| one.sensor == Sensor::Camera);
+                if let Some(one) = camera.or(model.sensors.first()) {
+                    self.symbol(views::privacy::symbol(one.sensor), place, opacity)?;
+                    self.underline(middle, 10.0, rgba(0xF2913D, 1.0), opacity);
+                }
+            }
             Kind::Widget(Widget::Shelf) => self.symbol("\u{E7B8}", place, opacity)?,
             Kind::Widget(Widget::Tray) => {
                 // Points away from the edge, where the panel opens.
@@ -1168,18 +1353,18 @@ impl Bar {
                 let symbol = if muted { "\u{E74F}" } else { "\u{E767}" };
                 self.symbol(symbol, place, opacity)?;
             }
+            Kind::Widget(Widget::Bin) if model.bin.files == 0 => {
+                self.symbol("\u{E74D}", place, opacity)?;
+            }
+            Kind::Widget(Widget::Bin) => {
+                let size = stats::bytes(model.bin.bytes as f32);
+                self.symbol_and_text("\u{E74D}", &size, place, opacity)?;
+            }
             Kind::Widget(Widget::Battery) => {
                 if let Some(battery) = status.battery {
                     let text = format!("{} %", battery.percent);
-                    let (icon, text_place, align) = if upright {
-                        let text = area(x, y + 26.0, width, 16.0);
-                        (area(x, y + 4.0, width, 24.0), text, Align::Center)
-                    } else {
-                        let text = area(x + 27.0, y, width - 27.0, height);
-                        (area(x, y, 28.0, height), text, Align::Left)
-                    };
-                    self.symbol(&battery_symbol(battery.percent), icon, opacity)?;
-                    self.text(&text, (Font::Small, align), text_place, opacity)?;
+                    let symbol = battery_symbol(battery.percent);
+                    self.symbol_and_text(&symbol, &text, place, opacity)?;
                 }
             }
             Kind::Widget(Widget::Clock) => {
@@ -1239,6 +1424,17 @@ impl Bar {
             Edge::Right => (x - 1.0, y),
         };
         let place = area(x - ICON / 2.0, y - ICON / 2.0, ICON, ICON);
+        if !button.group.is_empty() {
+            let card = area(x - 14.0, y - 14.0, 28.0, 28.0);
+            self.surface.shade(card, 8.0, 0.12 * opacity);
+            for (index, icon) in button.group.iter().enumerate() {
+                let left = x - 12.0 + (index % 2) as f32 * 12.5;
+                let top = y - 12.0 + (index / 2) as f32 * 12.5;
+                let place = area(left, top, SMALL_ICON, SMALL_ICON);
+                self.surface.picture(icon, place, opacity);
+            }
+            return Ok(());
+        }
         match &button.icon {
             Some(icon) => self.surface.picture(icon, place, opacity),
             None => self.text(
@@ -1347,6 +1543,21 @@ impl Bar {
         )
     }
 
+    /// The text is next to the symbol, or below it in a bar on the side.
+    fn symbol_and_text(&self, symbol: &str, text: &str, place: Area, opacity: f32) -> Result<()> {
+        let (x, y) = (place.left, place.top);
+        let (width, height) = (place.right - x, place.bottom - y);
+        let (icon, text_place, align) = if self.edge.is_upright() {
+            let text = area(x, y + 26.0, width, 16.0);
+            (area(x, y + 4.0, width, 24.0), text, Align::Center)
+        } else {
+            let text = area(x + 27.0, y, width - 27.0, height);
+            (area(x, y, 28.0, height), text, Align::Left)
+        };
+        self.symbol(symbol, icon, opacity)?;
+        self.text(text, (Font::Small, align), text_place, opacity)
+    }
+
     fn symbol(&self, symbol: &str, place: Area, opacity: f32) -> Result<()> {
         self.text(symbol, (Font::Symbol, Align::Center), place, opacity)
     }
@@ -1365,10 +1576,13 @@ fn without_windows(kind: Kind) -> Wanted {
 fn last_island(model: &Model) -> Vec<Kind> {
     let settings = &model.settings;
     let mut last = Vec::new();
+    if settings.show_privacy && !model.sensors.is_empty() {
+        last.push(Kind::Widget(Widget::Privacy));
+    }
     if model.shelf.is_shown() {
         last.push(Kind::Widget(Widget::Shelf));
     }
-    if model.timer.is_some() {
+    if model.timer.is_some() && !settings.island_shows(Topic::Timer) {
         last.push(Kind::Widget(Widget::Timer));
     }
     if settings.show_weather {
@@ -1392,6 +1606,7 @@ fn last_island(model: &Model) -> Vec<Kind> {
         Tile::Clipboard => Kind::Widget(Widget::Clipboard),
         Tile::Sound => Kind::Widget(Widget::Sound),
         Tile::Battery => Kind::Widget(Widget::Battery),
+        Tile::Bin => Kind::Widget(Widget::Bin),
         other => Kind::Tile(other),
     }));
     last.push(Kind::Widget(Widget::Quick));

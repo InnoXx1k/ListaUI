@@ -2,29 +2,39 @@
 
 use crate::apps::{self, APPS_FOLDER, App as Program, Apps, Owner};
 use crate::bar::{self, Bar, Kind, Widget};
+use crate::bin::Bin;
 use crate::brightness::Brightness;
 use crate::clipboard::{self, Clipboard, Content};
 use crate::desktop::{self, Placement};
 use crate::dialogs::{Dialogs, Question};
+use crate::downloads::Downloads;
 use crate::dragging::{self, Event};
+use crate::fox::Fox;
 use crate::graphics::{self, Font, Graphics};
+use crate::island::{self, Island, Shown, Topics};
+use crate::keys::Keys;
 use crate::lang::{fill, t};
+use crate::layouts::{self, Arranger, Layout};
 use crate::live::Snowfall;
+use crate::lyrics::Lyrics;
 use crate::media::{Command, Media};
 use crate::model::Model;
 use crate::notifications::{Center, Notification};
 use crate::panel::{Panel, Place};
 use crate::photos::Photos;
 use crate::picker::Picker;
-use crate::planner::{Planner, Timer};
+use crate::planner::{Planned, Planner, Timer};
 use crate::processes::Processes;
 use crate::quick::{Part, Quick};
 use crate::rates::Exchange;
+use crate::screen_time::{self, ScreenTime, Watch};
 use crate::screens::{self, Screen};
 use crate::settings::{
-    Countdown, DesktopWidget, Meter, Placed, Profile, Settings, Side, WidgetLook,
+    Countdown, DesktopWidget, Does, IslandPlace, Meter, Placed, Profile, Settings, Side, Speed,
+    Tile, Topic, WidgetLook,
 };
 use crate::shelf::Shelf;
+use crate::sound::Output;
 use crate::spectrum::Spectrum;
 use crate::stats::Loads;
 use crate::status::Status;
@@ -34,15 +44,15 @@ use crate::taskbar_pins;
 use crate::tint::{CoverTint, Tint};
 use crate::tray::{self, Click, Tray};
 use crate::update::{Update, Updates};
-use crate::views::menu::{Choice, Row, part_rows, pauses};
+use crate::views::menu::{Choice, Row, island_rows, part_rows, pauses};
 use crate::views::notifications::Pause;
-use crate::views::{Action, Details, Page, Slide, State, Switch, Tab, quick, tips};
+use crate::views::{Action, Details, Page, Slide, State, Switch, Tab, quick, search, tips};
 use crate::wallpaper::{self, Motif, Wallpaper};
 use crate::weather::Forecast;
 use crate::windows_list::Window;
 use crate::{
-    autostart, calc, crash, jump_list, keyboard, keys, lang, network, share, sound, system, views,
-    window, windows_list,
+    autostart, backup, calc, crash, custom, jump_list, keyboard, keys, lang, network, peek,
+    privacy, share, sound, system, temperature, views, window, windows_list,
 };
 use std::rc::Rc;
 use windows::Win32::Foundation::*;
@@ -100,6 +110,7 @@ pub struct App {
     tray: Tray,
     exchange: Exchange,
     dialogs: Dialogs,
+    bin: Bin,
     photos: Photos,
     spectrum: Spectrum,
     snowfall: Snowfall,
@@ -115,6 +126,17 @@ pub struct App {
     frames: u32,
     screens: Vec<Screen>,
     bars: Vec<Bar>,
+    /// One above each bar, none when it is turned off.
+    islands: Vec<Island>,
+    topics: Topics,
+    /// On the first screen.
+    fox: Option<Fox>,
+    /// What the fox says and the polls until it stops.
+    speech: Option<(Panel, u32)>,
+    /// A window dropped into the island and the frames until it gets small.
+    dropped: Option<(HWND, u32)>,
+    /// The user holds it over the island.
+    held_window: Option<HWND>,
     widgets: Vec<desktop::Widget>,
     panel: Option<Panel>,
     /// List next to the panel, opened by an arrow in it.
@@ -153,6 +175,23 @@ pub struct App {
     gaming: bool,
     /// Window to paste into once it is active, and the frames left for that.
     paste: Option<(HWND, u32)>,
+    /// A layout whose programs are starting.
+    arranger: Option<Arranger>,
+    /// The profile whose program runs; None before the first look.
+    triggered: Option<Option<usize>>,
+    /// Where the mouse is held without moving, and for how many frames.
+    held: Option<(HWND, POINT, u32)>,
+    /// Where the last menu was, its panels open there.
+    menu_place: Option<Place>,
+    /// The battery feeds the computer and the user wants to save it.
+    saving: bool,
+    lyrics: Lyrics,
+    downloads: Downloads,
+    watch: Watch,
+    /// Numbers in the corner of a game.
+    overlay: Option<Panel>,
+    /// Preview of the file selected in Explorer.
+    peek: Option<Panel>,
 }
 
 /// Pictures of the windows of one button.
@@ -193,8 +232,10 @@ impl App {
         let mut settings = Settings::load()?;
         // Older versions had no guide, but they took over the pinned apps.
         settings.guide_seen |= settings.took_pins;
+        settings.add_news();
         system::free_taskbar_space(&mut settings)?;
         lang::choose(settings.language);
+        custom::choose(&settings.custom);
         let clipboard = Clipboard::load()?;
         let tray = Tray::new()?;
         let apps = Apps::default();
@@ -217,6 +258,11 @@ impl App {
                 weather: Default::default(),
                 planner: Planner::load()?,
                 timer: None,
+                planned: None,
+                sensors: Vec::new(),
+                recording: None,
+                bin: Default::default(),
+                windows: Vec::new(),
                 notifications: Default::default(),
                 installed: apps.get(),
                 marks: Vec::new(),
@@ -233,6 +279,11 @@ impl App {
                 update: Update::Unknown,
                 usage: Vec::new(),
                 can_undo: false,
+                editing: false,
+                temperature: None,
+                time: ScreenTime::load()?,
+                lyrics: None,
+                downloads: None,
             },
             clipboard,
             center: Center::start(),
@@ -243,6 +294,7 @@ impl App {
             tray,
             exchange: Exchange::default(),
             dialogs: Dialogs::default(),
+            bin: Bin::start(),
             photos: Photos::default(),
             spectrum: Spectrum::default(),
             snowfall: Snowfall::default(),
@@ -256,6 +308,12 @@ impl App {
             frames: 0,
             screens: Vec::new(),
             bars: Vec::new(),
+            islands: Vec::new(),
+            topics: Topics::default(),
+            fox: None,
+            speech: None,
+            dropped: None,
+            held_window: None,
             widgets: Vec::new(),
             panel: None,
             side: None,
@@ -279,6 +337,16 @@ impl App {
             cover_tint: CoverTint::default(),
             gaming: false,
             paste: None,
+            arranger: None,
+            triggered: None,
+            held: None,
+            menu_place: None,
+            saving: false,
+            lyrics: Lyrics::default(),
+            downloads: Downloads::default(),
+            watch: Watch::start(),
+            overlay: None,
+            peek: None,
         })
     }
 
@@ -338,16 +406,25 @@ impl App {
         let covered = self.screens.iter().any(system::is_covered);
         self.gaming = self.model.playing || self.model.settings.game_mode && covered;
         let before = self.model.clone();
-        // Nobody watches the numbers during a game.
-        let rarely = if self.gaming { 5 } else { 1 };
+        // Nobody watches the numbers during a game, unless they are over it.
+        let rarely = match (self.gaming, self.saving) {
+            _ if self.overlay.is_some() => 1,
+            (true, _) => 5,
+            (false, true) => 3,
+            (false, false) => 1,
+        };
         let reading = self.polls.is_multiple_of(POLLS_PER_READING * rarely);
         self.polls += 1;
         if reading {
             self.model.status = Status::read(&mut self.loads, &self.media)?;
+            self.model.sensors = privacy::read(&self.model.installed.apps);
             self.read_usage()?;
+            self.follow_time_spent()?;
+            self.follow_power();
             self.follow_colors()?;
             self.follow_taskbar()?;
             self.follow_wallpaper()?;
+            self.follow_profiles()?;
             // Buttons on the bar can wait longer than an open panel.
             let on_bar = self.polls % 50 == 1;
             if on_bar || self.panels().any(Panel::shows_quick) {
@@ -360,6 +437,10 @@ impl App {
         self.model.marks = taskband::marks();
         self.model.keyboard = keyboard::language();
         self.model.rates = self.exchange.get();
+        self.model.bin = self.bin.get();
+        if let Some(error) = self.bin.take_error() {
+            self.notify(fill(t("Nepovedlo se: {}"), &[&error]))?;
+        }
         self.model.photo = self.photos.current(self.model.settings.photos.as_ref());
         self.take_answers()?;
         self.model.quick = self.quick.get();
@@ -374,7 +455,14 @@ impl App {
         self.take_pins()?;
         self.follow_time()?;
         self.follow_updates()?;
+        self.follow_layout()?;
+        self.model.lyrics = self.lyrics.follow(self.model.status.track.as_ref());
+        self.model.downloads = self.downloads.get();
+        self.follow_overlay()?;
+        self.follow_peek()?;
         let changed = self.model != before;
+        self.follow_island()?;
+        self.follow_fox()?;
 
         let windows = windows_list::open_windows()?;
         for bar in &mut self.bars {
@@ -386,8 +474,12 @@ impl App {
         for widget in &mut self.widgets {
             widget.update(&windows, &self.model, changed, self.gaming)?;
         }
-        self.snowfall
-            .update(&self.screens, &windows, &self.model, self.gaming)?;
+        self.snowfall.update(
+            &self.screens,
+            &windows,
+            &self.model,
+            self.gaming || self.saving,
+        )?;
         if let Some((_, polls)) = &mut self.indicator {
             *polls -= 1;
             if *polls == 0 {
@@ -400,6 +492,407 @@ impl App {
             } else if changed {
                 panel.rebuild(&self.model)?;
             }
+        }
+        Ok(())
+    }
+
+    /// Counts the time in the active program and the played songs.
+    fn follow_time_spent(&mut self) -> Result<()> {
+        /// How often it is saved, in seconds.
+        const SAVED: u32 = 60;
+        let seconds = self.watch.seconds();
+        if !self.model.settings.screen_time || seconds == 0 {
+            return Ok(());
+        }
+        let track = self
+            .model
+            .status
+            .track
+            .clone()
+            .filter(|track| track.playing);
+        if let Some(track) = &track {
+            self.model.time.listen(track, seconds);
+        }
+        let window = unsafe { GetForegroundWindow() };
+        // Who watches a video does not touch anything.
+        let away = screen_time::is_idle() && track.is_none();
+        if !away && windows_list::belongs_on_bar(window) {
+            let app = self.program(&windows_list::owner(window));
+            if !app.name.is_empty() && windows_list::process(window) != std::process::id() {
+                self.model.time.work(&app, seconds);
+            }
+        }
+        if self.polls.is_multiple_of(SAVED * 1000 / POLL_MS) {
+            self.model.time.save()?;
+        }
+        Ok(())
+    }
+
+    /// Without the charger nothing moves.
+    fn follow_power(&mut self) {
+        let battery = self.model.status.battery;
+        let saving =
+            self.model.settings.save_power && battery.is_some_and(|battery| !battery.plugged_in);
+        if self.saving != saving {
+            self.saving = saving;
+            self.use_speed();
+        }
+    }
+
+    fn use_speed(&self) {
+        let speed = self.model.settings.speed;
+        bar::set_speed(if self.saving { Speed::None } else { speed });
+    }
+
+    /// Numbers over a game, on the same screen.
+    fn follow_overlay(&mut self) -> Result<()> {
+        let covered = self
+            .screens
+            .iter()
+            .find(|screen| system::is_covered(screen));
+        let Some(&screen) = covered.filter(|_| self.model.settings.overlay) else {
+            self.overlay = None;
+            return Ok(());
+        };
+        if self.polls.is_multiple_of(POLLS_PER_READING) || self.overlay.is_none() {
+            self.model.temperature = temperature::graphics();
+        }
+        match &mut self.overlay {
+            Some(panel) if panel.screen == screen => {
+                panel.rebuild(&self.model)?;
+                panel.animate()
+            }
+            _ => {
+                let graphics = self.graphics.clone();
+                let (widget, place) = (Widget::Overlay, Place::Corner);
+                let details = Details::None;
+                let panel = Panel::open(graphics, screen, widget, place, details, &self.model)?;
+                self.overlay = Some(panel);
+                Ok(())
+            }
+        }
+    }
+
+    /// The preview shows what the user selects by arrows.
+    fn follow_peek(&mut self) -> Result<()> {
+        let Some(panel) = &mut self.peek else {
+            return Ok(());
+        };
+        let file = if peek::is_in_files() {
+            peek::selected().ok()
+        } else {
+            None
+        };
+        match file {
+            Some(file) => {
+                let details = Details::Peek(file);
+                if panel.state.details != details {
+                    panel.state.details = details;
+                    panel.rebuild(&self.model)?;
+                }
+            }
+            None => self.close_peek(),
+        }
+        Ok(())
+    }
+
+    fn close_peek(&mut self) {
+        self.peek = None;
+        keys::set_peeking(false);
+    }
+
+    fn open_peek(&mut self) -> Result<()> {
+        // Nothing is selected, or it is no file, such as This PC.
+        let (Ok(file), Some(screen)) = (peek::selected(), self.screen_with_pointer()) else {
+            return Ok(());
+        };
+        let graphics = self.graphics.clone();
+        let (widget, place) = (Widget::Peek, Place::Center);
+        let details = Details::Peek(file);
+        let panel = Panel::open(graphics, screen, widget, place, details, &self.model)?;
+        self.peek = Some(panel);
+        keys::set_peeking(true);
+        Ok(())
+    }
+
+    /// Puts windows of a layout in their places as they open.
+    fn follow_layout(&mut self) -> Result<()> {
+        if let Some(arranger) = &mut self.arranger {
+            let installed = &self.model.installed.apps;
+            match arranger.follow(&layouts::others()?, installed) {
+                Ok(false) => {}
+                Ok(true) => self.arranger = None,
+                Err(error) => {
+                    self.arranger = None;
+                    self.notify_failure(&error)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// A profile turns itself on while its program runs. What the user chooses
+    /// meanwhile stays.
+    fn follow_profiles(&mut self) -> Result<()> {
+        let settings = &self.model.settings;
+        let waits = |profile: &Profile| profile.full_screen || !profile.apps.is_empty();
+        let mut wanted = None;
+        if settings.profiles.iter().any(waits) {
+            let installed = &self.model.installed.apps;
+            let windows = layouts::others()?;
+            let covered = self.screens.iter().any(system::is_covered);
+            wanted = settings.profiles.iter().position(|profile| {
+                let runs = |app: &Program| {
+                    let mut windows = windows.iter();
+                    windows.any(|(_, owner)| app.owns(owner, installed))
+                };
+                profile.full_screen && covered || profile.apps.iter().any(runs)
+            });
+        }
+        if self.triggered.replace(wanted) == Some(wanted) {
+            return Ok(());
+        }
+        let used = settings.profile;
+        let before = settings.profile_before;
+        match wanted {
+            Some(index) if index != used => {
+                self.use_profile(index)?;
+                self.model.settings.profile_before = before.or(Some(used));
+                self.model.settings.save()
+            }
+            Some(_) => Ok(()),
+            None => match before {
+                Some(before) => self.use_profile(before),
+                None => Ok(()),
+            },
+        }
+    }
+
+    fn follow_island(&mut self) -> Result<()> {
+        if self.model.settings.island == IslandPlace::Off {
+            return Ok(());
+        }
+        for island in &self.islands {
+            island.keep(&mut self.topics);
+        }
+        self.topics.follow(&self.model);
+        self.update_islands()
+    }
+
+    fn follow_fox(&mut self) -> Result<()> {
+        /// How long it speaks: 5 seconds.
+        const SPEECH: u32 = 25;
+        if let Some((_, polls)) = &mut self.speech {
+            *polls -= 1;
+            if *polls == 0 {
+                self.speech = None;
+            }
+        }
+        if !self.model.settings.show_fox {
+            self.fox = None;
+            return Ok(());
+        }
+        let Some(bar) = self.bars.first() else {
+            return Ok(());
+        };
+        if self.fox.is_none() {
+            self.fox = Some(Fox::new(self.graphics.clone(), bar)?);
+        }
+        if let Some(fox) = &mut self.fox {
+            let covered = self.gaming || system::is_covered(&fox.screen);
+            if let Some(text) = fox.follow(&self.model, covered) {
+                let size = self.graphics.measure(text, Font::Body, tips::LONGEST)?;
+                let text = text.into();
+                let details = Details::Tip { text, size };
+                let place = Place::Above(fox.rect());
+                let graphics = self.graphics.clone();
+                let screen = fox.screen;
+                let panel =
+                    Panel::open(graphics, screen, Widget::Tip, place, details, &self.model)?;
+                self.speech = Some((panel, SPEECH));
+            }
+        }
+        Ok(())
+    }
+
+    fn handle_fox(&mut self, msg: &MSG) -> Result<()> {
+        let Some(fox) = &mut self.fox else {
+            return Ok(());
+        };
+        match msg.message {
+            WM_LBUTTONUP => {
+                fox.rejoice();
+                self.model.time.stroke();
+            }
+            WM_RBUTTONUP => {
+                let (screen, place) = (fox.screen, Place::Above(fox.rect()));
+                let switches = [Switch::FoxOutfits, Switch::ShowFox];
+                let rows = switches.map(|switch| {
+                    let on = *switch.of(&mut self.model.settings.clone());
+                    Row::Choice(Choice::Part { switch, on })
+                });
+                self.close_passing_panels();
+                self.open_menu(screen, rows.into(), place)?;
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn update_islands(&mut self) -> Result<()> {
+        for (island, bar) in self.islands.iter_mut().zip(&mut self.bars) {
+            let covered = self.gaming || system::is_covered(&island.screen);
+            let length = island.update(&self.topics, &self.model, covered)?;
+            bar.make_room(length);
+        }
+        Ok(())
+    }
+
+    /// Shows something in the island for a moment. Returns false when it is
+    /// turned off, does not show this or cannot be seen.
+    fn show_in_island(&mut self, topic: Topic, shown: Shown, polls: u32) -> Result<bool> {
+        let visible = self.islands.iter().any(Island::is_visible);
+        if !self.model.settings.island_shows(topic) || !visible {
+            return Ok(false);
+        }
+        self.topics.flash(shown, polls);
+        self.update_islands()?;
+        Ok(true)
+    }
+
+    /// A window dropped into the island gets small.
+    fn follow_moved_window(&mut self) -> Result<()> {
+        /// Windows needs a moment to finish the move.
+        const FRAMES: u32 = 8;
+        if self.islands.is_empty() {
+            return Ok(());
+        }
+        if let Some((window, frames)) = &mut self.dropped {
+            *frames -= 1;
+            if *frames == 0 {
+                let window = *window;
+                self.dropped = None;
+                return self.put_in_corner(window);
+            }
+            return Ok(());
+        }
+        let moved = island::moved_window().filter(|window| windows_list::belongs_on_bar(*window));
+        let cursor = system::cursor();
+        let near = moved.is_some()
+            && cursor.is_some_and(|at| self.islands.iter().any(|island| island.is_near(at)));
+        if near == self.topics.catches {
+            self.held_window = moved.or(self.held_window).filter(|_| near);
+            return Ok(());
+        }
+        self.topics.catches = near;
+        if moved.is_none() {
+            self.dropped = self.held_window.take().map(|window| (window, FRAMES));
+        }
+        self.held_window = moved;
+        self.update_islands()
+    }
+
+    fn put_in_corner(&mut self, window: HWND) -> Result<()> {
+        self.leave_corner()?;
+        let settings = &self.model.settings;
+        let mut screens = self.screens.iter();
+        let Some(screen) = screens.find(|screen| screen.contains_window(window)) else {
+            return Ok(());
+        };
+        let free = bar::free_space(screen, settings.dock());
+        match island::put_in_corner(window, free) {
+            Ok(size) => {
+                self.topics.corner = Some((window, size));
+                self.follow_island()
+            }
+            Err(error) => self.notify_failure(&error),
+        }
+    }
+
+    /// The small window gets its size back.
+    fn leave_corner(&mut self) -> Result<()> {
+        let Some((window, size)) = self.topics.corner.take() else {
+            return Ok(());
+        };
+        let mut screens = self.screens.iter();
+        if let Some(screen) = screens.find(|screen| screen.contains_window(window)) {
+            let free = bar::free_space(screen, self.model.settings.dock());
+            island::take_from_corner(window, size, free)?;
+        }
+        self.follow_island()
+    }
+
+    fn handle_island(&mut self, index: usize, msg: &MSG) -> Result<()> {
+        let island = &mut self.islands[index];
+        let point = point(msg.lParam);
+        if island.is_second(msg.hwnd) {
+            if msg.message == WM_LBUTTONUP {
+                self.topics.bring_second();
+                return self.update_islands();
+            }
+            if msg.message != WM_RBUTTONUP {
+                return Ok(());
+            }
+        }
+        let volume = match msg.message {
+            WM_MOUSEMOVE => island.mouse_move(point),
+            WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => island.mouse_down(point),
+            _ => None,
+        };
+        if let Some(volume) = volume {
+            // Fails only if the device was unplugged just now.
+            let _ = sound::set_volume(volume);
+        }
+        match msg.message {
+            WM_MOUSELEAVE => island.mouse_leave(),
+            WM_LBUTTONUP => {
+                let action = island.mouse_up(point);
+                if matches!(
+                    action,
+                    Some(Action::OpenNotification(_) | Action::HideBanner(_) | Action::Close)
+                ) {
+                    self.topics.end_flash();
+                }
+                if matches!(
+                    action,
+                    Some(
+                        Action::OpenNotification(_)
+                            | Action::HideBanner(_)
+                            | Action::Close
+                            | Action::Timer(_)
+                            | Action::StopTimer
+                            | Action::CancelLeaving
+                            | Action::LeaveCorner
+                            | Action::CloseWindow(_)
+                            | Action::ShowWindow(_)
+                    )
+                ) {
+                    island.close();
+                }
+                self.close_passing_panels();
+                // Closing is all that this one does.
+                if let Some(action) = action.filter(|action| *action != Action::Close) {
+                    self.perform(action)?;
+                }
+                self.follow_island()?;
+            }
+            WM_MBUTTONUP => self.perform(Action::Media(Command::PlayPause))?,
+            WM_MOUSEWHEEL => {
+                self.change_volume((msg.wParam.0 >> 16) as i16);
+                self.show_volume()?;
+            }
+            WM_RBUTTONUP => {
+                let (screen, place) = (island.screen, island.rect());
+                let mut rows = island_rows(&self.model.settings);
+                rows.push(Row::Line);
+                rows.push(Row::Choice(Choice::Settings));
+                self.close_passing_panels();
+                let screens = &mut self.screens.iter();
+                if let Some(&screen) = screens.find(|one| one.monitor == screen.monitor) {
+                    self.open_menu(screen, rows, Place::Above(place))?;
+                }
+            }
+            _ => {}
         }
         Ok(())
     }
@@ -477,17 +970,51 @@ impl App {
     fn follow_time(&mut self) -> Result<()> {
         if self.model.timer.as_mut().is_some_and(Timer::tick) {
             self.model.timer = None;
-            self.notify(t("Čas vypršel").into())?;
+            if self.show_in_island(Topic::Timer, Shown::TimeUp, NOTICE_POLLS)? {
+                system::sound_alert();
+            } else {
+                self.notify(t("Čas vypršel").into())?;
+            }
         }
         if let Some(event) = self.model.planner.starting() {
             self.model.planner.save()?;
-            self.notify(fill(t("Začíná: {}"), &[&event]))?;
+            let text = if event.reminder {
+                t("Připomínka: {}")
+            } else {
+                t("Začíná: {}")
+            };
+            self.notify(fill(text, &[&event.text]))?;
         }
+        self.follow_plan()?;
         if let Some((_, polls)) = &mut self.notice {
             *polls -= 1;
             if *polls == 0 {
                 self.notice = None;
             }
+        }
+        Ok(())
+    }
+
+    /// Turns the computer off when it was ordered, and warns before it.
+    fn follow_plan(&mut self) -> Result<()> {
+        const WARNING: u64 = 60;
+        let Some(planned) = &mut self.model.planned else {
+            return Ok(());
+        };
+        let before = planned.timer.left;
+        let how = planned.how;
+        if planned.timer.tick() {
+            self.model.planned = None;
+            self.notice = None;
+            return system::leave(how);
+        }
+        if before > WARNING && planned.timer.left <= WARNING {
+            self.show_notice(Details::Leaving, WARNING as u32 * 5)?;
+        }
+        if let Some((panel, _)) = &mut self.notice
+            && panel.state.details == Details::Leaving
+        {
+            panel.rebuild(&self.model)?;
         }
         Ok(())
     }
@@ -520,7 +1047,29 @@ impl App {
 
     /// Shows the volume or brightness for a moment, on the screen with the pointer.
     fn indicate(&mut self, symbol: &'static str, value: f32) -> Result<()> {
-        let details = Details::Level { symbol, value };
+        self.show_indicator(Details::Level { symbol, value })
+    }
+
+    /// Tells what a shortcut has done.
+    fn say(&mut self, symbol: &'static str, text: String) -> Result<()> {
+        self.show_indicator(Details::Said { symbol, text })
+    }
+
+    fn show_indicator(&mut self, details: Details) -> Result<()> {
+        let shown = match &details {
+            Details::Level { symbol, value } => Shown::Level {
+                symbol,
+                value: *value,
+            },
+            Details::Said { symbol, text } => Shown::Said {
+                symbol,
+                text: text.clone(),
+            },
+            _ => unreachable!("the indicator shows a level or a text"),
+        };
+        if self.show_in_island(Topic::Volume, shown, INDICATOR_POLLS)? {
+            return Ok(());
+        }
         if let Some((panel, polls)) = &mut self.indicator {
             *polls = INDICATOR_POLLS;
             panel.state.details = details;
@@ -537,6 +1086,86 @@ impl App {
         Ok(())
     }
 
+    /// One of the shortcuts that the user has chosen.
+    fn press_shortcut(&mut self, index: usize) -> Result<()> {
+        // It may have been removed just now.
+        let Some(shortcut) = self.model.settings.shortcuts.get(index) else {
+            return Ok(());
+        };
+        let toggled = |part| self.model.quick.of(part).map(|on| !on);
+        match shortcut.does.clone() {
+            Does::Microphone => {
+                let Some(on) = toggled(Part::Microphone) else {
+                    return self.say("\u{EC54}", t("Počítač nemá mikrofon").into());
+                };
+                self.perform(Action::SetPart(Part::Microphone, on))?;
+                if on {
+                    self.say("\u{E720}", t("Mikrofon je zapnutý").into())
+                } else {
+                    self.say("\u{EC54}", t("Mikrofon je ztlumený").into())
+                }
+            }
+            Does::OnTop => {
+                let window = unsafe { GetForegroundWindow() };
+                if window.is_invalid() || !windows_list::belongs_on_bar(window) {
+                    return Ok(());
+                }
+                self.keep_on_top(window, !windows_list::is_on_top(window))
+            }
+            Does::Search => self.open_from_keyboard(Widget::Search),
+            Does::Quick => self.open_from_keyboard(Widget::Quick),
+            Does::Notifications => self.open_from_keyboard(Widget::Notifications),
+            Does::Picker => self.perform(Action::PickColor),
+            Does::Dark => match toggled(Part::Dark) {
+                Some(on) => self.perform(Action::SetPart(Part::Dark, on)),
+                None => Ok(()),
+            },
+            Does::Quiet => {
+                self.perform(Action::ToggleQuiet)?;
+                let name = views::notifications::quiet_name(&self.model);
+                if self.model.settings.is_quiet() {
+                    self.say("\u{E7ED}", name)
+                } else {
+                    self.say("\u{EA8F}", t("Oznámení zase vyskakují").into())
+                }
+            }
+            Does::Overlay => {
+                self.perform(Action::Toggle(Switch::Overlay))?;
+                if self.model.settings.overlay {
+                    self.say("\u{E9D9}", t("Ukazatel ve hře je zapnutý").into())
+                } else {
+                    self.say("\u{E9D9}", t("Ukazatel ve hře je vypnutý").into())
+                }
+            }
+            Does::Settings => self.perform(Action::OpenSettings),
+            Does::Open(app) => {
+                system::open(&app.path);
+                Ok(())
+            }
+        }
+    }
+
+    fn keep_on_top(&mut self, window: HWND, on: bool) -> Result<()> {
+        if let Err(error) = windows_list::keep_on_top(window, on) {
+            return self.notify_failure(&error);
+        }
+        if on {
+            self.say("\u{E840}", t("Okno zůstane navrchu").into())
+        } else {
+            self.say("\u{E77A}", t("Okno už není navrchu").into())
+        }
+    }
+
+    /// The user has pressed the keys for a shortcut.
+    fn take_keys(&mut self, keys: Option<Keys>) -> Result<()> {
+        if let (Some(does), Some(keys)) = (self.model.recording.take(), keys) {
+            self.model.settings.set_keys(does, Some(keys));
+            self.model.settings.save()?;
+            keys::enable(&self.model.settings);
+        }
+        self.rebuild_panel()
+    }
+
     /// Fails only when the output was unplugged just now; then nothing shows.
     fn press_volume_key(&mut self, key: u32) -> Result<()> {
         let Ok(volume) = sound::volume() else {
@@ -548,6 +1177,10 @@ impl App {
             _ => sound::toggle_mute(),
         };
         self.model.status.volume = sound::volume().ok();
+        self.show_volume()
+    }
+
+    fn show_volume(&mut self) -> Result<()> {
         match self.model.status.volume {
             Some(volume) if volume.muted => self.indicate("\u{E74F}", volume.level),
             Some(volume) => self.indicate("\u{E767}", volume.level),
@@ -647,6 +1280,10 @@ impl App {
     }
 
     fn show_banners(&mut self, mut banners: Vec<Notification>) -> Result<()> {
+        let shown = Shown::News(banners[0].clone());
+        if self.show_in_island(Topic::Notification, shown, BANNER_POLLS)? {
+            return Ok(());
+        }
         if let Some((panel, polls)) = &mut self.banner {
             banners.append(&mut banners_in(panel).to_vec());
             banners.truncate(MOST_BANNERS);
@@ -670,6 +1307,9 @@ impl App {
 
     /// Closes the banners that fail the test.
     fn keep_banners(&mut self, stays: impl Fn(&Notification) -> bool) -> Result<()> {
+        if self.topics.news().is_some_and(|one| !stays(one)) {
+            self.topics.end_flash();
+        }
         if let Some((panel, _)) = &mut self.banner {
             let mut banners = banners_in(panel).to_vec();
             banners.retain(stays);
@@ -912,6 +1552,7 @@ impl App {
             .use_palette(graphics::palette(settings, hue, cover)?)?
         {
             self.bars.iter_mut().for_each(Bar::refresh);
+            self.islands.iter_mut().for_each(Island::refresh);
             self.widgets.iter_mut().for_each(desktop::Widget::refresh);
             let panels = self.panel.iter_mut().chain(&mut self.side);
             panels.chain(&mut self.menu).for_each(Panel::refresh);
@@ -930,9 +1571,62 @@ impl App {
             self.banner = None;
             self.tip = None;
             self.close_switcher();
+            self.fox = None;
+            self.speech = None;
             self.screens = screens;
             self.rebuild_bars()?;
             self.rebuild_widgets()?;
+        }
+        Ok(())
+    }
+
+    /// Holding a part of the bar or a widget starts the editing.
+    fn follow_holding(&mut self) -> Result<()> {
+        /// 0.7 seconds.
+        const FRAMES: u32 = 44;
+        const FAR: i32 = 5;
+        let Some((window, start, frames)) = &mut self.held else {
+            return Ok(());
+        };
+        let near =
+            |cursor: POINT| (cursor.x - start.x).abs() < FAR && (cursor.y - start.y).abs() < FAR;
+        if self.model.editing || !system::cursor().is_some_and(near) {
+            self.held = None;
+            return Ok(());
+        }
+        *frames += 1;
+        if *frames < FRAMES {
+            return Ok(());
+        }
+        let window = *window;
+        self.held = None;
+        if let Some(bar) = self.bars.iter_mut().find(|bar| bar.hwnd == window) {
+            bar.forget_press();
+        }
+        self.start_editing()
+    }
+
+    fn start_editing(&mut self) -> Result<()> {
+        match self.bar_with_pointer() {
+            Some(index) => {
+                let bar = &self.bars[index];
+                let (screen, place) = (bar.screen, Place::Bar(bar.middle()));
+                self.open_panel(screen, Widget::Edit, place)
+            }
+            None => Ok(()),
+        }
+    }
+
+    /// The crosses are there as long as the panel is open.
+    fn follow_editing(&mut self) -> Result<()> {
+        let editing = self
+            .panel
+            .as_ref()
+            .is_some_and(|panel| panel.widget == Widget::Edit);
+        if self.model.editing != editing {
+            self.model.editing = editing;
+            self.bars.iter_mut().for_each(Bar::refresh);
+            self.refresh_widgets()?;
         }
         Ok(())
     }
@@ -946,18 +1640,22 @@ impl App {
             system::hide_windows_indicator();
         }
         if !self.gaming {
+            self.follow_moved_window()?;
             self.animate_bars()?;
             self.follow_preview()?;
         }
         self.follow_tip()?;
         self.follow_files()?;
         self.follow_picker()?;
+        self.follow_holding()?;
         self.close_abandoned();
+        self.follow_editing()?;
         self.paste_when_ready();
         let passing = self.notice.iter_mut().chain(&mut self.indicator);
         let passing = passing.chain(&mut self.banner).map(|(panel, _)| panel);
         let preview = self.preview.iter_mut().map(|preview| &mut preview.panel);
         let tip = self.tip.iter_mut().filter_map(|tip| tip.panel.as_mut());
+        let tip = tip.chain(self.speech.iter_mut().map(|(panel, _)| panel));
         let panels = self.panel.iter_mut().chain(&mut self.side);
         let panels = panels.chain(&mut self.menu);
         for panel in panels
@@ -965,6 +1663,7 @@ impl App {
             .chain(preview)
             .chain(tip)
             .chain(&mut self.switcher)
+            .chain(&mut self.peek)
         {
             panel.animate()?;
         }
@@ -1015,12 +1714,30 @@ impl App {
     }
 
     fn animate_bars(&mut self) -> Result<()> {
-        for bar in &mut self.bars {
+        for (index, bar) in self.bars.iter_mut().enumerate() {
             let preview = self.preview.iter().map(|preview| &preview.panel);
             let panels = self.panel.iter().chain(&self.side);
             let mut opened = panels.chain(&self.menu).chain(preview);
-            let in_use = opened.any(|panel| panel.keeps_bar(&bar.screen));
+            let island = self.islands.get(index);
+            let in_use = opened.any(|panel| panel.keeps_bar(&bar.screen))
+                || island.is_some_and(Island::holds_bar);
             bar.animate(&self.model, in_use)?;
+        }
+        let clicks = self.menu.is_none();
+        let closed = self
+            .islands
+            .iter_mut()
+            .filter(|_| clicks)
+            .fold(false, |closed, island| island.close_when_left() | closed);
+        if closed {
+            self.update_islands()?;
+        }
+        for (island, bar) in self.islands.iter_mut().zip(&self.bars) {
+            let slot = bar.place_of(Kind::Widget(Widget::Island));
+            island.animate(slot, bar.hidden(), &self.topics, &self.model)?;
+        }
+        if let (Some(fox), Some(bar), false) = (&mut self.fox, self.bars.first(), self.saving) {
+            fox.animate(bar, &self.model, self.frames)?;
         }
         // The bars of the music widget move with every second frame.
         self.frames = self.frames.wrapping_add(1);
@@ -1028,7 +1745,8 @@ impl App {
         let plays = |widget: &desktop::Widget| {
             widget.kind == DesktopWidget::Visualizer && widget.is_visible()
         };
-        self.spectrum.want(self.widgets.iter().any(plays));
+        self.spectrum
+            .want(!self.saving && self.widgets.iter().any(plays));
         for widget in &mut self.widgets {
             if even && plays(widget) {
                 self.model.spectrum = self.spectrum.get();
@@ -1075,6 +1793,13 @@ impl App {
                 key @ (keys::VOLUME_UP | keys::VOLUME_DOWN | keys::MUTE) => {
                     self.press_volume_key(key)
                 }
+                keys::SHORTCUT => self.press_shortcut(msg.wParam.0),
+                keys::RECORDED => self.take_keys(Keys::unpacked(msg.wParam.0)),
+                keys::PEEK => self.open_peek(),
+                keys::PEEK_CLOSE => {
+                    self.close_peek();
+                    Ok(())
+                }
                 keys::BRIGHTNESS => self.show_brightness(msg.wParam.0),
                 _ => Ok(()),
             };
@@ -1092,6 +1817,17 @@ impl App {
         let passing = passing.chain(&mut self.banner).map(|(panel, _)| panel);
         let preview = self.preview.iter_mut().map(|preview| &mut preview.panel);
         let mut passing = passing.chain(preview).chain(&mut self.switcher);
+        if self
+            .peek
+            .as_ref()
+            .is_some_and(|panel| panel.hwnd == msg.hwnd)
+        {
+            if msg.message == WM_LBUTTONUP {
+                self.peek = None;
+                keys::set_peeking(false);
+            }
+            return Ok(());
+        }
         if let Some(panel) = passing.find(|panel| panel.hwnd == msg.hwnd) {
             match msg.message {
                 WM_MOUSEMOVE => panel.mouse_move(point(msg.lParam), &self.brightness),
@@ -1133,7 +1869,22 @@ impl App {
             self.double_click = false;
             self.menu = None;
         }
-        if let Some(index) = self.bars.iter().position(|bar| bar.hwnd == msg.hwnd) {
+        match msg.message {
+            WM_LBUTTONDOWN => {
+                let ours = self.bars.iter().any(|bar| bar.hwnd == msg.hwnd)
+                    || self.widgets.iter().any(|widget| widget.hwnd == msg.hwnd);
+                let cursor = system::cursor().filter(|_| ours);
+                self.held = cursor.map(|cursor| (msg.hwnd, cursor, 0));
+            }
+            WM_LBUTTONUP => self.held = None,
+            _ => {}
+        }
+        if self.fox.as_ref().is_some_and(|fox| fox.hwnd == msg.hwnd) {
+            return self.handle_fox(msg);
+        }
+        if let Some(index) = self.islands.iter().position(|one| one.owns(msg.hwnd)) {
+            self.handle_island(index, msg)
+        } else if let Some(index) = self.bars.iter().position(|bar| bar.hwnd == msg.hwnd) {
             self.handle_bar(index, msg)
         } else if self.panels().any(|panel| panel.hwnd == msg.hwnd) {
             self.in_side = self.side.as_ref().is_some_and(|p| p.hwnd == msg.hwnd);
@@ -1188,6 +1939,18 @@ impl App {
             unsafe { SetCapture(msg.hwnd) };
         }
         let kind = bar.kind_at(point);
+        if self.model.editing {
+            if msg.message == WM_LBUTTONUP
+                && let Some(choice) = kind.and_then(|kind| bar.removal(kind, &self.model))
+            {
+                let screen = bar.screen;
+                self.choose(choice, screen)?;
+                return self.rebuild_panel();
+            }
+            if msg.message != WM_MOUSEMOVE && msg.message != WM_MOUSELEAVE {
+                return Ok(());
+            }
+        }
         if let Some(kind @ Kind::Tray(key)) = kind {
             let click = match msg.message {
                 WM_LBUTTONUP if std::mem::take(&mut self.double_click) => return Ok(()),
@@ -1206,6 +1969,9 @@ impl App {
             WM_MOUSELEAVE => bar.hover(None),
             WM_LBUTTONUP => match kind {
                 Some(Kind::App(window)) => self.click_program(index, window)?,
+                Some(kind @ Kind::Pinned(number)) if self.is_group(number) => {
+                    self.toggle_panel(index, Widget::Group(number), kind)?;
+                }
                 Some(Kind::Pinned(number)) => self.open_pinned(number),
                 // Handled above.
                 Some(Kind::Tray(_)) => {}
@@ -1264,8 +2030,12 @@ impl App {
         system::open(&self.program(&owner).path);
     }
 
+    fn is_group(&self, number: u64) -> bool {
+        self.pinned(number).is_some_and(Program::is_group)
+    }
+
     fn open_pinned(&self, number: u64) {
-        if let Some(app) = self.pinned(number) {
+        if let Some(app) = self.pinned(number).filter(|app| !app.is_group()) {
             system::open(&app.path);
         }
     }
@@ -1285,6 +2055,10 @@ impl App {
             }
         }
         match programs.get(number) {
+            Some(&(group, _)) if self.is_group(group) => {
+                let (widget, button) = (Widget::Group(group), Kind::Pinned(group));
+                self.toggle_panel(0, widget, button)?;
+            }
             Some((program, windows)) if windows.is_empty() => self.open_pinned(*program),
             Some((_, windows)) => show_next(windows),
             None => {}
@@ -1316,11 +2090,16 @@ impl App {
     fn drop_files(&mut self, window: HWND, point: (i32, i32), files: Vec<String>) -> Result<()> {
         let bar = self.bars.iter().find(|bar| bar.hwnd == window);
         let kind = bar.and_then(|bar| Some((bar, bar.kind_on_screen(point)?)));
+        if matches!(kind, Some((_, Kind::Widget(Widget::Bin)))) {
+            self.bin.add(files);
+            return Ok(());
+        }
         let program = match kind {
             Some((bar, Kind::App(window))) => Some(self.program(&bar.owner_of(window))),
             Some((_, Kind::Pinned(number))) => self.pinned(number).cloned(),
             _ => None,
         };
+        let program = program.filter(|program| !program.is_group());
         let result = match program {
             Some(program) => program.open_files(&files),
             // Anywhere else they wait on the shelf.
@@ -1349,11 +2128,46 @@ impl App {
                 }
                 Question::SaveTheme => share::save(&self.model.settings, &path),
                 Question::OpenTheme => self.use_theme(&path),
+                Question::SaveAll => {
+                    let Model {
+                        settings,
+                        planner,
+                        time,
+                        ..
+                    } = &self.model;
+                    backup::save(settings, planner, time, &path)
+                }
+                Question::OpenAll => self.use_backup(&path),
+                Question::Picture(app) => custom::keep(&path).and_then(|picture| {
+                    self.model.settings.use_picture(&app, picture);
+                    self.use_custom()
+                }),
             };
             if let Err(error) = result {
                 self.notify_failure(&error)?;
             }
         }
+        Ok(())
+    }
+
+    fn use_backup(&mut self, path: &str) -> Result<()> {
+        let backup = backup::load(path)?;
+        self.model.planner = backup.planner;
+        self.model.planner.save()?;
+        self.model.time = backup.time;
+        self.model.time.save()?;
+        self.use_settings(backup.settings)?;
+        self.use_custom()
+    }
+
+    /// New names and icons show at once.
+    fn use_custom(&mut self) -> Result<()> {
+        custom::choose(&self.model.settings.custom);
+        self.model.settings.save()?;
+        self.apps.refresh();
+        self.rebuild_bars()?;
+        self.model.installed = self.apps.get();
+        self.close_panels();
         Ok(())
     }
 
@@ -1427,6 +2241,8 @@ impl App {
             WM_LBUTTONDOWN => widget.mouse_down(point),
             WM_LBUTTONUP => match widget.mouse_up(point) {
                 desktop::Click::Placed => self.arrange_widgets()?,
+                desktop::Click::On(Some(action))
+                    if self.model.editing && !matches!(action, Action::ToggleDesktop(_)) => {}
                 desktop::Click::On(Some(action)) => self.perform(action)?,
                 desktop::Click::On(None) => {}
             },
@@ -1476,6 +2292,7 @@ impl App {
             return Ok(());
         };
         let screen = menu.screen;
+        self.menu_place = Some(menu.place);
         // While the menu is still active, Windows lets us activate the panel.
         if let Some(panel) = &self.panel
             && !panel.is_window()
@@ -1556,6 +2373,15 @@ impl App {
                     self.show_program_menu(&path)?;
                 }
                 Some(Action::OpenNotification(id)) => self.show_notification_menu(id)?,
+                Some(Action::OpenApp(app)) => {
+                    let screen = panel.screen;
+                    let rows = [
+                        Choice::Launch(app.clone()),
+                        Choice::OutOfGroup(app.clone()),
+                        Choice::Rename(app),
+                    ];
+                    self.open_menu_at_pointer(screen, rows.map(Row::Choice).into())?;
+                }
                 _ => {}
             },
             WM_MOUSEWHEEL => {
@@ -1650,6 +2476,19 @@ impl App {
                 self.model.settings.live = live;
                 self.model.settings.save()?;
             }
+            Action::ShowYear => {
+                if let Some(screen) = self.screen_with_pointer() {
+                    self.open_panel(screen, Widget::Year, Place::Center)?;
+                }
+            }
+            Action::SaveAll => self.dialogs.ask(Question::SaveAll),
+            Action::LoadAll => self.dialogs.ask(Question::OpenAll),
+            Action::BinDownloads => {
+                if let Some(Details::Downloads(chosen)) = self.details() {
+                    self.bin.add(chosen);
+                    self.close_panels();
+                }
+            }
             Action::SaveTheme => self.dialogs.ask(Question::SaveTheme),
             Action::LoadTheme => self.dialogs.ask(Question::OpenTheme),
             Action::ChoosePhotos => self.dialogs.ask(Question::PhotoFolder),
@@ -1710,6 +2549,17 @@ impl App {
                 // Fails only if the device was unplugged just now.
                 let _ = sound::toggle_mute();
             }
+            Action::Record(does) => {
+                let again = self.model.recording.as_ref() == Some(&does);
+                self.model.recording = (!again).then_some(does);
+                keys::record(!again);
+            }
+            Action::ForgetKeys(does) => {
+                self.model.settings.set_keys(does, None);
+                self.model.settings.save()?;
+                keys::enable(&self.model.settings);
+            }
+            Action::ShowOutputs(app) => self.show_outputs(app)?,
             Action::Connect(profile) => network::connect(&profile),
             Action::Open(target) => system::open(&target),
             Action::Media(command) => self.media.send(command),
@@ -1748,7 +2598,7 @@ impl App {
             Action::SetSpeed(speed) => {
                 self.model.settings.speed = speed;
                 self.model.settings.save()?;
-                bar::set_speed(speed);
+                self.use_speed();
             }
             Action::SetBars(kind, bars) => {
                 let settings = &mut self.model.settings;
@@ -1826,6 +2676,72 @@ impl App {
                 }
             }
             Action::StopTimer => self.model.timer = None,
+            Action::PauseTimer => {
+                if let Some(timer) = &mut self.model.timer {
+                    timer.pause();
+                }
+            }
+            Action::AddMinute => {
+                if let Some(timer) = &mut self.model.timer {
+                    timer.add_minute();
+                }
+            }
+            Action::LeaveCorner => self.leave_corner()?,
+            Action::ShowTopic(topic) => {
+                let hides = &mut self.model.settings.island_hides;
+                if hides.contains(&topic) {
+                    hides.retain(|one| *one != topic);
+                } else {
+                    hides.push(topic);
+                }
+                self.model.settings.save()?;
+                self.follow_island()?;
+            }
+            Action::SetIsland(place) => {
+                self.model.settings.island = place;
+                self.model.settings.save()?;
+                self.topics.end_flash();
+                self.rebuild_bars()?;
+            }
+            Action::Timer(minutes) => {
+                self.close_panels();
+                self.model.timer = Some(Timer::start(minutes as u64));
+            }
+            Action::Remind(text, minutes) => {
+                self.close_panels();
+                self.model.planner.remind(search::moment(minutes), text);
+                self.model.planner.save()?;
+            }
+            Action::PlanLeaving(how @ (Leave::Lock | Leave::Sleep), 0) => {
+                self.close_panels();
+                system::leave(how)?;
+            }
+            Action::PlanLeaving(how, minutes) => {
+                // Time to change one's mind.
+                const SECONDS: u64 = 10;
+                self.close_panels();
+                let timer = Timer::of_seconds((minutes as u64 * 60).max(SECONDS));
+                self.model.planned = Some(Planned { how, timer });
+                self.show_notice(Details::Leaving, NOTICE_POLLS)?;
+            }
+            Action::CancelLeaving => {
+                self.close_panels();
+                self.model.planned = None;
+                self.notice = None;
+            }
+            Action::LeaveNow => {
+                if let Some(planned) = self.model.planned.take() {
+                    system::leave(planned.how)?;
+                }
+            }
+            Action::SetVolume(level) => {
+                self.close_panels();
+                sound::set_volume(level)?;
+            }
+            Action::EmptyBin => {
+                self.bin.empty();
+                self.close_panels();
+            }
             Action::ToggleTodo(index) => {
                 let todo = &mut self.model.planner.todos[index];
                 todo.done = !todo.done;
@@ -1896,6 +2812,32 @@ impl App {
                 self.close_panels();
                 system::open(&target);
             }
+            Action::OpenApp(app) => {
+                self.close_panels();
+                let installed = &self.model.installed.apps;
+                let mut windows = layouts::others()?.into_iter();
+                match windows.find(|(_, owner)| app.owns(owner, installed)) {
+                    Some((window, _)) => windows_list::activate(window),
+                    None => system::open(&app.path),
+                }
+            }
+            Action::ChoosePicture(app) => self.dialogs.ask(Question::Picture(app)),
+            Action::ForgetCustom(app) => {
+                self.model.settings.forget_custom(&app);
+                self.use_custom()?;
+            }
+            Action::UseLayout(index) => {
+                self.close_panels();
+                let layout = &self.model.settings.layouts[index];
+                let installed = &self.model.installed.apps;
+                let arranger = Arranger::start(layout, &layouts::others()?, installed)?;
+                self.arranger = Some(arranger);
+            }
+            Action::DeleteLayout(index) => {
+                self.model.settings.layouts.remove(index);
+                self.model.settings.save()?;
+            }
+            Action::ShowTriggers(index) => self.show_triggers(index)?,
             Action::Leave(how) => {
                 self.close_panels();
                 system::leave(how)?;
@@ -1993,6 +2935,23 @@ impl App {
                 tab: Tab::Todos, ..
             } => self.model.planner.add_todo(text),
             Details::Home { day, .. } => self.model.planner.add_event(*day, text),
+            Details::Naming(app) => {
+                self.model.settings.rename(app, text);
+                return self.use_custom();
+            }
+            _ if widget == Widget::Layouts => {
+                let windows = layouts::others()?.into_iter();
+                let spots = windows.filter_map(|(window, owner)| {
+                    let app = self.program(&owner);
+                    // Nothing could open it again.
+                    layouts::spot(window, app).filter(|spot| !spot.app.path.is_empty())
+                });
+                let (name, windows) = (text.to_string(), spots.collect());
+                let layout = Layout { name, windows };
+                self.model.settings.layouts.push(layout);
+                self.clear_input();
+                return self.model.settings.save();
+            }
             Details::Page(Page::Profiles) => {
                 let profile = Profile::new(text);
                 self.model.settings.profiles.push(profile);
@@ -2129,7 +3088,8 @@ impl App {
         settings.save()?;
         lang::choose(settings.language);
         keys::enable(settings);
-        bar::set_speed(settings.speed);
+        self.use_speed();
+        let settings = &self.model.settings;
         let look = |settings: &Settings| {
             let light = (settings.time_of_day, settings.weather_wallpaper);
             (settings.motif, settings.variant, light)
@@ -2161,12 +3121,21 @@ impl App {
     fn rebuild_bars(&mut self) -> Result<()> {
         self.tip = None;
         self.preview = None;
+        // They belong to the bars.
+        self.islands.clear();
         self.bars.clear();
         for &screen in &self.screens {
             let graphics = self.graphics.clone();
             self.bars
                 .push(Bar::new(graphics, screen, &self.model.settings)?);
         }
+        if self.model.settings.island != IslandPlace::Off {
+            for bar in &self.bars {
+                let island = Island::new(&self.graphics, bar, &self.model)?;
+                self.islands.push(island);
+            }
+        }
+        self.update_islands()?;
         // Without this the bar would blink.
         let windows = windows_list::open_windows()?;
         for bar in &mut self.bars {
@@ -2179,6 +3148,7 @@ impl App {
     /// Programs on the bar follow with the next poll.
     fn use_profile(&mut self, index: usize) -> Result<()> {
         self.model.settings.use_profile(index);
+        self.model.settings.profile_before = None;
         self.model.settings.save()?;
         self.rebuild_widgets()
     }
@@ -2202,6 +3172,7 @@ impl App {
         self.close_panels();
         // They wait in the list and must not cover the panel.
         self.banner = None;
+        self.islands.iter_mut().for_each(Island::close);
         self.panel = Some(self.new_panel(screen, widget, place)?);
         Ok(())
     }
@@ -2234,6 +3205,8 @@ impl App {
         match widget {
             Widget::Start | Widget::Search => {
                 self.model.recent = apps::recent_files()?;
+                let windows = windows_list::open_windows()?.into_iter();
+                self.model.windows = windows.map(windows_list::describe).collect();
                 self.apps.refresh();
             }
             Widget::Clock | Widget::Notifications => self.center.refresh(),
@@ -2245,6 +3218,7 @@ impl App {
                 self.quick.refresh()
             }
             Widget::System => self.model.usage.clear(),
+            Widget::Downloads => self.downloads.refresh(),
             _ => {}
         }
         let details = Details::first(widget, &self.model);
@@ -2293,6 +3267,8 @@ impl App {
                 let owner = bar.owner_of(window);
                 let mut rows = self.program_rows(self.program(&owner), &owner.id);
                 let windows = bar.windows_of(Kind::App(window)).to_vec();
+                let on_top = windows_list::is_on_top(window);
+                rows.push(Row::Choice(Choice::OnTop(window, !on_top)));
                 rows.push(Row::Choice(Choice::CloseWindows(windows)));
                 rows
             }
@@ -2300,6 +3276,14 @@ impl App {
                 let Some(app) = self.pinned(number).cloned() else {
                     return Ok(());
                 };
+                if app.is_group() {
+                    let rows = [Choice::Rename(app.clone()), Choice::Ungroup(app)];
+                    let rows = rows.map(Row::Choice).into();
+                    let button = bar.place_of(Kind::Pinned(number)).map(Place::Bar);
+                    let place = button.unwrap_or(Place::Bar(bar.middle()));
+                    self.close_passing_panels();
+                    return self.open_menu(screen, rows, place);
+                }
                 let id = app.id().unwrap_or_default().to_string();
                 self.program_rows(app, &id)
             }
@@ -2325,16 +3309,23 @@ impl App {
         let settings = &self.model.settings;
         let mut rows = Vec::new();
         // Hidden parts must be easy to bring back.
+        if settings.island == IslandPlace::Off {
+            rows.push(Row::Choice(Choice::Island(IslandPlace::Bar)));
+        }
         let parts = [
             Switch::ShowMeters,
             Switch::ShowMusic,
             Switch::ShowSearch,
             Switch::ShowWeather,
             Switch::ShowKeyboard,
+            Switch::ShowPrivacy,
+            Switch::ShowFox,
             Switch::ShowCorner,
         ];
         for switch in parts {
-            if !*switch.of(&mut settings.clone()) {
+            // The island shows the music.
+            let shown = switch == Switch::ShowMusic && settings.island != IslandPlace::Off;
+            if !shown && !*switch.of(&mut settings.clone()) {
                 rows.push(Row::Choice(Choice::Part { switch, on: false }));
             }
         }
@@ -2354,6 +3345,8 @@ impl App {
         }
         rows.extend(
             [
+                Choice::Edit,
+                Choice::Layouts,
                 Choice::ShowDesktop,
                 Choice::Page {
                     symbol: "\u{E9D9}",
@@ -2388,6 +3381,30 @@ impl App {
         self.open_menu(screen, rows.into(), place)
     }
 
+    /// Outputs that the program can play through.
+    fn show_outputs(&mut self, app: String) -> Result<()> {
+        let Some(panel) = self.current().as_ref() else {
+            return Ok(());
+        };
+        let (Details::Sound { outputs, apps }, Some(button)) = (
+            &panel.state.details,
+            panel.place_of(&Action::ShowOutputs(app.clone())),
+        ) else {
+            return Ok(());
+        };
+        let chosen = apps.iter().find(|one| one.name == app);
+        let chosen = chosen.and_then(|one| one.output.clone());
+        let row = |output: Option<Output>| {
+            let used = output.as_ref().map(|output| &output.id) == chosen.as_ref();
+            let app = app.clone();
+            Row::Choice(Choice::Output { app, output, used })
+        };
+        let outputs = outputs.iter().cloned().map(Some);
+        let rows = std::iter::once(None).chain(outputs).map(row).collect();
+        let screen = panel.screen;
+        self.open_menu(screen, rows, Place::Above(button))
+    }
+
     /// What the program offers, as on the Windows taskbar.
     fn program_rows(&self, app: Program, id: &str) -> Vec<Row> {
         let mut rows = Vec::new();
@@ -2412,9 +3429,49 @@ impl App {
         // Nothing can be done with a program that hides its file.
         if !app.path.is_empty() {
             rows.push(Row::Choice(Choice::Launch(app.clone())));
-            rows.push(Row::Choice(self.pin_to_bar(app)));
+            rows.push(Row::Choice(self.pin_to_bar(app.clone())));
+            rows.push(Row::Choice(Choice::Rename(app.clone())));
+            rows.push(Row::Heading(t("Dát do skupiny").into()));
+            let groups = self.model.settings.groups();
+            rows.extend(groups.map(|group| {
+                let (path, name) = (group.path.clone(), group.name.clone());
+                Row::Choice(Choice::IntoGroup(app.clone(), path, name))
+            }));
+            rows.push(Row::Choice(Choice::NewGroup(app)));
+            rows.push(Row::Line);
         }
         rows
+    }
+
+    /// What can turn the profile on: open programs and those already chosen.
+    fn show_triggers(&mut self, index: usize) -> Result<()> {
+        let panel = self.current().as_ref();
+        let button = panel.and_then(|panel| {
+            let place = panel.place_of(&Action::ShowTriggers(index))?;
+            Some((panel.screen, place))
+        });
+        let Some((screen, button)) = button else {
+            return Ok(());
+        };
+        let profile = &self.model.settings.profiles[index];
+        let mut apps = profile.apps.clone();
+        for (_, owner) in layouts::others()? {
+            let app = self.program(&owner);
+            let known = apps.iter().any(|known| known.path == app.path);
+            if !known && !app.path.is_empty() {
+                apps.push(app);
+            }
+        }
+        let on = profile.full_screen;
+        let mut rows = vec![
+            Row::Heading(t("Přepnout sám, když běží").into()),
+            Row::Choice(Choice::FullScreen { index, on }),
+        ];
+        rows.extend(apps.into_iter().map(|app| {
+            let on = profile.apps.contains(&app);
+            Row::Choice(Choice::Trigger { index, app, on })
+        }));
+        self.open_menu(screen, rows, Place::Above(button))
     }
 
     /// The menu of a program in Start.
@@ -2430,7 +3487,7 @@ impl App {
         } else {
             Choice::PinToStart(app.clone())
         };
-        let choices = [in_start, self.pin_to_bar(app)];
+        let choices = [in_start, self.pin_to_bar(app.clone()), Choice::Rename(app)];
         self.open_menu_at_pointer(screen, choices.map(Row::Choice).into())
     }
 
@@ -2498,7 +3555,55 @@ impl App {
             Choice::UnpinFromBar(app) => settings.bar_pins.retain(|pinned| *pinned != app),
             Choice::PinToStart(app) => settings.pinned.push(app),
             Choice::UnpinFromStart(app) => settings.pinned.retain(|pinned| *pinned != app),
+            Choice::NewGroup(app) => {
+                let group = settings.new_group(app);
+                settings.save()?;
+                self.rebuild_bars()?;
+                return self.open_naming(screen, group);
+            }
+            Choice::IntoGroup(app, group, _) => {
+                settings.put_in_group(app, &group);
+                settings.save()?;
+                return self.rebuild_bars();
+            }
+            Choice::OutOfGroup(app) => {
+                settings.take_from_group(&app);
+                settings.save()?;
+                return self.rebuild_bars();
+            }
+            Choice::Ungroup(group) => {
+                settings.ungroup(&group.path);
+            }
+            Choice::Rename(app) => return self.open_naming(screen, app),
+            Choice::Layouts => {
+                return match self.bars.iter().position(|bar| bar.screen == screen) {
+                    Some(index) => {
+                        let button = Kind::Tile(Tile::Layouts);
+                        self.toggle_panel(index, Widget::Layouts, button)
+                    }
+                    None => Ok(()),
+                };
+            }
+            Choice::Edit => return self.start_editing(),
+            Choice::UnpinTray(program) => settings.tray_pins.retain(|pin| *pin != program),
+            Choice::Trigger { index, app, on } => {
+                let apps = &mut settings.profiles[index].apps;
+                if on {
+                    apps.retain(|known| *known != app);
+                } else {
+                    apps.push(app);
+                }
+            }
+            Choice::FullScreen { index, on } => settings.profiles[index].full_screen = !on,
             Choice::CloseWindows(windows) => windows.into_iter().for_each(windows_list::close),
+            Choice::OnTop(window, on) => return self.keep_on_top(window, on),
+            Choice::Output { app, output, .. } => {
+                sound::set_app_output(&app, output.as_ref().map(|output| output.id.as_str()))?;
+                for panel in self.panel.iter_mut().chain(&mut self.side) {
+                    panel.reload(&self.model)?;
+                }
+                return Ok(());
+            }
             Choice::Pause(pause) => return self.pause(pause),
             Choice::Silence { path, on } => {
                 if on {
@@ -2514,17 +3619,18 @@ impl App {
             }
             Choice::Profile { index, .. } => return self.use_profile(index),
             Choice::Part { switch, .. } => return self.try_to_perform(Action::Toggle(switch)),
+            Choice::Topic(topic, _) => return self.try_to_perform(Action::ShowTopic(topic)),
+            Choice::Island(place) => return self.try_to_perform(Action::SetIsland(place)),
             Choice::Meter(meter, _) => return self.try_to_perform(Action::ToggleMeter(meter)),
             Choice::RemoveTile(tile) => settings.tiles.retain(|pinned| *pinned != tile),
             Choice::Page { target, .. } => system::open(target),
             Choice::ShowDesktop => system::show_desktop(),
             Choice::ClearShelf => return self.try_to_perform(Action::ClearShelf),
             Choice::ChooseTrayIcons => {
-                let index = self.bars.iter().position(|bar| bar.screen == screen);
-                if let Some(index) = index {
-                    self.toggle_panel(index, Widget::Tray, Kind::Widget(Widget::Tray))?;
-                    return self.try_to_perform(Action::ChooseTray(true));
-                }
+                return self.open_from_menu(screen, Widget::Tray, Action::ChooseTray(true));
+            }
+            Choice::EmptyBin => {
+                return self.open_from_menu(screen, Widget::Bin, Action::AskEmptyBin(true));
             }
             Choice::Words(on) => {
                 settings.clock_in_words = !on;
@@ -2562,6 +3668,30 @@ impl App {
         self.model.settings.save()
     }
 
+    /// Asks for the name of a program or a group where its menu was.
+    fn open_naming(&mut self, screen: Screen, app: Program) -> Result<()> {
+        self.close_panels();
+        let place = self.menu_place.take().unwrap_or(Place::Center);
+        let details = Details::Naming(app.clone());
+        let graphics = self.graphics.clone();
+        let widget = Widget::Naming;
+        let mut panel = Panel::open(graphics, screen, widget, place, details, &self.model)?;
+        panel.state.input = app.name;
+        panel.rebuild(&self.model)?;
+        self.panel = Some(panel);
+        Ok(())
+    }
+
+    /// Opens the panel of a button on the bar and does something in it.
+    fn open_from_menu(&mut self, screen: Screen, widget: Widget, action: Action) -> Result<()> {
+        let index = self.bars.iter().position(|bar| bar.screen == screen);
+        if let Some(index) = index {
+            self.toggle_panel(index, widget, Kind::Widget(widget))?;
+            self.try_to_perform(action)?;
+        }
+        Ok(())
+    }
+
     /// Settings of a widget open next to it, or above the bar when they were
     /// opened from there.
     fn open_beside_widget(&mut self, widget: Widget) -> Result<()> {
@@ -2591,6 +3721,7 @@ impl App {
             name: name.trim_end_matches(".exe").to_string(),
             path: path.clone(),
             exe: path.clone(),
+            apps: Vec::new(),
         }
     }
 
@@ -2624,7 +3755,7 @@ fn show_next(windows: &[HWND]) {
 fn takes_files(kind: Kind) -> bool {
     matches!(
         kind,
-        Kind::App(_) | Kind::Pinned(_) | Kind::Widget(Widget::Shelf)
+        Kind::App(_) | Kind::Pinned(_) | Kind::Widget(Widget::Shelf | Widget::Bin)
     )
 }
 

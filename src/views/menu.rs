@@ -4,11 +4,13 @@ use super::notifications::Pause;
 use super::{Action, Look, State, Switch, View};
 use crate::apps::App;
 use crate::bar::{Kind, Widget};
+use crate::bin;
 use crate::graphics::{Align, FOX, Font, area};
 use crate::jump_list::Entry;
 use crate::lang::t;
 use crate::model::Model;
-use crate::settings::{DesktopWidget, Meter, Side, Tile};
+use crate::settings::{DesktopWidget, IslandPlace, Meter, Settings, Side, Tile, Topic};
+use crate::sound::Output;
 use crate::system::Leave;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Input::KeyboardAndMouse::VK_RETURN;
@@ -30,7 +32,33 @@ pub enum Choice {
     UnpinFromBar(App),
     PinToStart(App),
     UnpinFromStart(App),
+    NewGroup(App),
+    /// Program, path of the group and its name.
+    IntoGroup(App, String, String),
+    OutOfGroup(App),
+    Ungroup(App),
+    Rename(App),
+    Layouts,
+    Edit,
+    /// The program turns the profile with this number on.
+    Trigger {
+        index: usize,
+        app: App,
+        on: bool,
+    },
+    FullScreen {
+        index: usize,
+        on: bool,
+    },
     CloseWindows(Vec<HWND>),
+    /// Above all other windows, or as usual again.
+    OnTop(HWND, bool),
+    /// Where the program plays, None follows Windows.
+    Output {
+        app: String,
+        output: Option<Output>,
+        used: bool,
+    },
     Pause(Pause),
     /// Stops or allows banners of the program with this path.
     Silence {
@@ -49,8 +77,13 @@ pub enum Choice {
         on: bool,
     },
     Meter(Meter, bool),
+    /// Whether the island shows it.
+    Topic(Topic, bool),
+    Island(IslandPlace),
     /// Takes a tile off the bar.
     RemoveTile(Tile),
+    /// Takes the icon of a background program off the bar.
+    UnpinTray(String),
     /// Opens a page or a program of Windows.
     Page {
         symbol: &'static str,
@@ -59,6 +92,8 @@ pub enum Choice {
     },
     ShowDesktop,
     ClearShelf,
+    /// Asks before it deletes everything.
+    EmptyBin,
     ChooseTrayIcons,
     /// Where to show the weather for.
     City,
@@ -106,8 +141,28 @@ impl Choice {
             Choice::UnpinFromBar(_) => ("\u{E77A}", t("Odepnout z lišty")),
             Choice::PinToStart(_) => ("\u{E718}", t("Připnout do Startu")),
             Choice::UnpinFromStart(_) => ("\u{E77A}", t("Odepnout ze Startu")),
+            Choice::NewGroup(_) => ("\u{E8F4}", t("Nová skupina")),
+            Choice::IntoGroup(_, _, name) => ("\u{E8B7}", name),
+            Choice::OutOfGroup(_) => ("\u{E77A}", t("Vyndat ze skupiny")),
+            Choice::Ungroup(_) => ("\u{E77A}", t("Zrušit skupinu")),
+            Choice::Rename(app) if app.is_group() => ("\u{E70F}", t("Přejmenovat skupinu")),
+            Choice::Rename(_) => ("\u{E70F}", t("Vlastní název a ikona")),
+            Choice::Layouts => ("\u{F246}", t("Rozložení oken")),
+            Choice::Edit => ("\u{E70F}", t("Upravit lištu a plochu")),
+            Choice::Trigger { app, on, .. } => (if *on { "\u{E73E}" } else { "" }, &app.name),
+            Choice::FullScreen { on, .. } => (
+                if *on { "\u{E73E}" } else { "" },
+                t("Něco přes celou obrazovku"),
+            ),
             Choice::CloseWindows(windows) if windows.len() > 1 => {
                 ("\u{E8BB}", t("Zavřít všechna okna"))
+            }
+            Choice::OnTop(_, true) => ("\u{E840}", t("Držet vždy navrchu")),
+            Choice::OnTop(_, false) => ("\u{E77A}", t("Nedržet navrchu")),
+            Choice::Output { output, used, .. } => {
+                let name = output.as_ref().map(|output| output.name.as_str());
+                let symbol = if *used { "\u{E73E}" } else { "" };
+                (symbol, name.unwrap_or(t("Podle Windows")))
             }
             Choice::CloseWindows(_) => ("\u{E8BB}", t("Zavřít okno")),
             Choice::Pause(pause) => match pause {
@@ -131,10 +186,15 @@ impl Choice {
                 part_name(*switch, *on),
             ),
             Choice::Meter(meter, on) => (if *on { "\u{E73E}" } else { "" }, meter.name()),
-            Choice::RemoveTile(_) => ("\u{E77A}", t("Odebrat z lišty")),
+            Choice::Topic(topic, on) => (if *on { "\u{E73E}" } else { "" }, topic_name(*topic)),
+            Choice::Island(IslandPlace::Bar) => ("\u{E74B}", t("Dynamický ostrůvek v liště")),
+            Choice::Island(IslandPlace::Top) => ("\u{E74A}", t("Přesunout nahoru na plochu")),
+            Choice::Island(IslandPlace::Off) => ("\u{ED1A}", t("Vypnout ostrůvek")),
+            Choice::RemoveTile(_) | Choice::UnpinTray(_) => ("\u{E77A}", t("Odebrat z lišty")),
             Choice::Page { symbol, name, .. } => (symbol, t(name)),
             Choice::ShowDesktop => ("\u{E8FC}", t("Zobrazit plochu")),
             Choice::ClearShelf => ("\u{E74D}", t("Vyprázdnit poličku")),
+            Choice::EmptyBin => ("\u{E74D}", t("Vysypat koš")),
             Choice::ChooseTrayIcons => ("\u{E718}", t("Vybrat ikony pro lištu")),
             Choice::Words(on) => (if *on { "\u{E73E}" } else { "" }, t("Čas slovy")),
             Choice::WriteNotes => ("\u{E70F}", t("Upravit poznámky")),
@@ -154,6 +214,34 @@ impl Choice {
     }
 }
 
+pub fn topic_name(topic: Topic) -> &'static str {
+    match topic {
+        Topic::Event => t("Další událost"),
+        Topic::Music => t("Hudba"),
+        Topic::Timer => t("Časovač"),
+        Topic::Download => t("Stahování"),
+        Topic::Notification => t("Oznámení"),
+        Topic::Volume => t("Hlasitost a jas"),
+        Topic::Charger => t("Nabíječka"),
+    }
+}
+
+/// What a right click on the island offers.
+pub fn island_rows(settings: &Settings) -> Vec<Row> {
+    let mut rows = vec![Row::Heading(t("Co ukazovat").into())];
+    rows.extend(Topic::ALL.map(|topic| {
+        let on = settings.island_shows(topic);
+        Row::Choice(Choice::Topic(topic, on))
+    }));
+    rows.push(Row::Line);
+    let other = match settings.island {
+        IslandPlace::Top => IslandPlace::Bar,
+        _ => IslandPlace::Top,
+    };
+    rows.extend([other, IslandPlace::Off].map(|place| Row::Choice(Choice::Island(place))));
+    rows
+}
+
 fn part_name(switch: Switch, on: bool) -> &'static str {
     match (switch, on) {
         (Switch::ShowMeters, true) => t("Skrýt statistiky"),
@@ -166,6 +254,12 @@ fn part_name(switch: Switch, on: bool) -> &'static str {
         (Switch::ShowWeather, false) => t("Ukázat počasí"),
         (Switch::ShowKeyboard, true) => t("Skrýt jazyk klávesnice"),
         (Switch::ShowKeyboard, false) => t("Ukázat jazyk klávesnice"),
+        (Switch::ShowPrivacy, true) => t("Skrýt mikrofon a kameru"),
+        (Switch::ShowPrivacy, false) => t("Ukázat mikrofon a kameru"),
+        (Switch::ShowFox, true) => t("Schovat lišku"),
+        (Switch::ShowFox, false) => t("Ukázat lišku"),
+        (Switch::FoxOutfits, true) => t("Svléknout převlek"),
+        (Switch::FoxOutfits, false) => t("Převlékat podle data"),
         (Switch::ShowCorner, true) => t("Vypnout roh s plochou"),
         (Switch::ShowCorner, false) => t("Zapnout roh s plochou"),
         // The rest is only in the settings.
@@ -218,7 +312,16 @@ pub fn part_rows(kind: Option<Kind>, model: &Model) -> Vec<Row> {
                 Choice::RemoveTile(Tile::Battery),
             ],
             Widget::Tray => vec![Choice::ChooseTrayIcons],
+            Widget::Privacy => vec![hide(Switch::ShowPrivacy)],
             Widget::Shelf => vec![Choice::ClearShelf],
+            Widget::Bin => {
+                let open = page("\u{E8B7}", "Otevřít koš", bin::FOLDER);
+                let mut choices = vec![open, Choice::RemoveTile(Tile::Bin)];
+                if model.bin.files > 0 {
+                    choices.insert(1, Choice::EmptyBin);
+                }
+                choices
+            }
             Widget::Quick => vec![page("\u{E774}", "Nastavení sítě", "ms-settings:network")],
             Widget::Clock => {
                 let mut rows = pauses(model);

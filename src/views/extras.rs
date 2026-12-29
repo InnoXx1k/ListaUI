@@ -1,13 +1,15 @@
 //! Settings of desktop widgets, the first steps and the news after an update.
 
 use super::home::{delete_button, month_grid, write};
-use super::{Action, EDGE, GAP, INNER, Look, Slide, State, View};
+use super::{Action, EDGE, GAP, INNER, Look, Slide, State, View, settings as pages};
 use crate::bar::Widget;
 use crate::calendar::{self, Month};
-use crate::graphics::{Align, FOX, Font, area};
+use crate::fox::Pose;
+use crate::graphics::{Align, Font, area};
 use crate::lang::{fill, t};
 use crate::model::Model;
-use crate::settings::{Bars, DesktopWidget, Edge, Language, WidgetLook};
+use crate::settings::{Bars, DesktopWidget, Edge, IslandPlace, Language, WidgetLook};
+use crate::style::Style;
 use crate::views::Switch;
 
 pub fn notes(view: &mut View, model: &Model, state: &State) {
@@ -54,79 +56,144 @@ pub fn countdown(view: &mut View, model: &Model, month: Month, input: &str) {
 }
 
 /// Pages of the guide.
-const STEPS: usize = 4;
+const STEPS: usize = 7;
 
+/// The fox shows what is new and lets the user choose at once.
 pub fn guide(model: &Model, step: usize) -> View {
-    const WIDTH: f32 = 460.0;
+    const WIDTH: f32 = 520.0;
+    const HEIGHT: f32 = 430.0;
     const SPACE: f32 = 28.0;
     let settings = &model.settings;
     let mut view = View {
         width: WIDTH,
-        height: 360.0,
+        height: HEIGHT,
         ..Default::default()
     };
     let inner = WIDTH - 2.0 * SPACE;
-    let (symbol, title) = match step {
-        0 => ("\u{E8FC}", t("Vítej v ListaUI")),
-        1 => ("\u{E7C4}", t("Kde má lišta být?")),
-        2 => ("\u{E8B7}", t("Všechno jde přesunout")),
-        _ => ("\u{E721}", t("Hledání umí i počítat")),
+    let (pose, title, text) = match step {
+        0 => (
+            Pose::IsHappy,
+            t("Vítej v ListaUI"),
+            t(
+                "Jsem liška a provedu tě. Lišta nahrazuje panel Windows. Kdykoli ji ukončíš pravým klikem a panel Windows se vrátí tak, jak byl.",
+            ),
+        ),
+        1 => (
+            Pose::Walks,
+            t("Kde má lišta být?"),
+            t(
+                "Může se schovávat a vyjet po dotyku myší s okrajem, nebo být vidět pořád. Okna pak končí vedle ní.",
+            ),
+        ),
+        2 => (
+            Pose::Sits,
+            t("Vyber si vzhled"),
+            t(
+                "Motiv změní lištu, okénka, widgety i tapetu. V nastavení jsou další a taky vlastní.",
+            ),
+        ),
+        3 => (
+            Pose::Nods,
+            t("Dynamický ostrůvek"),
+            t(
+                "Ukazuje hudbu, časovač, stahování a oznámení. Klik ho zvětší, kolečko mění hlasitost. Když na něj přetáhneš okno, zmenší se do rohu.",
+            ),
+        ),
+        4 => (
+            Pose::Walks,
+            t("Všechno jde přesunout"),
+            t(
+                "Ikony na liště přesuneš tažením myši. Pravý klik na kteroukoli část ukáže, co s ní jde dělat, i jak ji skrýt. Na plochu si přidáš widgety a do poličky odložíš soubory: stačí je přetáhnout na lištu.",
+            ),
+        ),
+        5 => (
+            Pose::Sits,
+            t("Hledání umí i příkazy"),
+            t(
+                "Zkus napsat 15 % z 200, 100 eur, ztlum, vypni za hodinu nebo připomeň mi za 10 minut čaj. Najde i otevřená okna, schránku a nastavení Windows.",
+            ),
+        ),
+        _ => (
+            Pose::IsHappy,
+            t("A to jsem já"),
+            t(
+                "Bydlím na liště. Pohlaď mě kliknutím! V noci spím, k hudbě kývu a ozvu se, když dochází místo na disku. Průvodce si kdykoli pustíš znovu v nastavení pod O aplikaci.",
+            ),
+        ),
     };
-    let place = area(SPACE, 26.0, inner, 40.0);
-    view.text(place, symbol, (Font::BigSymbol, Align::Left), 0.9);
-    let place = area(SPACE, 76.0, inner, 30.0);
+    let place = area(SPACE, 22.0, 108.0, 90.0);
+    view.add(place, Look::Fox(pose), None);
+    let place = area(SPACE + 124.0, 66.0, inner - 124.0, 34.0);
     view.text(place, title, (Font::Title, Align::Left), 1.0);
     let place = area(WIDTH - 44.0, 12.0, 32.0, 32.0);
     view.button(place, "\u{E711}", Font::Symbol, false, Action::Close);
-
-    let text = match step {
-        0 => t(
-            "Lišta nahrazuje panel Windows. Kdykoli ji ukončíš pravým klikem a panel Windows se vrátí tak, jak byl.",
-        ),
-        1 => t(
-            "Může se schovávat a vyjet po dotyku myší s okrajem, nebo být vidět pořád. Okna pak končí vedle ní.",
-        ),
-        2 => t(
-            "Ikony na liště přesuneš tažením myši. Pravý klik na kteroukoli část ukáže, co s ní jde dělat, i jak ji skrýt. Na plochu si přidáš widgety a do poličky odložíš soubory: stačí je přetáhnout na lištu.",
-        ),
-        _ => t(
-            "Zkus napsat 15 % z 200, 5 km na mi nebo 100 eur. Enter výsledek zkopíruje. Aplikaci připneš do Startu špendlíkem u výsledku hledání.",
-        ),
-    };
-    let place = area(SPACE, 114.0, inner, 90.0);
+    let place = area(SPACE, 130.0, inner, 90.0);
     view.text(place, text, (Font::Body, Align::Left), 0.85);
 
     let row = |top| area(SPACE, top, inner, 36.0);
+    let choice = |name: &str, action, used| (name.to_string(), action, used);
     match step {
         0 => {
             let languages = [(Language::Czech, "Čeština"), (Language::English, "English")];
             let english = crate::lang::is_english();
             let tabs = languages.map(|(language, name)| {
                 let used = (language == Language::English) == english;
-                (name.to_string(), Action::SetLanguage(language), used)
+                choice(name, Action::SetLanguage(language), used)
             });
-            view.tabs(row(216.0), &tabs);
+            view.tabs(row(240.0), &tabs);
         }
         1 => {
-            view.tabs(row(200.0), &edges(settings.edge));
+            view.tabs(row(224.0), &edges(settings.edge));
             let hide = Action::Toggle(Switch::Autohide);
             let modes = [(t("Schovávat"), true), (t("Pořád vidět"), false)];
-            let tabs = modes.map(|(name, autohide)| {
-                (
-                    name.to_string(),
-                    hide.clone(),
-                    settings.autohide == autohide,
-                )
-            });
-            view.tabs(row(244.0), &tabs);
+            let tabs = modes
+                .map(|(name, autohide)| choice(name, hide.clone(), settings.autohide == autohide));
+            view.tabs(row(268.0), &tabs);
+        }
+        2 => {
+            const LOOKS: [Style; 8] = [
+                Style::Lista,
+                Style::Glass,
+                Style::Black,
+                Style::Fox,
+                Style::Neon,
+                Style::Pastel,
+                Style::Paper,
+                Style::Blocks,
+            ];
+            let width = (inner - 3.0 * GAP) / 4.0;
+            for (index, style) in LOOKS.into_iter().enumerate() {
+                let left = SPACE + (index % 4) as f32 * (width + GAP);
+                let top = 184.0 + (index / 4) as f32 * 88.0;
+                pages::sample(&mut view, settings, style, area(left, top, width, 62.0));
+            }
+        }
+        3 => {
+            let place =
+                |name, place| choice(name, Action::SetIsland(place), settings.island == place);
+            let tabs = [
+                place(t("V liště"), IslandPlace::Bar),
+                place(t("Nahoře na ploše"), IslandPlace::Top),
+                place(t("Vypnutý"), IslandPlace::Off),
+            ];
+            view.tabs(row(240.0), &tabs);
+        }
+        6 => {
+            let show = Action::Toggle(Switch::ShowFox);
+            let tabs = [
+                choice(t("Zůstaň na liště"), show.clone(), settings.show_fox),
+                choice(t("Schovej se"), show, !settings.show_fox),
+            ];
+            view.tabs(row(240.0), &tabs);
         }
         _ => {}
     }
 
+    let bottom = HEIGHT - 54.0;
     let count = fill("{} / {}", &[&(step + 1), &STEPS]);
-    let place = area(SPACE, 306.0, 80.0, 34.0);
+    let place = area(SPACE, bottom, 80.0, 34.0);
     view.text(place, &count, (Font::Small, Align::Left), 0.5);
-    let button = |index: f32| area(WIDTH - SPACE - 110.0 - index * 118.0, 306.0, 110.0, 34.0);
+    let button = |index: f32| area(WIDTH - SPACE - 110.0 - index * 118.0, bottom, 110.0, 34.0);
     if step > 0 {
         let back = Action::GuideStep(step - 1);
         view.button(button(1.0), t("Zpět"), Font::Normal, false, back);
@@ -151,11 +218,11 @@ pub fn edges(used: Edge) -> [(String, Action, bool); 4] {
 }
 
 /// Fox on the left, text next to it.
-fn news(view: &mut View, title: &str, text: &str) {
+fn news(view: &mut View, pose: Pose, title: &str, text: &str) {
     let top = view.block(48.0);
-    let place = area(EDGE, top, 48.0, 48.0);
-    view.text(place, FOX, (Font::BigSymbol, Align::Center), 1.0);
-    let line = |offset| area(EDGE + 60.0, top + offset, INNER - 94.0, 22.0);
+    let place = area(EDGE, top, 58.0, 48.0);
+    view.add(place, Look::Fox(pose), None);
+    let line = |offset| area(EDGE + 68.0, top + offset, INNER - 102.0, 22.0);
     view.text(line(3.0), title, (Font::Strong, Align::Left), 1.0);
     view.text(line(24.0), text, (Font::Small, Align::Left), 0.7);
     delete_button(view, top, 32.0, Action::Close);
@@ -165,7 +232,7 @@ fn news(view: &mut View, title: &str, text: &str) {
 pub fn updated(view: &mut View) {
     const VERSION: &str = env!("CARGO_PKG_VERSION");
     let title = fill(t("Aktualizováno na {}"), &[&VERSION]);
-    news(view, &title, t("Podívej se, co přibylo"));
+    news(view, Pose::IsHappy, &title, t("Podívej se, co přibylo"));
     let page = format!("https://github.com/InnoXx1k/ListaUI/releases/tag/v{VERSION}");
     view.buttons(&[
         (t("Co je nového"), Action::Open(page)),
@@ -176,6 +243,7 @@ pub fn updated(view: &mut View) {
 pub fn crashed(view: &mut View) {
     news(
         view,
+        Pose::Worries,
         t("ListaUI spadla"),
         t("Už běží. Pomoz chybu opravit."),
     );

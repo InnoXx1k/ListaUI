@@ -121,6 +121,10 @@ pub fn look(tile: Tile, model: &Model) -> Look {
             let show = Action::ShowPanel(Widget::Notifications);
             plain(symbol, t("Oznámení"), false, show)
         }
+        Tile::Bin => {
+            let show = Action::ShowPanel(Widget::Bin);
+            plain("\u{E74D}", t("Koš"), false, show)
+        }
         Tile::Project => {
             let show = Action::ShowPanel(Widget::Project);
             plain("\u{EBC6}", t("Promítat"), false, show)
@@ -155,6 +159,14 @@ pub fn look(tile: Tile, model: &Model) -> Look {
             let name = &settings.profiles[settings.profile].name;
             let show = Action::ShowPanel(Widget::Profiles);
             plain("\u{E77B}", name, false, show)
+        }
+        Tile::Layouts => {
+            let show = Action::ShowPanel(Widget::Layouts);
+            plain("\u{F246}", t("Rozložení"), false, show)
+        }
+        Tile::ScreenTime => {
+            let show = Action::ShowPanel(Widget::ScreenTime);
+            plain("\u{E81C}", t("Čas"), false, show)
         }
         Tile::Shuffle => {
             let shuffle = Action::ShuffleWallpapers;
@@ -366,7 +378,7 @@ fn row(
 ) {
     let top = view.block(38.0);
     let look = Item::Row {
-        symbol,
+        symbol: symbol.into(),
         text: text.into(),
         note,
         selected,

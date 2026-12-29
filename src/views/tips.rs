@@ -45,11 +45,14 @@ pub fn of_tile(tile: Tile) -> &'static str {
         Tile::Refresh => t("Kolikrát za sekundu se obraz překreslí."),
         Tile::Game => t("Zastaví widgety a animace, ať má hra víc výkonu."),
         Tile::Profile => t("Přepne sadu ikon a widgetů."),
+        Tile::Layouts => t("Otevře uložená okna tam, kde byla."),
+        Tile::ScreenTime => t("Kolik času trávíš v jaké aplikaci."),
         Tile::Shuffle => t("Namaluje novou variantu tapety."),
         Tile::Timer => t("Odpočet, na konci se ozve."),
         Tile::Lock => t("Zamkne počítač."),
         Tile::Desktop => t("Schová okna a ukáže plochu, podruhé je vrátí."),
         Tile::Notifications => t("Seznam oznámení."),
+        Tile::Bin => t("Co je v koši a kolik to zabírá. Soubory do něj můžeš přetáhnout."),
     }
 }
 
@@ -71,9 +74,13 @@ pub fn of_action(action: &Action) -> Option<&'static str> {
         Action::Toggle(Switch::ShowRecent) => t("Schovat nebo ukázat nedávné soubory"),
         Action::Undo => t("Vrátit poslední změnu"),
         Action::Pin(_) => t("Připnout, aby nezmizelo"),
+        Action::ShowOutputs(_) => t("Kde aplikace hraje"),
+        Action::ForgetKeys(_) => t("Zrušit zkratku"),
         Action::Copy(_) => t("Zkopírovat"),
         Action::Delete(_) => t("Smazat"),
         Action::DeleteProfile(_) => t("Smazat profil"),
+        Action::ShowTriggers(_) => t("Kdy se má profil přepnout sám"),
+        Action::DeleteLayout(_) => t("Smazat rozložení"),
         _ => return None,
     })
 }
@@ -100,6 +107,8 @@ pub fn of_button(kind: Kind, model: &Model) -> Option<String> {
             Widget::Weather => t("Počasí a předpověď"),
             Widget::Quick => t("Rychlé nastavení"),
             Widget::Clipboard => t("Schránka"),
+            Widget::Privacy => t("Něco používá mikrofon nebo kameru"),
+            Widget::Bin => return Some(format!("{}: {}", t("Koš"), super::bin::note(model))),
             Widget::Shelf => t("Polička na soubory"),
             Widget::Keyboard => t("Jazyk klávesnice, kliknutím další"),
             Widget::Tray => t("Aplikace na pozadí"),

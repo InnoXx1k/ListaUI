@@ -3,18 +3,23 @@
 use crate::apps::{App, Installed};
 use crate::bar::Slot;
 use crate::clipboard::Entry;
+use crate::lyrics::Line;
 use crate::notifications::Notifications;
-use crate::planner::{Planner, Timer};
+use crate::planner::{Planned, Planner, Timer};
+use crate::privacy::Use;
 use crate::processes::Usage;
 use crate::rates::Rates;
-use crate::settings::Settings;
+use crate::screen_time::ScreenTime;
+use crate::settings::{Does, Settings};
 use crate::shelf::Shelf;
 use crate::status::Status;
 use crate::taskband::Mark;
 use crate::update::Update;
 use crate::wallpaper::{Daylight, Motif, Wallpaper};
 use crate::weather::{Sky, Weather};
-use crate::{quick, tray};
+use crate::windows_list::Window;
+use crate::{bin, downloads, quick, tray};
+use std::sync::Arc;
 
 #[derive(Clone, PartialEq)]
 pub struct Model {
@@ -28,6 +33,16 @@ pub struct Model {
     pub weather: Weather,
     pub planner: Planner,
     pub timer: Option<Timer>,
+    /// Turning the computer off that was ordered ahead.
+    pub planned: Option<Planned>,
+    /// Programs that listen or watch.
+    pub sensors: Vec<Use>,
+    /// The shortcut that waits for its keys.
+    pub recording: Option<Does>,
+    /// How much is in the recycle bin.
+    pub bin: bin::Content,
+    /// Open windows for the search, read when it opens.
+    pub windows: Vec<Window>,
     pub notifications: Notifications,
     pub installed: Installed,
     /// What programs show on their buttons.
@@ -54,6 +69,14 @@ pub struct Model {
     pub usage: Vec<Usage>,
     /// The last change of the settings can be taken back.
     pub can_undo: bool,
+    /// The user arranges the bar and the desktop, parts have a cross.
+    pub editing: bool,
+    /// Of the graphics card, read only for the overlay.
+    pub temperature: Option<u32>,
+    pub time: ScreenTime,
+    /// Words of the playing song.
+    pub lyrics: Option<Arc<Vec<Line>>>,
+    pub downloads: downloads::Found,
 }
 
 impl Model {

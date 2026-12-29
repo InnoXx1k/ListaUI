@@ -1,12 +1,16 @@
 //! The settings window: pages on the left, rows of the chosen one or what the
 //! user searches for on the right.
 
-use super::{Action, EDGE, GAP, Look, Page, Slide, State, Switch, View, desktop};
+use super::{Action, EDGE, GAP, Look, Page, Slide, State, Switch, View, desktop, menu};
 use crate::apps::plain;
-use crate::graphics::{Align, Font, area, palette};
+use crate::graphics::{Align, Area, Font, area, palette};
+use crate::keys::Keys;
 use crate::lang::{fill, t};
 use crate::model::Model;
-use crate::settings::{DesktopWidget, Dock, Edge, Language, Live, Meter, Settings, Speed, Theme};
+use crate::settings::{
+    DesktopWidget, Dock, Does, Edge, IslandPlace, Language, Live, Meter, Settings, Speed, Theme,
+    Topic,
+};
 use crate::style::{Style, Typeface};
 use crate::update::Update;
 use crate::wallpaper::Motif;
@@ -47,18 +51,23 @@ enum Row {
         index: usize,
         name: String,
         used: bool,
+        /// When it turns itself on.
+        when: String,
     },
     NewProfile,
+    /// Name, what it does, its keys and whether it waits for new ones.
+    Shortcut(String, Does, Option<Keys>, bool),
 }
 
 impl Page {
-    const ALL: [Page; 8] = [
+    const ALL: [Page; 9] = [
         Page::Look,
         Page::Wallpapers,
         Page::Bar,
         Page::Notifications,
         Page::Desktop,
         Page::Profiles,
+        Page::Shortcuts,
         Page::System,
         Page::About,
     ];
@@ -71,6 +80,7 @@ impl Page {
             Page::Notifications => t("Oznámení"),
             Page::Desktop => t("Plocha"),
             Page::Profiles => t("Profily"),
+            Page::Shortcuts => t("Zkratky"),
             Page::System => t("Systém"),
             Page::About => t("O aplikaci"),
         }
@@ -84,6 +94,7 @@ impl Page {
             Page::Notifications => "\u{EA8F}",
             Page::Desktop => "\u{E7F4}",
             Page::Profiles => "\u{E77B}",
+            Page::Shortcuts => "\u{E765}",
             Page::System => "\u{E770}",
             Page::About => "\u{E946}",
         }
@@ -155,7 +166,7 @@ fn last_page(rows: &[Row]) -> usize {
 fn sidebar(view: &mut View, model: &Model, page: Page, searching: bool) {
     for (index, target) in Page::ALL.into_iter().enumerate() {
         let look = Look::Row {
-            symbol: target.symbol(),
+            symbol: target.symbol().into(),
             text: target.name().into(),
             note: String::new(),
             selected: page == target && !searching,
@@ -163,9 +174,9 @@ fn sidebar(view: &mut View, model: &Model, page: Page, searching: bool) {
         let place = area(EDGE, TOP + index as f32 * 42.0, SIDEBAR, 36.0);
         view.add(place, look, Some(Action::Page(target)));
     }
-    let mut button = |bottom: f32, symbol, text: &str, action| {
+    let mut button = |bottom: f32, symbol: &str, text: &str, action| {
         let look = Look::Row {
-            symbol,
+            symbol: symbol.into(),
             text: text.into(),
             note: String::new(),
             selected: false,
@@ -316,11 +327,15 @@ fn rows(page: Page, model: &Model) -> Vec<Row> {
                 };
                 (choice(name, used, action), dock, autohide)
             };
+            let island = |name: &str, place| {
+                let used = settings.island == place;
+                choice(name, used, Action::SetIsland(place))
+            };
             let meters = Meter::ALL.map(|meter| {
                 let shown = settings.meters.contains(&meter);
                 choice(meter.name(), shown, Action::ToggleMeter(meter))
             });
-            vec![
+            let mut rows = vec![
                 Row::Screens(
                     t("Kde lišta je"),
                     vec![
@@ -338,6 +353,14 @@ fn rows(page: Page, model: &Model) -> Vec<Row> {
                     ],
                 ),
                 Row::Slider(t("Velikost lišty"), Slide::BarSize),
+                Row::Choices(
+                    t("Dynamický ostrůvek"),
+                    vec![
+                        island(t("V liště"), IslandPlace::Bar),
+                        island(t("Nahoře na ploše"), IslandPlace::Top),
+                        island(t("Vypnutý"), IslandPlace::Off),
+                    ],
+                ),
                 switch(
                     t("Okna aplikace pod jednou ikonou"),
                     t("Víc oken je za sebou, klik ukáže jejich náhledy"),
@@ -346,17 +369,33 @@ fn rows(page: Page, model: &Model) -> Vec<Row> {
                 Row::Choices(t("Co ukazují statistiky"), meters.into()),
                 small(&[
                     (t("Statistiky"), Switch::ShowMeters),
-                    (t("Přehrávač"), Switch::ShowMusic),
                     (t("Hledání"), Switch::ShowSearch),
                     (t("Počasí"), Switch::ShowWeather),
                     (t("Jazyk klávesnice"), Switch::ShowKeyboard),
                     (t("Roh s plochou"), Switch::ShowCorner),
+                    (t("Mikrofon a kamera"), Switch::ShowPrivacy),
+                    (t("Liška na liště"), Switch::ShowFox),
+                    (t("Převleky lišky podle data"), Switch::FoxOutfits),
                     (t("Náhledy oken"), Switch::Previews),
                     (t("Odznaky a průběh"), Switch::Badges),
                     (t("Popisky po najetí"), Switch::Tips),
                 ]),
                 Row::Note(t("Další tlačítka připneš v rychlém nastavení špendlíkem.").into()),
-            ]
+            ];
+            let index = 1 + rows
+                .iter()
+                .position(|row| matches!(row, Row::Choices(..)))
+                .expect("the island is among the rows");
+            if settings.island == IslandPlace::Off {
+                rows.insert(index, small(&[(t("Přehrávač"), Switch::ShowMusic)]));
+            } else {
+                let topics = Topic::ALL.map(|topic| {
+                    let on = settings.island_shows(topic);
+                    choice(menu::topic_name(topic), on, Action::ShowTopic(topic))
+                });
+                rows.insert(index, Row::Small(topics.into()));
+            }
+            rows
         }
         Page::Notifications => {
             let mut rows = vec![switch(
@@ -401,20 +440,27 @@ fn rows(page: Page, model: &Model) -> Vec<Row> {
             ]
         }
         Page::Profiles => {
-            let mut rows = vec![Row::Note(
-                t("Každý profil má své ikony, widgety a statistiky.").into(),
-            )];
+            let mut rows = vec![
+                Row::Note(t("Každý profil má své ikony, widgety a statistiky.").into()),
+                Row::Note(t("Hodiny u profilu: vyber, při čem se přepne sám.").into()),
+            ];
             let profiles = settings.profiles.iter().enumerate();
             rows.extend(profiles.map(|(index, profile)| Row::Profile {
                 index,
                 name: profile.name.clone(),
                 used: index == settings.profile,
+                when: {
+                    let full = profile.full_screen.then(|| t("celá obrazovka"));
+                    let apps = profile.apps.iter().map(|app| app.name.as_str());
+                    full.into_iter().chain(apps).collect::<Vec<_>>().join(", ")
+                },
             }));
             if settings.profiles.len() < 6 {
                 rows.push(Row::NewProfile);
             }
             rows
         }
+        Page::Shortcuts => shortcuts(model),
         Page::System => vec![
             switch(
                 t("Klávesové zkratky"),
@@ -436,6 +482,26 @@ fn rows(page: Page, model: &Model) -> Vec<Row> {
                 t("Widgety a animace stojí, když je něco přes celou obrazovku"),
                 Switch::GameMode,
             ),
+            switch(
+                t("Ukazatel ve hře"),
+                t("Vytížení, teplota grafiky a čas v rohu, když je něco přes celou obrazovku"),
+                Switch::Overlay,
+            ),
+            switch(
+                t("Náhled mezerníkem"),
+                t("V Průzkumníku vyber soubor a zmáčkni mezerník"),
+                Switch::Peek,
+            ),
+            switch(
+                t("Čas u obrazovky"),
+                t("Počítá čas v aplikacích, nic neopustí tenhle počítač"),
+                Switch::ScreenTime,
+            ),
+            switch(
+                t("Šetřit na baterii"),
+                t("Bez nabíječky se nic nehýbe a data se čtou méně často"),
+                Switch::SavePower,
+            ),
             Row::Switch {
                 name: t("Spouštět s Windows").into(),
                 note: t("Lišta naběhne sama po přihlášení"),
@@ -445,6 +511,34 @@ fn rows(page: Page, model: &Model) -> Vec<Row> {
         ],
         Page::About => about(model, switch),
     }
+}
+
+fn shortcuts(model: &Model) -> Vec<Row> {
+    let settings = &model.settings;
+    let row = |name: &str, does: Does| {
+        let keys = settings.keys_of(&does);
+        let waits = model.recording.as_ref() == Some(&does);
+        Row::Shortcut(name.into(), does, keys, waits)
+    };
+    let mut rows = vec![
+        Row::Note(t("Klikni na tlačítko a zmáčkni klávesy. Esc to zruší.").into()),
+        row(t("Ztlumit nebo zapnout mikrofon"), Does::Microphone),
+        row(t("Držet okno vždy navrchu"), Does::OnTop),
+        row(t("Hledání"), Does::Search),
+        row(t("Rychlé nastavení"), Does::Quick),
+        row(t("Oznámení"), Does::Notifications),
+        row(t("Kapátko"), Does::Picker),
+        row(t("Světlý nebo tmavý režim"), Does::Dark),
+        row(t("Nerušit"), Does::Quiet),
+        row(t("Nastavení ListaUI"), Does::Settings),
+        row(t("Ukazatel ve hře"), Does::Overlay),
+    ];
+    if !settings.bar_pins.is_empty() {
+        rows.push(Row::Title(t("Připnuté aplikace")));
+    }
+    let pins = settings.bar_programs();
+    rows.extend(pins.map(|app| row(&app.name, Does::Open(app.clone()))));
+    rows
 }
 
 fn about(model: &Model, switch: impl Fn(&'static str, &'static str, Switch) -> Row) -> Vec<Row> {
@@ -473,6 +567,15 @@ fn about(model: &Model, switch: impl Fn(&'static str, &'static str, Switch) -> R
         (t("Ukázat průvodce").into(), false, Action::ShowGuide),
         (t("Nahlásit chybu").into(), false, Action::ReportBug),
     ]));
+    rows.push(Row::Note(
+        t("Celé nastavení, poznámky a úkoly v jednom souboru, třeba na nový počítač:").into(),
+    ));
+    rows.push(Row::Buttons(vec![
+        (t("Uložit všechno").into(), false, Action::SaveAll),
+        (t("Načíst všechno").into(), false, Action::LoadAll),
+    ]));
+    let year = (t("Rok v ListaUI").into(), false, Action::ShowYear);
+    rows.push(Row::Buttons(vec![year]));
     rows.push(Row::Note(
         t("Otevřený program v Rustu s licencí GPLv3.").into(),
     ));
@@ -561,7 +664,7 @@ impl Row {
             Row::Styles(_) => Self::STYLE + 20.0,
             Row::Buttons(_) => 34.0,
             Row::Wallpapers(_) => Self::PICTURE + 20.0,
-            Row::Profile { .. } | Row::NewProfile => 42.0,
+            Row::Profile { .. } | Row::NewProfile | Row::Shortcut(..) => 42.0,
         }
     }
 
@@ -577,6 +680,7 @@ impl Row {
                 whole || has(name) || screens.iter().any(|((name, ..), ..)| has(name))
             }
             Row::Slider(name, _) => whole || has(name),
+            Row::Shortcut(name, ..) => whole || has(name),
             Row::Styles(styles) => whole || styles.iter().any(|style| has(style.name())),
             Row::Buttons(buttons) => whole || any(buttons),
             Row::Wallpapers(motifs) => whole || motifs.iter().any(|motif| has(t(motif.name()))),
@@ -665,8 +769,31 @@ impl Row {
                 }
             }
             Row::Wallpapers(motifs) => pictures(view, top, motifs, model),
-            Row::Profile { index, name, used } => profile(view, top, *index, name, *used),
+            Row::Profile {
+                index,
+                name,
+                used,
+                when,
+            } => profile(view, top, *index, (name, when), *used),
             Row::NewProfile => new_profile(view, top, input),
+            Row::Shortcut(name, does, keys, waits) => {
+                view.add(card, Look::Card, None);
+                let place = area(LEFT + 14.0, top, INNER - 250.0, 42.0);
+                view.text(place, name, (Font::Normal, Align::Left), 1.0);
+                let text = match keys {
+                    _ if *waits => t("Zmáčkni klávesy…").into(),
+                    Some(keys) => keys.name(),
+                    None => t("Nastavit").into(),
+                };
+                let record = Action::Record(does.clone());
+                let place = area(LEFT + INNER - 222.0, top + 5.0, 176.0, 32.0);
+                view.button(place, &text, Font::Normal, *waits, record);
+                if keys.is_some() {
+                    let place = area(LEFT + INNER - 40.0, top + 5.0, 32.0, 32.0);
+                    let forget = Action::ForgetKeys(does.clone());
+                    view.button(place, "\u{E711}", Font::SmallSymbol, false, forget);
+                }
+            }
         }
     }
 }
@@ -691,26 +818,31 @@ fn small_switches(view: &mut View, top: f32, switches: &[Choice]) {
     }
 }
 
-/// Small samples of the styles over their wallpapers, four in a row.
+/// Small samples of the styles, four in a row.
 fn styles(view: &mut View, top: f32, styles: &[Style], settings: &Settings) {
     let width = (INNER - 3.0 * GAP) / 4.0;
     for (index, &style) in styles.iter().enumerate() {
         let left = LEFT + index as f32 * (width + GAP);
-        let place = area(left, top, width, Row::STYLE);
-        let chosen = Settings {
-            style,
-            ..settings.clone()
-        };
-        // Windows always knows its colours, so nothing is left out here.
-        if let Ok(palette) = palette(&chosen, None, None) {
-            view.add(place, Look::Style(palette), Some(Action::SetStyle(style)));
-        }
-        if settings.style == style {
-            view.add(place, Look::Outline, None);
-        }
-        let label = area(left + 4.0, top + Row::STYLE + 1.0, width, 18.0);
-        view.text(label, style.name(), (Font::Small, Align::Left), 0.8);
+        sample(view, settings, style, area(left, top, width, Row::STYLE));
     }
+}
+
+/// One of them with its name below.
+pub fn sample(view: &mut View, settings: &Settings, style: Style, place: Area) {
+    let chosen = Settings {
+        style,
+        ..settings.clone()
+    };
+    // Windows always knows its colours, so nothing is left out here.
+    if let Ok(palette) = palette(&chosen, None, None) {
+        view.add(place, Look::Style(palette), Some(Action::SetStyle(style)));
+    }
+    if settings.style == style {
+        view.add(place, Look::Outline, None);
+    }
+    let width = place.right - place.left;
+    let label = area(place.left + 4.0, place.bottom + 1.0, width, 18.0);
+    view.text(label, style.name(), (Font::Small, Align::Left), 0.8);
 }
 
 /// Wallpapers to choose from, three in a row.
@@ -729,16 +861,19 @@ fn pictures(view: &mut View, top: f32, motifs: &[Motif], model: &Model) {
     }
 }
 
-fn profile(view: &mut View, top: f32, index: usize, name: &str, used: bool) {
+fn profile(view: &mut View, top: f32, index: usize, (name, when): (&str, &str), used: bool) {
     let look = Look::Row {
-        symbol: if used { "\u{E73E}" } else { "\u{E77B}" },
+        symbol: if used { "\u{E73E}" } else { "\u{E77B}" }.into(),
         text: name.into(),
-        note: String::new(),
+        note: when.into(),
         selected: used,
     };
-    let width = INNER - if used { 0.0 } else { 50.0 };
+    let width = INNER - if used { 50.0 } else { 100.0 };
     let action = (!used).then_some(Action::UseProfile(index));
     view.add(area(LEFT, top, width, 42.0), look, action);
+    let place = area(LEFT + width + GAP, top, 42.0, 42.0);
+    let when = Action::ShowTriggers(index);
+    view.button(place, "\u{E823}", Font::Symbol, false, when);
     if !used {
         let place = area(LEFT + INNER - 42.0, top, 42.0, 42.0);
         let delete = Action::DeleteProfile(index);

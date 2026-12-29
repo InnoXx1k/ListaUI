@@ -1,7 +1,7 @@
 //! Opens above the clock: date, timer, calendar, to-dos and notifications.
 
 use super::{Action, Details, EDGE, INNER, Look, State, Tab, View, minutes, notifications};
-use crate::calendar::{self, Date, Month};
+use crate::calendar::{self, Date, Month, SHORT_DAYS};
 use crate::clipboard::now;
 use crate::graphics::{Align, Area, Font, area};
 use crate::lang::{fill, t};
@@ -137,7 +137,7 @@ pub fn month_grid(view: &mut View, month: Month, mut draw: impl FnMut(&mut View,
     }
     let column = (INNER - 16.0) / 7.0;
     let left = |weekday: i32| EDGE + 8.0 + weekday as f32 * column;
-    for (weekday, name) in (0..).zip(["Po", "Út", "St", "Čt", "Pá", "So", "Ne"]) {
+    for (weekday, name) in (0..).zip(SHORT_DAYS) {
         let place = area(left(weekday), top + 44.0, column, 20.0);
         view.text(place, t(name), (Font::Small, Align::Center), 0.5);
     }
@@ -178,7 +178,7 @@ fn todo_list(view: &mut View, model: &Model, state: &State) {
     for (index, todo) in visible {
         let top = view.block(38.0);
         let look = Look::Row {
-            symbol: if todo.done { "\u{E73E}" } else { "\u{E739}" },
+            symbol: if todo.done { "\u{E73E}" } else { "\u{E739}" }.into(),
             text: todo.text.clone(),
             note: String::new(),
             selected: false,

@@ -3,7 +3,10 @@
 use crate::apps::App;
 use crate::calendar::Date;
 use crate::clipboard::now;
+use crate::custom::Custom;
+use crate::keys::Keys;
 use crate::lang::{fill, t};
+use crate::layouts::Layout;
 use crate::style::{Own, Style};
 use crate::tint::Hue;
 use crate::wallpaper::Motif;
@@ -12,6 +15,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use windows::Win32::Foundation::E_FAIL;
+use windows::Win32::UI::Input::KeyboardAndMouse::{VK_M, VK_T};
 use windows::core::{Error, Result};
 
 const FILE: &str = "settings.json";
@@ -168,10 +172,13 @@ pub enum Tile {
     Lock,
     Desktop,
     Notifications,
+    Bin,
+    Layouts,
+    ScreenTime,
 }
 
 impl Tile {
-    pub const ALL: [Tile; 26] = [
+    pub const ALL: [Tile; 29] = [
         Tile::Wifi,
         Tile::Bluetooth,
         Tile::Airplane,
@@ -198,6 +205,9 @@ impl Tile {
         Tile::Lock,
         Tile::Desktop,
         Tile::Notifications,
+        Tile::Bin,
+        Tile::Layouts,
+        Tile::ScreenTime,
     ];
 
     /// Adds the tile after the others, or takes it away.
@@ -282,6 +292,64 @@ pub enum Speed {
     Fast,
 }
 
+/// Where the dynamic island is.
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+pub enum IslandPlace {
+    Bar,
+    /// At the top of the screen, in the middle.
+    Top,
+    /// The bar shows only the music.
+    Off,
+}
+
+/// What the island can show.
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+pub enum Topic {
+    Event,
+    Music,
+    Timer,
+    Download,
+    Notification,
+    Volume,
+    Charger,
+}
+
+impl Topic {
+    pub const ALL: [Topic; 7] = [
+        Topic::Event,
+        Topic::Music,
+        Topic::Timer,
+        Topic::Download,
+        Topic::Notification,
+        Topic::Volume,
+        Topic::Charger,
+    ];
+}
+
+/// What our own shortcuts do.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub enum Does {
+    Microphone,
+    /// Keeps the active window above the others.
+    OnTop,
+    Search,
+    Quick,
+    Notifications,
+    Picker,
+    Dark,
+    Quiet,
+    Settings,
+    /// Load and temperature over a game.
+    Overlay,
+    Open(App),
+}
+
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub struct Shortcut {
+    pub keys: Keys,
+    pub does: Does,
+}
+
 /// A named set of icons and widgets.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Profile {
@@ -289,6 +357,12 @@ pub struct Profile {
     /// None until it is used for the first time; it then starts with what the
     /// previous one had.
     content: Option<Content>,
+    /// The profile is used while one of these programs runs.
+    #[serde(default)]
+    pub apps: Vec<App>,
+    /// Or while something covers the whole screen, such as a game.
+    #[serde(default)]
+    pub full_screen: bool,
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -304,6 +378,8 @@ impl Profile {
         Self {
             name: name.into(),
             content: None,
+            apps: Vec::new(),
+            full_screen: false,
         }
     }
 }
@@ -318,6 +394,9 @@ pub struct Settings {
     /// 1 is the size of the Windows taskbar.
     pub bar_size: f32,
     pub meters: Vec<Meter>,
+    pub island: IslandPlace,
+    pub island_hides: Vec<Topic>,
+    /// Only without the island, which shows it as well.
     pub show_music: bool,
     pub show_weather: bool,
     pub show_search: bool,
@@ -326,6 +405,13 @@ pub struct Settings {
     pub show_keyboard: bool,
     /// The end of the bar shows the desktop, as in Windows.
     pub show_corner: bool,
+    /// Who uses the microphone or the camera.
+    pub show_privacy: bool,
+    /// The fox lives on the bar.
+    pub show_fox: bool,
+    /// It dresses up by the time of the year.
+    pub fox_outfits: bool,
+    pub shortcuts: Vec<Shortcut>,
     /// Parts of the quick settings with a button on the bar.
     pub tiles: Vec<Tile>,
     /// What the quick settings show.
@@ -378,9 +464,22 @@ pub struct Settings {
     pub own_switcher: bool,
     /// Widgets and animations stop while something covers the whole screen.
     pub game_mode: bool,
+    /// Load and temperature in the corner of a game.
+    pub overlay: bool,
+    /// Space shows the file selected in Explorer.
+    pub peek: bool,
+    /// How long the user works with which program.
+    pub screen_time: bool,
+    /// Without the charger nothing moves and everything is read less often.
+    pub save_power: bool,
     pub profiles: Vec<Profile>,
     /// Number of the profile in use.
     pub profile: usize,
+    /// The one to return to when the program that changed it ends.
+    pub profile_before: Option<usize>,
+    pub layouts: Vec<Layout>,
+    /// Names and pictures that the user gave to programs.
+    pub custom: Vec<Custom>,
     /// New versions install themselves.
     pub update: bool,
     pub desktop: Vec<Placed>,
@@ -406,6 +505,8 @@ pub struct Settings {
     pub clock_in_words: bool,
     pub language: Language,
     pub guide_seen: bool,
+    /// How many times new parts were added to older settings.
+    pub news: u32,
     /// Version that ran the last time.
     pub version: String,
 }
@@ -418,13 +519,29 @@ impl Default for Settings {
             edge: Edge::Bottom,
             bar_size: 1.0,
             meters: vec![Meter::Processor, Meter::Memory],
+            island: IslandPlace::Bar,
+            island_hides: Vec::new(),
             show_music: true,
             show_weather: true,
             show_search: true,
             show_meters: true,
             show_keyboard: true,
             show_corner: true,
-            tiles: vec![Tile::Clipboard, Tile::Sound, Tile::Battery],
+            show_privacy: true,
+            show_fox: true,
+            fox_outfits: true,
+            shortcuts: vec![
+                Shortcut {
+                    keys: Keys::control_alt(VK_M),
+                    does: Does::Microphone,
+                },
+                Shortcut {
+                    keys: Keys::control_alt(VK_T),
+                    does: Does::OnTop,
+                },
+            ],
+            tiles: vec![Tile::Bin, Tile::Clipboard, Tile::Sound, Tile::Battery],
+            news: 0,
             quick_tiles: Tile::ALL[..12].to_vec(),
             bar_order: Vec::new(),
             badges: true,
@@ -452,8 +569,15 @@ impl Default for Settings {
             own_indicator: true,
             own_switcher: true,
             game_mode: true,
+            overlay: false,
+            peek: true,
+            screen_time: true,
+            save_power: true,
             profiles: [t("Práce"), t("Hraní")].map(Profile::new).into(),
             profile: 0,
+            profile_before: None,
+            layouts: Vec::new(),
+            custom: Vec::new(),
             update: true,
             desktop: Vec::new(),
             tray_pins: Vec::new(),
@@ -479,6 +603,14 @@ impl Settings {
         load(FILE)
     }
 
+    /// Shows what came with a new version to those who have used an older one.
+    pub fn add_news(&mut self) {
+        if self.news < 1 && !self.tiles.contains(&Tile::Bin) {
+            self.tiles.insert(0, Tile::Bin);
+        }
+        self.news = 1;
+    }
+
     pub fn dock(&self) -> Dock {
         Dock {
             edge: self.edge,
@@ -498,6 +630,141 @@ impl Settings {
         placed.for_each(|placed| change(&mut placed.look));
     }
 
+    pub fn keys_of(&self, does: &Does) -> Option<Keys> {
+        let mut shortcuts = self.shortcuts.iter();
+        let shortcut = shortcuts.find(|shortcut| shortcut.does == *does);
+        shortcut.map(|shortcut| shortcut.keys)
+    }
+
+    /// The same keys cannot do two things, the new one wins.
+    pub fn set_keys(&mut self, does: Does, keys: Option<Keys>) {
+        let shortcuts = &mut self.shortcuts;
+        shortcuts.retain(|known| known.does != does && Some(known.keys) != keys);
+        shortcuts.extend(keys.map(|keys| Shortcut { keys, does }));
+    }
+
+    /// The island tells about this.
+    pub fn island_shows(&self, topic: Topic) -> bool {
+        self.island != IslandPlace::Off && !self.island_hides.contains(&topic)
+    }
+
+    /// Pins of the bar without groups, but with what is in them.
+    pub fn bar_programs(&self) -> impl Iterator<Item = &App> {
+        let pins = self.bar_pins.iter();
+        pins.flat_map(|pin| {
+            if pin.is_group() {
+                &pin.apps
+            } else {
+                std::slice::from_ref(pin)
+            }
+        })
+    }
+
+    pub fn groups(&self) -> impl Iterator<Item = &App> {
+        self.bar_pins.iter().filter(|pin| pin.is_group())
+    }
+
+    /// Starts a new group in the place of the program.
+    pub fn new_group(&mut self, app: App) -> App {
+        let mut numbers = 0..;
+        let free = |number: &usize| {
+            let group = App::new_group(*number, app.clone());
+            self.groups().all(|known| known.path != group.path)
+        };
+        let number = numbers.find(free).expect("there are enough numbers");
+        let place = self.bar_pins.iter().position(|pin| pin.path == app.path);
+        let group = App::new_group(number, app);
+        match place {
+            Some(place) => self.bar_pins[place] = group.clone(),
+            None => self.bar_pins.push(group.clone()),
+        }
+        group
+    }
+
+    /// Moves the program to the group with this path.
+    pub fn put_in_group(&mut self, app: App, group: &str) {
+        self.bar_pins.retain(|pin| pin.path != app.path);
+        let mut pins = self.bar_pins.iter_mut();
+        if let Some(group) = pins.find(|pin| pin.path == group)
+            && !group.apps.iter().any(|known| known.path == app.path)
+        {
+            group.apps.push(app);
+        }
+    }
+
+    /// The program returns to the bar, an empty group goes away.
+    pub fn take_from_group(&mut self, app: &App) {
+        let holds = |pin: &App| pin.apps.iter().any(|known| known.path == app.path);
+        if let Some(place) = self.bar_pins.iter().position(holds) {
+            let group = &mut self.bar_pins[place];
+            group.apps.retain(|known| known.path != app.path);
+            if group.apps.is_empty() {
+                self.bar_pins[place] = app.clone();
+            } else {
+                self.bar_pins.insert(place + 1, app.clone());
+            }
+        }
+    }
+
+    /// All of its programs return to the bar.
+    pub fn ungroup(&mut self, group: &str) {
+        let pins = std::mem::take(&mut self.bar_pins).into_iter();
+        let pins = pins.flat_map(|pin| {
+            if pin.path == group {
+                pin.apps
+            } else {
+                vec![pin]
+            }
+        });
+        self.bar_pins = pins.collect();
+    }
+
+    /// Changes the name of a program or a group everywhere.
+    pub fn rename(&mut self, app: &App, name: &str) {
+        if !app.is_group() {
+            let custom = self.custom_of(app);
+            custom.name = (name != custom.app.name).then(|| name.into());
+        }
+        self.use_name(&app.path, name);
+    }
+
+    pub fn use_picture(&mut self, app: &App, picture: String) {
+        self.custom_of(app).picture = Some(picture);
+    }
+
+    /// The program looks again as Windows shows it.
+    pub fn forget_custom(&mut self, app: &App) {
+        let place = self.custom.iter().position(|one| one.app.path == app.path);
+        if let Some(place) = place {
+            let original = self.custom.remove(place).app;
+            self.use_name(&original.path, &original.name);
+        }
+    }
+
+    fn custom_of(&mut self, app: &App) -> &mut Custom {
+        let known = self.custom.iter().position(|one| one.app.path == app.path);
+        let place = known.unwrap_or_else(|| {
+            self.custom.push(Custom {
+                app: app.clone(),
+                name: None,
+                picture: None,
+            });
+            self.custom.len() - 1
+        });
+        &mut self.custom[place]
+    }
+
+    fn use_name(&mut self, path: &str, name: &str) {
+        let pins = self.bar_pins.iter_mut().chain(&mut self.pinned);
+        for pin in pins {
+            let inside = pin.apps.iter_mut().filter(|app| app.path == path);
+            inside.for_each(|app| app.name = name.into());
+            if pin.path == path {
+                pin.name = name.into();
+            }
+        }
+    }
+
     pub fn is_quiet(&self) -> bool {
         self.quiet_until.is_some_and(|until| now() < until)
     }
@@ -514,6 +781,7 @@ impl Settings {
             seen_until: other.seen_until,
             quiet_until: other.quiet_until,
             guide_seen: other.guide_seen,
+            news: other.news,
             version: other.version,
             ..self
         }
@@ -528,8 +796,12 @@ impl Settings {
             pinned: old.pinned,
             bar_pins: old.bar_pins,
             tray_pins: old.tray_pins,
+            shortcuts: old.shortcuts,
             profiles: old.profiles,
             profile: old.profile,
+            profile_before: old.profile_before,
+            layouts: old.layouts,
+            custom: old.custom,
             desktop: old.desktop,
             countdown: old.countdown,
             photos: old.photos,
@@ -561,6 +833,7 @@ impl Settings {
     /// The profile in use cannot be deleted.
     pub fn delete_profile(&mut self, index: usize) {
         self.profiles.remove(index);
+        self.profile_before = None;
         if index < self.profile {
             self.profile -= 1;
         }
@@ -624,6 +897,31 @@ mod tests {
         assert!(settings.meters.is_empty());
         settings.delete_profile(0);
         assert_eq!((settings.profile, settings.profiles.len()), (0, 1));
+    }
+
+    #[test]
+    fn programs_go_to_groups_and_back() {
+        let app = |name: &str| App {
+            name: name.into(),
+            path: format!("{name}.exe"),
+            exe: format!("{name}.exe"),
+            apps: Vec::new(),
+        };
+        let mut settings = Settings {
+            bar_pins: vec![app("a"), app("b"), app("c")],
+            ..Default::default()
+        };
+        let group = settings.new_group(app("b"));
+        settings.put_in_group(app("c"), &group.path);
+        assert_eq!(settings.bar_pins.len(), 2);
+        settings.rename(&app("c"), "d");
+        let names: Vec<_> = settings.bar_programs().map(|app| &app.name).collect();
+        assert_eq!(names, ["a", "b", "d"]);
+        settings.forget_custom(&app("c"));
+        settings.take_from_group(&app("b"));
+        settings.ungroup(&group.path);
+        let names: Vec<_> = settings.bar_pins.iter().map(|app| &app.name).collect();
+        assert_eq!(names, ["a", "c", "b"]);
     }
 
     #[test]

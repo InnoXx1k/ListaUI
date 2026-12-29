@@ -9,7 +9,7 @@ use crate::style;
 use crate::thumbnail::Thumbnail;
 use crate::views::{Action, Item, Look, View};
 use crate::wallpaper::Wallpaper;
-use crate::{tray, windows_list};
+use crate::{fox, tray, windows_list};
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -18,7 +18,7 @@ use windows::core::Result;
 
 const RADIUS: f32 = 20.0;
 /// Space for the percentage to the right of a slider.
-pub const NUMBER: f32 = 46.0;
+const NUMBER: f32 = 46.0;
 /// Loading more pictures in one frame would be visible as a stutter.
 const PICTURES_PER_FRAME: usize = 3;
 
@@ -31,6 +31,8 @@ pub struct Canvas {
     leaving: Vec<(Item, Moving)>,
     /// Smaller or larger than the view while the window changes its size.
     size: Option<(f32, f32)>,
+    /// Of the corners of the window.
+    pub radius: f32,
     pub hovered: Option<Action>,
     /// Part of the view that the user holds, and how far it was moved.
     pub lifted: Option<(Area, (f32, f32))>,
@@ -57,6 +59,7 @@ impl Canvas {
             moving: Vec::new(),
             leaving: Vec::new(),
             size: None,
+            radius: RADIUS,
             hovered: None,
             lifted: None,
             dirty: true,
@@ -118,6 +121,25 @@ impl Canvas {
         }
         self.dirty |= moves;
         moves
+    }
+
+    pub fn is_moving(&self) -> bool {
+        !self.moving.is_empty() || !self.leaving.is_empty()
+    }
+
+    /// Moves the slider to the pointer and returns its value.
+    pub fn slide_to(&mut self, action: &Action, x: i32) -> Option<f32> {
+        let x = x as f32 / self.screen.scale;
+        let mut items = self.view.items.iter_mut();
+        items.find_map(|item| match &mut item.look {
+            Look::Slider { value, .. } if item.action.as_ref() == Some(action) => {
+                let width = item.area.right - item.area.left - NUMBER;
+                *value = ((x - item.area.left) / width).clamp(0.0, 1.0);
+                self.dirty = true;
+                Some(*value)
+            }
+            _ => None,
+        })
     }
 
     /// How this window differs from the chosen style.
@@ -222,7 +244,9 @@ impl Canvas {
                     let picture = self.surface.load_thumbnail(bmp.bytes());
                     self.thumbnails.insert(*id, picture.ok());
                 }
-                Look::Photo(path) if self.photo.as_ref().is_none_or(|(known, _)| known != path) => {
+                Look::Photo(path) | Look::WholePhoto(path)
+                    if self.photo.as_ref().is_none_or(|(known, _)| known != path) =>
+                {
                     let picture = windows_list::picture(path)
                         .and_then(|picture| self.surface.load_icon(picture));
                     self.photo = Some((path.clone(), picture.ok()));
@@ -304,7 +328,7 @@ impl Canvas {
         self.surface.begin((0.0, 0.0))?;
         let (width, height) = self.size.unwrap_or((self.view.width, self.view.height));
         let all = area(0.0, 0.0, width, height);
-        self.surface.glass(all, RADIUS, 1.0)?;
+        self.surface.glass(all, self.radius, 1.0)?;
         for (item, place) in &self.leaving {
             self.draw_moving(item, place)?;
         }
@@ -513,6 +537,11 @@ impl Canvas {
                 Some((_, Some(picture))) => surface.photo(picture, place, RADIUS - 6.0)?,
                 _ => surface.shade(place, RADIUS - 6.0, 0.06),
             },
+            Look::WholePhoto(_) => {
+                if let Some((_, Some(picture))) = &self.photo {
+                    surface.whole_picture(picture, place);
+                }
+            }
             Look::Bars(values, shape) => self.bars(place, values, *shape)?,
             Look::Style(palette) => surface.style_sample(palette, place)?,
             Look::Swatch(color) => surface.fill(place, 10.0, *color, 1.0),
@@ -585,6 +614,7 @@ impl Canvas {
                     surface.text(line, style, place, palette.text, 0.8)?;
                 }
             }
+            Look::Fox(pose) => fox::picture(surface, place, *pose)?,
             Look::Cover => match &self.cover {
                 Some((_, Some(picture))) => surface.picture(picture, place, 1.0),
                 _ => surface.shade(place, 10.0, 0.08),

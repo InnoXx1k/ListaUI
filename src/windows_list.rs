@@ -1,7 +1,7 @@
 //! Open application windows: listing, icons, switching.
 
 use crate::apps::{APPS_FOLDER, Owner, text};
-use crate::{system, tray};
+use crate::{custom, system, tray};
 use std::ffi::c_void;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
@@ -93,6 +93,18 @@ pub fn activate(window: HWND) {
     system::bring_to_front(window);
 }
 
+pub fn is_on_top(window: HWND) -> bool {
+    let style = unsafe { GetWindowLongPtrW(window, GWL_EXSTYLE) } as u32;
+    WINDOW_EX_STYLE(style).contains(WS_EX_TOPMOST)
+}
+
+/// Fails for programs that run as administrator.
+pub fn keep_on_top(window: HWND, on: bool) -> Result<()> {
+    let place = if on { HWND_TOPMOST } else { HWND_NOTOPMOST };
+    let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS;
+    unsafe { SetWindowPos(window, Some(place), 0, 0, 0, 0, flags) }
+}
+
 /// Clicking the active window minimizes it, any other window comes to front.
 pub fn toggle(window: HWND) {
     if is_active(window) {
@@ -121,6 +133,9 @@ pub fn close(window: HWND) {
 
 /// Icon of a program or Store app. The caller owns the returned bitmap.
 pub fn icon(path: &str, size: i32) -> Result<HBITMAP> {
+    if let Some(picture) = custom::icon(path) {
+        return Ok(picture);
+    }
     unsafe {
         let factory: IShellItemImageFactory =
             SHCreateItemFromParsingName(&HSTRING::from(path), None)?;
@@ -219,6 +234,6 @@ pub fn picture(path: &str) -> Result<HBITMAP> {
     unsafe {
         let item: IShellItemImageFactory = SHCreateItemFromParsingName(&HSTRING::from(path), None)?;
         let size = SIZE { cx: SIDE, cy: SIDE };
-        item.GetImage(size, SIIGBF_THUMBNAILONLY)
+        item.GetImage(size, SIIGBF_RESIZETOFIT)
     }
 }

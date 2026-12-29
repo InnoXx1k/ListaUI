@@ -1,7 +1,7 @@
 //! Contents of the desktop widgets. What they show depends on their size.
 
 use super::menu::{Choice, Row};
-use super::{Action, EDGE, Look, View, minutes};
+use super::{Action, EDGE, Look, View, lyrics, minutes};
 use crate::calendar;
 use crate::graphics::{Align, Area, Font, area};
 use crate::lang::{fill, is_english, t};
@@ -66,6 +66,13 @@ pub fn first_place(widget: DesktopWidget) -> (f32, f32) {
         DesktopWidget::Visualizer => (START, START + SIDE + 156.0),
         DesktopWidget::Devices => (START + 312.0, START + SIDE + 156.0),
     }
+}
+
+/// Takes the widget away while the user arranges the desktop.
+pub fn add_cross(view: &mut View, kind: DesktopWidget) {
+    let place = area(view.width - 32.0, 6.0, 26.0, 26.0);
+    let hide = Action::ToggleDesktop(kind);
+    view.button(place, "\u{E711}", Font::SmallSymbol, true, hide);
 }
 
 pub fn name(widget: DesktopWidget) -> &'static str {
@@ -572,12 +579,19 @@ fn music(view: &mut View, model: &Model) {
 
     // The rest is measured from the bottom, the picture takes what is left.
     let line_top = height - 50.0;
-    if height < 240.0 {
-        let cover = (line_top - 22.0).min(width / 3.0);
+    let words = model.lyrics.as_deref().filter(|_| height >= 240.0);
+    if height < 240.0 || words.is_some() {
+        let most = if words.is_some() { 60.0 } else { width / 3.0 };
+        let cover = (line_top - 22.0).min(most);
         let left = EDGE + cover + 14.0;
         let top = EDGE + cover / 2.0 - 20.0;
         names(area(left, top, width - left - EDGE, 40.0), Align::Left);
         view.add(area(EDGE, EDGE, cover, cover), Look::Cover, None);
+        if let Some(words) = words {
+            let top = EDGE + cover + 10.0;
+            let place = area(EDGE, top, width - 2.0 * EDGE, line_top - 8.0 - top);
+            lyrics(view, words, track.position, place);
+        }
     } else {
         let cover = (line_top - 70.0).min(width - 2.0 * EDGE);
         let top = (line_top - 54.0 - cover) / 2.0 + 4.0;
