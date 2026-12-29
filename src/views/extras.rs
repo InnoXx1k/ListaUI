@@ -177,7 +177,7 @@ pub fn crashed(view: &mut View) {
     news(
         view,
         t("ListaUI spadla"),
-        t("Už zase běží. Nahlášení pomůže chybu opravit."),
+        t("Už běží. Pomoz chybu opravit."),
     );
     view.buttons(&[
         (t("Nahlásit chybu"), Action::ReportBug),

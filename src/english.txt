@@ -834,8 +834,8 @@ Světlo na tapetě se mění od rána do noci
 The light in the wallpaper changes from morning to night
 Teplejší barvy obrazovky, večer šetří oči.
 Warmer colours of the screen, easier on the eyes in the evening.
-Už zase běží. Nahlášení pomůže chybu opravit.
-It is running again. A report helps to fix it.
+Už běží. Pomoz chybu opravit.
+It runs again. Help to fix it.
 Velikost lišty
 Size of the bar
 Vrátit poslední změnu
