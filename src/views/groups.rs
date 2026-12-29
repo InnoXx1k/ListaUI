@@ -128,7 +128,7 @@ pub fn edit(view: &mut View, model: &Model) {
     });
     section(view, t("Widgety na ploše"), &widgets);
     let top = view.block(32.0);
-    let hint = t("Přesouváš tažením, křížek na liště nebo widgetu ho skryje.");
+    let hint = t("Tažením přesouváš, křížkem skryješ.");
     let place = area(EDGE + 4.0, top, INNER - 8.0, 32.0);
     view.text(place, hint, (Font::Body, Align::Left), 0.65);
     view.buttons(&[(t("Hotovo"), Action::Close)]);
