@@ -81,11 +81,16 @@ fn watch(shared: &Mutex<Notifications>, requests: &Receiver<Request>) -> Result<
     listener.RequestAccessAsync()?.join()?;
     let mut last = None;
     loop {
-        let newest = last_change()?;
+        let newest = last_change();
         if last != Some(newest) {
-            last = Some(newest);
-            let notifications = read(&listener)?;
-            *shared.lock().unwrap() = notifications;
+            // The service of Windows restarts now and then and cannot answer.
+            last = match read(&listener) {
+                Ok(notifications) => {
+                    *shared.lock().unwrap() = notifications;
+                    Some(newest)
+                }
+                Err(_) => None,
+            };
         }
         match requests.recv_timeout(Duration::from_secs(1)) {
             Ok(Request::Refresh) => last = None,
@@ -102,11 +107,12 @@ fn watch(shared: &Mutex<Notifications>, requests: &Receiver<Request>) -> Result<
 }
 
 /// Windows writes every notification at the end of this file at once.
-fn last_change() -> std::io::Result<(SystemTime, u64)> {
-    let folder = std::env::var_os("LOCALAPPDATA").ok_or(std::io::ErrorKind::NotFound)?;
+/// None before the first one ever; then only `Refresh` helps.
+fn last_change() -> Option<(SystemTime, u64)> {
+    let folder = std::env::var_os("LOCALAPPDATA")?;
     let file = "Microsoft\\Windows\\Notifications\\wpndatabase.db-wal";
-    let file = std::fs::metadata(PathBuf::from(folder).join(file))?;
-    Ok((file.modified()?, file.len()))
+    let file = std::fs::metadata(PathBuf::from(folder).join(file)).ok()?;
+    Some((file.modified().ok()?, file.len()))
 }
 
 fn read(listener: &UserNotificationListener) -> Result<Notifications> {
