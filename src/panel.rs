@@ -7,7 +7,11 @@ use crate::canvas::{Canvas, NUMBER};
 use crate::graphics::Graphics;
 use crate::model::Model;
 use crate::screens::Screen;
+<<<<<<< HEAD
 use crate::settings::Edge;
+=======
+use crate::settings::{Dock, Edge, Tile};
+>>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
 use crate::views::{self, Action, Details, Look, State};
 use crate::{clipboard, network, sound, system, window, windows_list};
 use std::rc::Rc;
@@ -56,14 +60,31 @@ pub struct Panel {
     canvas: Canvas,
     pub place: Place,
     /// Where the bar is.
+<<<<<<< HEAD
     edge: Edge,
+=======
+    dock: Dock,
+>>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
     dragged: Option<Action>,
     moved: Option<window::Drag>,
+    held: Option<Held>,
     opening: Animated,
     clicked: Option<Clicked>,
     /// File under the pressed button of the mouse, and where it was pressed.
     pulled: Option<(String, (i32, i32))>,
 }
+
+/// A tile that the user is moving.
+struct Held {
+    tile: Tile,
+    start: (i32, i32),
+    /// Where on the tile the pointer took it, in DIPs.
+    inside: (f32, f32),
+    moved: bool,
+}
+
+/// How far the pointer goes before a press becomes dragging.
+const FIRST_STEP: f32 = 6.0;
 
 /// A program whose icon the user clicked. The panel waits for its window.
 struct Clicked {
@@ -82,6 +103,11 @@ impl Panel {
     ) -> Result<Self> {
         let hwnd = window::create(match widget {
             Widget::Settings | Widget::Guide => WINDOW_EX_STYLE(0),
+<<<<<<< HEAD
+=======
+            // Clicks go through to what is under it.
+            Widget::Tip => WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT,
+>>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
             _ if !takes_focus(widget) => WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
             _ => WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
         })?;
@@ -95,9 +121,14 @@ impl Panel {
             screen,
             canvas: Canvas::new(graphics, hwnd, screen)?,
             place,
+<<<<<<< HEAD
             edge: model.settings.edge,
+=======
+            dock: model.settings.dock(),
+>>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
             dragged: None,
             moved: None,
+            held: None,
             opening,
             clicked: None,
             pulled: None,
@@ -216,7 +247,11 @@ impl Panel {
 
     /// `hidden` goes from 1 to 0 as the panel slides away from the bar.
     fn position(&self, hidden: f32) -> POINT {
+<<<<<<< HEAD
         let free = bar::free_space(&self.screen, self.edge);
+=======
+        let free = bar::free_space(&self.screen, self.dock);
+>>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
         let gap = self.screen.pixels(GAP);
         let width = self.screen.pixels(self.canvas.view.width);
         let height = self.screen.pixels(self.canvas.view.height);
@@ -230,7 +265,11 @@ impl Panel {
                 )
             }
             // Pushed out of the bar into the free space below.
+<<<<<<< HEAD
             Place::Bar(button) if self.edge.is_upright() => {
+=======
+            Place::Bar(button) if self.dock.edge.is_upright() => {
+>>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
                 (button.left, middle(button.top, button.bottom, height))
             }
             Place::Bar(button) => (middle(button.left, button.right, width), button.top),
@@ -249,7 +288,11 @@ impl Panel {
             }
         };
         let slide = self.screen.pixels(SLIDE * hidden);
+<<<<<<< HEAD
         let (dx, dy) = match self.edge {
+=======
+        let (dx, dy) = match self.dock.edge {
+>>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
             Edge::Bottom => (0, slide),
             Edge::Top => (0, -slide),
             Edge::Left => (-slide, 0),
@@ -276,6 +319,9 @@ impl Panel {
             moved.follow();
             return;
         }
+        if self.held.is_some() {
+            return self.move_tile(point);
+        }
         self.canvas.hover(self.canvas.action_at(point));
     }
 
@@ -284,8 +330,24 @@ impl Panel {
     }
 
     pub fn mouse_down(&mut self, point: (i32, i32), brightness: &Brightness) {
+        if let Some((tile, place)) = self.canvas.tile_at(point) {
+            let (x, y) = self.dips(point);
+            self.held = Some(Held {
+                tile,
+                start: point,
+                inside: (x - place.left, y - place.top),
+                moved: false,
+            });
+            unsafe { SetCapture(self.hwnd) };
+            return;
+        }
         match self.canvas.action_at(point) {
-            Some(action @ (Action::Volume | Action::AppVolume(_) | Action::Brightness)) => {
+            Some(
+                action @ (Action::Volume
+                | Action::AppVolume(_)
+                | Action::Brightness
+                | Action::BarSize),
+            ) => {
                 unsafe { SetCapture(self.hwnd) };
                 self.slide(&action, point, brightness);
                 self.dragged = Some(action);
@@ -299,11 +361,17 @@ impl Panel {
     }
 
     /// The file that the user has just started to drag out of the panel.
+<<<<<<< HEAD
     pub fn pulled_out(&mut self, (x, y): (i32, i32)) -> Option<String> {
         const FIRST_STEP: i32 = 6;
         let (file, start) = self.pulled.as_ref()?;
         let step = self.screen.pixels(FIRST_STEP as f32);
         if (x - start.0).abs() < step && (y - start.1).abs() < step {
+=======
+    pub fn pulled_out(&mut self, point: (i32, i32)) -> Option<String> {
+        let (file, start) = self.pulled.as_ref()?;
+        if !self.is_far(*start, point) {
+>>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
             return None;
         }
         let file = file.clone();
@@ -311,6 +379,82 @@ impl Panel {
         Some(file)
     }
 
+<<<<<<< HEAD
+=======
+    fn is_far(&self, start: (i32, i32), (x, y): (i32, i32)) -> bool {
+        let step = self.screen.pixels(FIRST_STEP);
+        (x - start.0).abs() >= step || (y - start.1).abs() >= step
+    }
+
+    fn dips(&self, (x, y): (i32, i32)) -> (f32, f32) {
+        (x as f32 / self.screen.scale, y as f32 / self.screen.scale)
+    }
+
+    /// The held tile stays under the pointer.
+    fn move_tile(&mut self, point: (i32, i32)) {
+        let (x, y) = self.dips(point);
+        let Some(held) = &self.held else {
+            return;
+        };
+        if !held.moved && !self.is_far(held.start, point) {
+            return;
+        }
+        let (tile, inside) = (held.tile, held.inside);
+        let mut tiles = self.canvas.view.tiles.iter();
+        if let Some((_, place)) = tiles.find(|(known, _)| *known == tile) {
+            let way = (x - inside.0 - place.left, y - inside.1 - place.top);
+            self.canvas.lifted = Some((*place, way));
+            self.canvas.dirty = true;
+        }
+        if let Some(held) = &mut self.held {
+            held.moved = true;
+        }
+    }
+
+    /// The tile that the user moves and the one that is under it.
+    pub fn moved_tiles(&self, point: (i32, i32)) -> Option<(Tile, Tile)> {
+        let held = self.held.as_ref().filter(|held| held.moved)?;
+        let (other, _) = self.canvas.tile_at(point)?;
+        (other != held.tile).then_some((held.tile, other))
+    }
+
+    /// Size of the bar on the slider that the user moves.
+    pub fn bar_size(&self) -> Option<f32> {
+        let action = self.dragged.as_ref()?;
+        let mut items = self.canvas.view.items.iter();
+        let slider = items.find(|item| item.action.as_ref() == Some(action))?;
+        match slider.look {
+            Look::Slider { value, .. } if *action == Action::BarSize => {
+                Some(views::settings::bar_size(value))
+            }
+            _ => None,
+        }
+    }
+
+    /// Explains what is under the pointer, and where that is.
+    pub fn tip(&self) -> Option<(Place, String)> {
+        let cursor = system::cursor()?;
+        let window = self.rect();
+        if self.held.is_some() || !system::contains(&window, cursor) {
+            return None;
+        }
+        let point = (cursor.x - window.left, cursor.y - window.top);
+        if let Some((tile, place)) = self.canvas.tile_at(point) {
+            let pixels = |dips| self.screen.pixels(dips);
+            let place = RECT {
+                left: window.left + pixels(place.left),
+                top: window.top + pixels(place.top),
+                right: window.left + pixels(place.right),
+                bottom: window.top + pixels(place.bottom),
+            };
+            return Some((Place::Above(place), views::tips::of_tile(tile).into()));
+        }
+        let action = self.canvas.action_at(point)?;
+        let text = views::tips::of_action(&action)?;
+        Some((Place::Above(self.place_of(&action)?), text.into()))
+    }
+
+>>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
     /// The panel shows something that the quick settings read.
     pub fn shows_quick(&self) -> bool {
         matches!(
@@ -330,6 +474,16 @@ impl Panel {
         }
         if self.moved.take().is_some() {
             return None;
+        }
+        if let Some(held) = self.held.take() {
+            unsafe {
+                let _ = ReleaseCapture();
+            }
+            self.canvas.lifted = None;
+            self.canvas.dirty = true;
+            if held.moved {
+                return None;
+            }
         }
         self.canvas.action_at(point)
     }
@@ -425,6 +579,12 @@ impl Panel {
                         brightness.set((*value * 100.0).round() as u8);
                         Ok(())
                     }
+                    Action::BarSize => {
+                        // The app then changes the bars.
+                        let size = views::settings::bar_size(*value);
+                        *value = views::settings::slider_value(size);
+                        Ok(())
+                    }
                     _ => sound::set_volume(*value),
                 };
                 self.canvas.dirty = true;
@@ -437,7 +597,17 @@ impl Panel {
 fn takes_focus(widget: Widget) -> bool {
     !matches!(
         widget,
+<<<<<<< HEAD
         Widget::Notice | Widget::Indicator | Widget::Preview | Widget::Switcher | Widget::Picker
+=======
+        Widget::Notice
+            | Widget::Banner
+            | Widget::Tip
+            | Widget::Indicator
+            | Widget::Preview
+            | Widget::Switcher
+            | Widget::Picker
+>>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
     )
 }
 

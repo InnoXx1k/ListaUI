@@ -1,10 +1,12 @@
 //! Talking to the rest of Windows: taskbar, clock, keyboard shortcuts, screen.
 
+use crate::focus;
 use crate::screens::Screen;
 use crate::settings::{Edge, Settings};
 use std::os::windows::process::CommandExt;
 use windows::Win32::Foundation::*;
 use windows::Win32::Globalization::*;
+use windows::Win32::Media::Audio::{PlaySoundW, SND_ALIAS, SND_ASYNC};
 use windows::Win32::System::Diagnostics::Debug::MessageBeep;
 use windows::Win32::System::Power::*;
 use windows::Win32::System::Shutdown::LockWorkStation;
@@ -76,13 +78,15 @@ pub fn free_taskbar_space(settings: &mut Settings) -> Result<()> {
     Ok(())
 }
 
-pub fn restore_taskbars() {
+/// Returns everything that the bar replaces while it runs.
+pub fn restore_windows() {
     // Without readable settings there is nothing to go back to.
-    if let Ok(mut settings) = Settings::load()
-        && let Some(autohide) = settings.taskbar_autohide.take()
-    {
-        set_taskbar_autohide(autohide);
-        let _ = settings.save();
+    if let Ok(mut settings) = Settings::load() {
+        if let Some(autohide) = settings.taskbar_autohide.take() {
+            set_taskbar_autohide(autohide);
+            let _ = settings.save();
+        }
+        let _ = focus::give_back(&mut settings);
     }
     show_taskbars();
 }
@@ -330,6 +334,12 @@ pub fn hide_windows_indicator() {
 pub fn sound_alert() {
     // Fails only without a sound device.
     let _ = unsafe { MessageBeep(MB_ICONASTERISK) };
+}
+
+/// The sound that Windows plays with its own notifications.
+pub fn sound_notification() {
+    // Fails only without a sound device.
+    let _ = unsafe { PlaySoundW(w!("Notification.Default"), None, SND_ALIAS | SND_ASYNC) };
 }
 
 pub fn user_name() -> String {

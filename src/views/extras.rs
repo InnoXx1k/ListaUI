@@ -4,7 +4,11 @@ use super::home::{delete_button, month_grid, write};
 use super::{Action, EDGE, INNER, Look, State, View};
 use crate::bar::Widget;
 use crate::calendar::{self, Month};
+<<<<<<< HEAD
 use crate::graphics::{Align, Font, area, rgba};
+=======
+use crate::graphics::{Align, FOX, Font, area};
+>>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
 use crate::lang::{fill, t};
 use crate::model::Model;
 use crate::settings::{Edge, Language};
@@ -150,6 +154,7 @@ pub fn edges(used: Edge) -> [(String, Action, bool); 4] {
     .map(|(edge, name)| (name.to_string(), Action::SetEdge(edge), used == edge))
 }
 
+<<<<<<< HEAD
 /// Only for version 0.0.7: a stick figure turns, raises its hand and fires,
 /// without a sound. `frame` counts from the moment when the window opened.
 pub fn updated(frame: u32) -> View {
@@ -221,6 +226,41 @@ pub fn updated(frame: u32) -> View {
     }
     view.add(area(x - 7.0, head - 8.0, 14.0, 14.0), Look::Circle, None);
     view
+=======
+/// Fox on the left, text next to it.
+fn news(view: &mut View, title: &str, text: &str) {
+    let top = view.block(48.0);
+    let place = area(EDGE, top, 48.0, 48.0);
+    view.text(place, FOX, (Font::BigSymbol, Align::Center), 1.0);
+    let line = |offset| area(EDGE + 60.0, top + offset, INNER - 94.0, 22.0);
+    view.text(line(3.0), title, (Font::Strong, Align::Left), 1.0);
+    view.text(line(24.0), text, (Font::Small, Align::Left), 0.7);
+    delete_button(view, top, 32.0, Action::Close);
+}
+
+/// The first start of a new version.
+pub fn updated(view: &mut View) {
+    const VERSION: &str = env!("CARGO_PKG_VERSION");
+    let title = fill(t("Aktualizováno na {}"), &[&VERSION]);
+    news(view, &title, t("Podívej se, co přibylo"));
+    let page = format!("https://github.com/InnoXx1k/ListaUI/releases/tag/v{VERSION}");
+    view.buttons(&[
+        (t("Co je nového"), Action::Open(page)),
+        (t("Průvodce"), Action::ShowGuide),
+    ]);
+}
+
+pub fn crashed(view: &mut View) {
+    news(
+        view,
+        t("ListaUI spadla"),
+        t("Už zase běží. Nahlášení pomůže chybu opravit."),
+    );
+    view.buttons(&[
+        (t("Nahlásit chybu"), Action::ReportBug),
+        (t("Zavřít"), Action::Close),
+    ]);
+>>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
 }
 
 /// The panel that belongs to a widget, if it has one.

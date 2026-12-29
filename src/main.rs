@@ -10,6 +10,7 @@ mod calc;
 mod calendar;
 mod canvas;
 mod clipboard;
+mod crash;
 mod desktop;
 mod devices;
 mod dialogs;
@@ -67,21 +68,29 @@ use windows::core::{HSTRING, Result, w};
 
 fn main() {
     lang::choose(settings::Language::System);
+<<<<<<< HEAD
+=======
+    let mut arguments = std::env::args().skip(1);
+    if let Some(process) = crash::watched(&mut arguments) {
+        return crash::watch(process);
+    }
+>>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
     if window::already_running() {
         return show_error(t("ListaUI už běží."));
     }
 
     // The user must never be left without a taskbar, even after a crash.
     std::panic::set_hook(Box::new(|info| {
-        system::restore_taskbars();
-        show_error(&info.to_string());
+        crash::remember(&info.to_string());
+        system::restore_windows();
+        std::process::exit(crash::EXIT_CODE);
     }));
 
-    let result = run();
-    system::restore_taskbars();
+    let result = crash::start_watching().and_then(|()| run());
+    system::restore_windows();
     if let Err(error) = result {
-        show_error(&error.to_string());
-        std::process::exit(1);
+        crash::remember(&error.to_string());
+        std::process::exit(crash::EXIT_CODE);
     }
 }
 

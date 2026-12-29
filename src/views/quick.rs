@@ -3,14 +3,22 @@
 use super::{Action, Details, EDGE, GAP, INNER, Look as Item, State, View};
 use crate::bar::{Widget, battery_symbol};
 use crate::displays::Projection;
+<<<<<<< HEAD
 use crate::graphics::{Align, Font, area};
+=======
+use crate::graphics::{Align, FOX, Font, area};
+>>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
 use crate::lang::{fill, t};
 use crate::model::Model;
 use crate::network::{Connection, Network, Networks};
 use crate::quick::Part;
 use crate::settings::Tile;
 use crate::system::Leave;
+<<<<<<< HEAD
 use crate::views::minutes;
+=======
+use crate::views::{PERCENT, minutes, notifications};
+>>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
 
 /// What clicks on the tiles do.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -98,6 +106,7 @@ pub fn look(tile: Tile, model: &Model) -> Look {
         Tile::Airplane => {
             let page = "network-airplanemode";
             part("\u{E709}", t("Letadlo"), Part::Airplane, page)
+<<<<<<< HEAD
         }
         Tile::NightLight => part(
             "\u{F08C}",
@@ -106,6 +115,31 @@ pub fn look(tile: Tile, model: &Model) -> Look {
             "nightlight",
         ),
         Tile::Focus => part("\u{E708}", t("Nerušit"), Part::Focus, "notifications"),
+=======
+        }
+        Tile::NightLight => part(
+            "\u{F08C}",
+            t("Noční světlo"),
+            Part::NightLight,
+            "nightlight",
+        ),
+        // Windows itself stays silent while ours are shown.
+        Tile::Focus if model.settings.own_banners => {
+            let on = model.settings.is_quiet();
+            let name = notifications::quiet_name(model);
+            plain("\u{E708}", &name, on, Action::ToggleQuiet)
+        }
+        Tile::Focus => part("\u{E708}", t("Nerušit"), Part::Focus, "notifications"),
+        Tile::Notifications => {
+            let symbol = if model.settings.is_quiet() {
+                "\u{E7ED}"
+            } else {
+                "\u{EA8F}"
+            };
+            let show = Action::ShowPanel(Widget::Notifications);
+            plain(symbol, t("Oznámení"), false, show)
+        }
+>>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
         Tile::Project => {
             let show = Action::ShowPanel(Widget::Project);
             plain("\u{EBC6}", t("Promítat"), false, show)
@@ -193,8 +227,19 @@ pub fn quick(view: &mut View, model: &Model, mode: Mode) {
         Mode::PinToBar => view.title(t("Klikni, co má být na liště"), ""),
         Mode::Edit => view.title(t("Klikni, co má být tady v nastavení"), ""),
     }
+<<<<<<< HEAD
     let shown = |tile: &Tile| mode != Mode::Use || chosen.contains(tile);
     let tiles: Vec<Tile> = Tile::ALL
+=======
+    // As the user arranged them, then those that can be added.
+    let rest = Tile::ALL.iter().filter(|tile| !chosen.contains(tile));
+    let rest = rest.filter(|_| mode != Mode::Use);
+    let tiles: Vec<Tile> = match mode {
+        Mode::PinToBar => Tile::ALL.to_vec(),
+        _ => chosen.iter().chain(rest).copied().collect(),
+    };
+    let tiles: Vec<Tile> = tiles
+>>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
         .into_iter()
         .filter(|tile| is_available(*tile, model) && shown(tile))
         .collect();
@@ -210,6 +255,13 @@ pub fn quick(view: &mut View, model: &Model, mode: Mode) {
                 Mode::Edit => (look.action, look.more) = (Action::ChooseTile(tile), None),
             }
             one(view, &look, (left, top, width));
+<<<<<<< HEAD
+=======
+            let place = area(left - 2.0, top - 2.0, width + 4.0, TILE + 20.0);
+            if mode == Mode::Use || mode == Mode::Edit && chosen.contains(&tile) {
+                view.tiles.push((tile, place));
+            }
+>>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
             if mode != Mode::Use && chosen.contains(&tile) {
                 let place = area(left - 2.0, top - 2.0, width + 4.0, TILE + 4.0);
                 view.add(place, Item::Outline, None);
@@ -231,6 +283,7 @@ pub fn quick(view: &mut View, model: &Model, mode: Mode) {
     }
     let top = view.block(34.0);
     let of = |wanted: Mode| if mode == wanted { Mode::Use } else { wanted };
+<<<<<<< HEAD
     let buttons = [
         ("\u{E70F}", Mode::Edit),
         ("\u{E718}", Mode::PinToBar),
@@ -243,19 +296,40 @@ pub fn quick(view: &mut View, model: &Model, mode: Mode) {
             _ => Action::ChooseTiles(of(wanted)),
         };
         let selected = mode == wanted && mode != Mode::Use;
+=======
+    let choose = |wanted| (Action::ChooseTiles(of(wanted)), mode == wanted);
+    let windows = Action::Launch("ms-settings:".into());
+    let buttons = [
+        ("\u{E70F}", choose(Mode::Edit)),
+        ("\u{E718}", choose(Mode::PinToBar)),
+        ("\u{E713}", (windows, false)),
+        (FOX, (Action::OpenSettings, false)),
+    ];
+    for (index, (symbol, (action, selected))) in buttons.into_iter().enumerate() {
+        let left = EDGE + INNER - 154.0 + index as f32 * 40.0;
+>>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
         let place = area(left, top, 34.0, 34.0);
         view.button(place, symbol, Font::Symbol, selected, action);
     }
     if mode == Mode::Use {
+<<<<<<< HEAD
         let place = area(EDGE + 4.0, top, INNER - 124.0, 34.0);
         let hint = t("Tužkou přidáš další dlaždice");
+=======
+        let place = area(EDGE + 4.0, top, INNER - 160.0, 34.0);
+        let hint = t("Dlaždice přesuneš tažením");
+>>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
         view.text(place, hint, (Font::Small, Align::Left), 0.55);
     }
 }
 
 fn slider(view: &mut View, symbol: &'static str, value: f32, action: Action) {
     let top = view.block(38.0);
-    let look = Item::Slider { symbol, value };
+    let look = Item::Slider {
+        symbol,
+        value,
+        range: PERCENT,
+    };
     view.add(area(EDGE, top, INNER, 38.0), look, Some(action));
 }
 

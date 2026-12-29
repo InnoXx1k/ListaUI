@@ -139,6 +139,62 @@ pub enum Font {
     Words,
 }
 
+/// The logo without its name, used like a symbol from the font.
+pub const FOX: &str = "\u{F8FF}";
+/// Its shapes on a square of 24; the eyes and the nose are holes.
+const HEAD: &[(f32, f32)] = &[
+    (2.50, 3.27),
+    (2.20, 11.77),
+    (2.22, 11.99),
+    (2.30, 12.19),
+    (2.44, 12.37),
+    (11.44, 21.27),
+    (11.64, 21.41),
+    (11.88, 21.49),
+    (12.12, 21.49),
+    (12.36, 21.41),
+    (12.56, 21.27),
+    (21.56, 12.37),
+    (21.70, 12.19),
+    (21.78, 11.99),
+    (21.80, 11.77),
+    (21.50, 3.27),
+    (21.45, 3.03),
+    (21.34, 2.82),
+    (21.17, 2.65),
+    (20.95, 2.54),
+    (20.71, 2.50),
+    (20.47, 2.53),
+    (20.25, 2.64),
+    (14.96, 6.20),
+    (9.04, 6.20),
+    (3.75, 2.64),
+    (3.53, 2.53),
+    (3.29, 2.50),
+    (3.05, 2.54),
+    (2.83, 2.65),
+    (2.66, 2.82),
+    (2.55, 3.03),
+];
+const NOSE: &[(f32, f32)] = &[
+    (9.98, 17.54),
+    (11.68, 19.74),
+    (11.88, 19.88),
+    (12.12, 19.88),
+    (12.32, 19.74),
+    (14.02, 17.54),
+    (14.10, 17.34),
+    (14.06, 17.12),
+    (13.91, 16.96),
+    (13.70, 16.90),
+    (10.30, 16.90),
+    (10.09, 16.96),
+    (9.94, 17.12),
+    (9.90, 17.34),
+];
+const EYES: [(f32, f32); 2] = [(8.3, 11.8), (15.7, 11.8)];
+const EYE: f32 = 1.35;
+
 #[derive(Clone, Copy, PartialEq)]
 pub enum Align {
     Left,
@@ -152,6 +208,8 @@ pub struct Graphics {
     imaging: IWICImagingFactory,
     fonts: [IDWriteTextFormat; 11],
     round_ends: ID2D1StrokeStyle,
+    fox: ID2D1PathGeometry,
+    write: IDWriteFactory,
     pub palette: Cell<Palette>,
 }
 
@@ -170,6 +228,7 @@ impl Graphics {
             };
             Ok(Self {
                 round_ends: factory.CreateStrokeStyle(&round, None)?,
+                fox: fox(&factory)?,
                 factory,
                 imaging: CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?,
                 // In the order of the Font enum.
@@ -191,9 +250,44 @@ impl Graphics {
                         DWRITE_FONT_WEIGHT_SEMI_LIGHT,
                     )?)?)?,
                 ],
+                write,
                 palette: Cell::new(palette),
             })
         }
+    }
+
+    /// Size of the text wrapped to this width.
+    pub fn measure(&self, text: &str, font: Font, width: f32) -> Result<(f32, f32)> {
+        let text: Vec<u16> = text.encode_utf16().collect();
+        let format = &self.fonts[font as usize];
+        let mut size = DWRITE_TEXT_METRICS::default();
+        unsafe {
+            let layout = self.write.CreateTextLayout(&text, format, width, 1000.0)?;
+            layout.GetMetrics(&mut size)?;
+        }
+        Ok((size.width.ceil(), size.height.ceil()))
+    }
+}
+
+fn fox(factory: &ID2D1Factory) -> Result<ID2D1PathGeometry> {
+    let eyes = EYES.map(|eye| (0..16).map(move |step| on_circle(eye, EYE, step as f32 / 16.0)));
+    let shapes = [HEAD, NOSE].map(|shape| shape.iter().copied().map(vector).collect());
+    let shapes: Vec<Vec<Vector2>> = shapes
+        .into_iter()
+        .chain(eyes.map(Iterator::collect))
+        .collect();
+    unsafe {
+        let path = factory.CreatePathGeometry()?;
+        let sink = path.Open()?;
+        // Shapes inside another one become holes.
+        sink.SetFillMode(D2D1_FILL_MODE_ALTERNATE);
+        for shape in shapes {
+            sink.BeginFigure(shape[0], D2D1_FIGURE_BEGIN_FILLED);
+            shape[1..].iter().for_each(|point| sink.AddLine(*point));
+            sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+        }
+        sink.Close()?;
+        Ok(path)
     }
 }
 
@@ -412,6 +506,10 @@ impl Surface {
         color: Color,
         opacity: f32,
     ) -> Result<()> {
+        if text == FOX {
+            let size = if font == Font::BigSymbol { 48.0 } else { 20.0 };
+            return self.fox(area, size, opacity);
+        }
         self.set_color(color, opacity);
         let text: Vec<u16> = text.encode_utf16().collect();
         let format = &self.graphics.fonts[font as usize];
@@ -429,6 +527,45 @@ impl Surface {
                 D2D1_DRAW_TEXT_OPTIONS_CLIP,
                 DWRITE_MEASURING_MODE_NATURAL,
             );
+        }
+        Ok(())
+    }
+
+    /// The logo without its name: an orange fox on a dark blue square.
+    fn fox(&self, place: Area, size: f32, opacity: f32) -> Result<()> {
+        // The square has a side of 48, the fox lies on it a little larger.
+        const SIDE: f32 = 48.0;
+        const ZOOM: f32 = 1.65;
+        let left = (place.left + place.right - size) / 2.0;
+        let top = (place.top + place.bottom - size) / 2.0;
+        let square = Matrix3x2::scale(size / SIDE, size / SIDE) * Matrix3x2::translation(left, top);
+        let fox = Matrix3x2::scale(ZOOM, ZOOM) * Matrix3x2::translation(4.2, 3.9);
+        let stop = |position, color| D2D1_GRADIENT_STOP {
+            position,
+            color: rgba(color, opacity),
+        };
+        let stops = [stop(0.0, 0x27435C), stop(1.0, 0x13222F)];
+        let ends = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
+            startPoint: vector((0.0, 0.0)),
+            endPoint: vector((0.0, SIDE)),
+        };
+        unsafe {
+            let stops = self.target.CreateGradientStopCollection(
+                &stops,
+                D2D1_GAMMA_2_2,
+                D2D1_EXTEND_MODE_CLAMP,
+            )?;
+            let blue = self.target.CreateLinearGradientBrush(&ends, None, &stops)?;
+            let mut before = Matrix3x2::identity();
+            self.target.GetTransform(&mut before);
+            self.target.SetTransform(&(square * before));
+            let edge = rounded(area(0.0, 0.0, SIDE, SIDE), 11.0);
+            self.target.FillRoundedRectangle(&edge, &blue);
+            self.set_color(rgba(0xFF9A55, 1.0), opacity);
+            self.target.SetTransform(&(fox * square * before));
+            self.target
+                .FillGeometry(&self.graphics.fox, &self.brush, None);
+            self.target.SetTransform(&before);
         }
         Ok(())
     }
@@ -626,6 +763,7 @@ impl Surface {
         Ok(())
     }
 
+<<<<<<< HEAD
     /// Line with round ends in the colour of text.
     pub fn line(&self, from: (f32, f32), to: (f32, f32), width: f32) {
         self.set_color(self.palette().text, 1.0);
@@ -636,6 +774,8 @@ impl Surface {
         }
     }
 
+=======
+>>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
     /// Fills the area with the middle of the picture.
     pub fn picture(&self, picture: &Bitmap, area: Area, opacity: f32) {
         unsafe {

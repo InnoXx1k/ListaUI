@@ -379,7 +379,11 @@ impl Drop for Widget {
 #[cfg(test)]
 mod tests {
     use super::*;
+<<<<<<< HEAD
     use crate::settings::Edge;
+=======
+    use crate::settings::Settings;
+>>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
     use windows::Win32::Graphics::Gdi::HMONITOR;
 
     #[test]
@@ -394,7 +398,11 @@ mod tests {
             },
             scale: 1.0,
         };
+<<<<<<< HEAD
         let free = crate::bar::free_space(&screen, Edge::Bottom);
+=======
+        let free = crate::bar::free_space(&screen, Settings::default().dock());
+>>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
         let first = aligned((0, -1), (200, 100), free, &screen, &[]);
         assert_eq!((first.x, first.y), (860, 24));
         let other = RECT {

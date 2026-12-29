@@ -1,6 +1,6 @@
 //! Opens above the clock: date, timer, calendar, to-dos and notifications.
 
-use super::{Action, Details, EDGE, INNER, Look, State, Tab, View, minutes};
+use super::{Action, Details, EDGE, INNER, Look, State, Tab, View, minutes, notifications};
 use crate::calendar::{self, Date, Month};
 use crate::clipboard::now;
 use crate::graphics::{Align, Area, Font, area};
@@ -14,6 +14,7 @@ pub fn home(view: &mut View, model: &Model, state: &State) {
         month,
         day,
         minutes,
+        ..
     } = state.details
     else {
         unreachable!("the home panel has its own details");
@@ -37,14 +38,18 @@ pub fn home(view: &mut View, model: &Model, state: &State) {
     timer(view, model, minutes);
 
     let top = view.block(34.0);
-    let notifications = &model.notifications.list;
+    let count = model.notifications.list.len();
     let todos = model.planner.todos.iter().filter(|todo| !todo.done);
     let name = |name: &str, count: usize| match count {
         0 => name.to_string(),
         _ => format!("{name} {count}"),
     };
     let tabs = [
+<<<<<<< HEAD
         (Tab::Notifications, name(t("Oznámení"), notifications.len())),
+=======
+        (Tab::Notifications, name(t("Oznámení"), count)),
+>>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
         (Tab::Calendar, t("Kalendář").to_string()),
         (Tab::Todos, name(t("Úkoly"), todos.count())),
     ];
@@ -57,7 +62,7 @@ pub fn home(view: &mut View, model: &Model, state: &State) {
             events(view, model, day, &state.input);
         }
         Tab::Todos => todo_list(view, model, state),
-        Tab::Notifications => notification_list(view, model, state),
+        Tab::Notifications => notifications::list(view, model, state),
     }
 }
 
@@ -200,6 +205,7 @@ pub fn delete_button(view: &mut View, top: f32, height: f32, action: Action) {
     view.button(place, "\u{E711}", Font::SmallSymbol, false, action);
 }
 
+<<<<<<< HEAD
 fn notification_list(view: &mut View, model: &Model, state: &State) {
     let notifications = &model.notifications;
     if notifications.denied {
@@ -235,6 +241,8 @@ fn notification_list(view: &mut View, model: &Model, state: &State) {
     view.buttons(&[(t("Smazat všechna"), Action::DismissNotifications(all))]);
 }
 
+=======
+>>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
 /// "před 5 min"
 pub fn ago(time: u64) -> String {
     match now().saturating_sub(time) / 60 {

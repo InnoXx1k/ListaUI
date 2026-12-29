@@ -1,9 +1,17 @@
 //! Menus that open after a right click.
 
+<<<<<<< HEAD
 use super::{Action, Look, State, Switch, View};
 use crate::apps::App;
 use crate::bar::{Kind, Widget};
 use crate::graphics::{Align, Font, area};
+=======
+use super::notifications::Pause;
+use super::{Action, Look, State, Switch, View};
+use crate::apps::App;
+use crate::bar::{Kind, Widget};
+use crate::graphics::{Align, FOX, Font, area};
+>>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
 use crate::jump_list::Entry;
 use crate::lang::t;
 use crate::model::Model;
@@ -29,7 +37,13 @@ pub enum Choice {
     UnpinFromBar(App),
     PinToStart(App),
     UnpinFromStart(App),
-    CloseWindow(HWND),
+    CloseWindows(Vec<HWND>),
+    Pause(Pause),
+    /// Stops or allows banners of the program with this path.
+    Silence {
+        path: String,
+        on: bool,
+    },
     Leave(Leave),
     Profile {
         index: usize,
@@ -98,7 +112,22 @@ impl Choice {
             Choice::UnpinFromBar(_) => ("\u{E77A}", t("Odepnout z lišty")),
             Choice::PinToStart(_) => ("\u{E718}", t("Připnout do Startu")),
             Choice::UnpinFromStart(_) => ("\u{E77A}", t("Odepnout ze Startu")),
+<<<<<<< HEAD
             Choice::CloseWindow(_) => ("\u{E8BB}", t("Zavřít okno")),
+=======
+            Choice::CloseWindows(windows) if windows.len() > 1 => {
+                ("\u{E8BB}", t("Zavřít všechna okna"))
+            }
+            Choice::CloseWindows(_) => ("\u{E8BB}", t("Zavřít okno")),
+            Choice::Pause(pause) => match pause {
+                Pause::Hour => ("\u{E916}", t("Na hodinu")),
+                Pause::Morning => ("\u{E708}", t("Do rána do 8:00")),
+                Pause::Always => ("\u{E7ED}", t("Dokud je nezapnu")),
+                Pause::Off => ("\u{EA8F}", t("Zapnout oznámení")),
+            },
+            Choice::Silence { on: false, .. } => ("\u{E7ED}", t("Nevyskakovat z téhle aplikace")),
+            Choice::Silence { on: true, .. } => ("\u{EA8F}", t("Znovu vyskakovat")),
+>>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
             Choice::Leave(how) => match how {
                 Leave::Lock => ("\u{E72E}", t("Zamknout")),
                 Leave::Sleep => ("\u{E708}", t("Uspat")),
@@ -126,9 +155,15 @@ impl Choice {
             // Drawn as one of nine places.
             Choice::Align(..) => ("", ""),
             Choice::FirstSize(_) => ("\u{E740}", t("Původní velikost")),
+<<<<<<< HEAD
             Choice::WidgetSettings => ("\u{E713}", t("Nastavení widgetů")),
             Choice::HideWidget(_) => ("\u{ED1A}", t("Skrýt widget")),
             Choice::Settings => ("\u{E713}", t("Nastavení")),
+=======
+            Choice::WidgetSettings => (FOX, t("Nastavení widgetů")),
+            Choice::HideWidget(_) => ("\u{ED1A}", t("Skrýt widget")),
+            Choice::Settings => (FOX, t("Nastavení ListaUI")),
+>>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
             Choice::Quit => ("\u{E7E8}", t("Ukončit ListaUI")),
         }
     }
@@ -200,6 +235,7 @@ pub fn part_rows(kind: Option<Kind>, model: &Model) -> Vec<Row> {
             Widget::Tray => vec![Choice::ChooseTrayIcons],
             Widget::Shelf => vec![Choice::ClearShelf],
             Widget::Quick => vec![page("\u{E774}", "Nastavení sítě", "ms-settings:network")],
+<<<<<<< HEAD
             Widget::Clock => vec![
                 page(
                     "\u{E787}",
@@ -214,12 +250,56 @@ pub fn part_rows(kind: Option<Kind>, model: &Model) -> Vec<Row> {
             ],
             _ => Vec::new(),
         },
+=======
+            Widget::Clock => {
+                let mut rows = pauses(model);
+                rows.push(Row::Line);
+                let pages = [
+                    page(
+                        "\u{E787}",
+                        "Nastavení data a času",
+                        "ms-settings:dateandtime",
+                    ),
+                    page(
+                        "\u{EA8F}",
+                        "Nastavení oznámení",
+                        "ms-settings:notifications",
+                    ),
+                ];
+                rows.extend(pages.map(Row::Choice));
+                return rows;
+            }
+            _ => Vec::new(),
+        },
+        Some(Kind::Tile(tile @ Tile::Notifications)) => {
+            let mut rows = pauses(model);
+            rows.push(Row::Choice(Choice::RemoveTile(tile)));
+            return rows;
+        }
+>>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
         Some(Kind::Tile(tile)) => vec![Choice::RemoveTile(tile)],
         _ => Vec::new(),
     };
     choices.into_iter().map(Row::Choice).collect()
 }
 
+<<<<<<< HEAD
+=======
+/// For how long to stop banners. Those of Windows can only be turned off.
+pub fn pauses(model: &Model) -> Vec<Row> {
+    if !model.settings.own_banners {
+        return Vec::new();
+    }
+    if model.settings.is_quiet() {
+        return vec![Row::Choice(Choice::Pause(Pause::Off))];
+    }
+    let choices = [Pause::Hour, Pause::Morning, Pause::Always].map(Choice::Pause);
+    let mut rows = vec![Row::Heading(t("Pozastavit oznámení").into())];
+    rows.extend(choices.map(Row::Choice));
+    rows
+}
+
+>>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
 /// The same as Windows+X.
 fn start_rows() -> Vec<Row> {
     let pages = [

@@ -4,6 +4,7 @@ use crate::bar::Animated;
 use crate::graphics::{Align, Area, Bitmap, Color, Font, Graphics, Surface, area};
 use crate::model::Model;
 use crate::screens::Screen;
+use crate::settings::{Edge, Tile};
 use crate::thumbnail::Thumbnail;
 use crate::views::{Action, Item, Look, View};
 use crate::wallpaper::Wallpaper;
@@ -30,6 +31,8 @@ pub struct Canvas {
     /// Smaller or larger than the view while the window changes its size.
     size: Option<(f32, f32)>,
     pub hovered: Option<Action>,
+    /// Part of the view that the user holds, and how far it was moved.
+    pub lifted: Option<(Area, (f32, f32))>,
     pub dirty: bool,
     screen: Screen,
     surface: Surface,
@@ -54,6 +57,7 @@ impl Canvas {
             leaving: Vec::new(),
             size: None,
             hovered: None,
+            lifted: None,
             dirty: true,
             screen,
             surface: Surface::new(graphics, hwnd, screen.scale)?,
@@ -271,6 +275,15 @@ impl Canvas {
             .find_map(|item| item.action.clone())
     }
 
+    /// The tile under the point and its place.
+    pub fn tile_at(&self, (x, y): (i32, i32)) -> Option<(Tile, Area)> {
+        let (x, y) = (x as f32 / self.screen.scale, y as f32 / self.screen.scale);
+        let mut tiles = self.view.tiles.iter().copied();
+        tiles.find(|(_, place)| {
+            (place.left..place.right).contains(&x) && (place.top..place.bottom).contains(&y)
+        })
+    }
+
     /// Pixels inside the window where the action is.
     pub fn place_of(&self, action: &Action) -> Option<RECT> {
         let mut items = self.view.items.iter();
@@ -291,10 +304,33 @@ impl Canvas {
         for (index, item) in self.view.items.iter().enumerate() {
             match self.moving.get(index) {
                 Some(place) => self.draw_moving(item, place)?,
+                None if self.is_lifted(item) => {}
                 None => self.draw_item(&item.look, item.area, self.is_hovered(item))?,
             }
         }
+        // What the user holds is above everything else.
+        if let Some((_, (dx, dy))) = self.lifted {
+            for item in self.view.items.iter().filter(|item| self.is_lifted(item)) {
+                let place = area(
+                    item.area.left + dx,
+                    item.area.top + dy,
+                    item.area.right - item.area.left,
+                    item.area.bottom - item.area.top,
+                );
+                self.draw_item(&item.look, place, true)?;
+            }
+        }
         self.surface.end()
+    }
+
+    fn is_lifted(&self, item: &Item) -> bool {
+        self.lifted.is_some_and(|(held, _)| {
+            let (x, y) = (
+                (item.area.left + item.area.right) / 2.0,
+                (item.area.top + item.area.bottom) / 2.0,
+            );
+            (held.left..held.right).contains(&x) && (held.top..held.bottom).contains(&y)
+        })
     }
 
     fn is_hovered(&self, item: &Item) -> bool {
@@ -354,7 +390,38 @@ impl Canvas {
                 let note_place = at(width - 102.0, 90.0);
                 surface.text(note, (Font::Small, Align::Right), note_place, color, 0.7)?;
             }
-            Look::Slider { symbol, value } => {
+            Look::MiniScreen { dock, autohide } => {
+                surface.shade(place, 6.0, 0.12);
+                let thickness = if *autohide { 5.0 } else { 6.0 } * dock.size;
+                // An island floats, a strip lies along the whole edge.
+                let (margin, short) = if *autohide { (2.5, 0.25) } else { (0.0, 0.0) };
+                let bar = match dock.edge {
+                    Edge::Bottom | Edge::Top => {
+                        let top = if dock.edge == Edge::Top {
+                            place.top + margin
+                        } else {
+                            place.bottom - margin - thickness
+                        };
+                        let left = place.left + width * short;
+                        area(left, top, width * (1.0 - 2.0 * short), thickness)
+                    }
+                    Edge::Left | Edge::Right => {
+                        let left = if dock.edge == Edge::Left {
+                            place.left + margin
+                        } else {
+                            place.right - margin - thickness
+                        };
+                        let top = place.top + height * short;
+                        area(left, top, thickness, height * (1.0 - 2.0 * short))
+                    }
+                };
+                surface.fill(bar, 2.5, palette.accent, 1.0);
+            }
+            Look::Slider {
+                symbol,
+                value,
+                range: (from, to),
+            } => {
                 let radius = height / 2.0;
                 let width = width - NUMBER;
                 let track = area(place.left, place.top, width, height);
@@ -371,7 +438,7 @@ impl Canvas {
                     palette.on_accent,
                     1.0,
                 )?;
-                let text = format!("{} %", (value * 100.0).round());
+                let text = format!("{} %", (from + (to - from) * value).round());
                 let text_place = area(place.right - NUMBER, place.top, NUMBER - 2.0, height);
                 surface.text(
                     &text,
@@ -433,6 +500,7 @@ impl Canvas {
                 Some((_, Some(picture))) => surface.photo(picture, place, RADIUS - 6.0)?,
                 _ => surface.shade(place, RADIUS - 6.0, 0.06),
             },
+<<<<<<< HEAD
             Look::Line { down, width } => {
                 let (top, bottom) = if *down {
                     (place.top, place.bottom)
@@ -442,6 +510,8 @@ impl Canvas {
                 surface.line((place.left, top), (place.right, bottom), *width);
             }
             Look::Circle => surface.fill(place, width / 2.0, palette.text, 1.0),
+=======
+>>>>>>> 9b76769117e6591f1223a4c7803912e446f1b2f5
             Look::Bars(values) => {
                 let step = width / values.len().max(1) as f32;
                 for (index, value) in values.iter().enumerate() {
