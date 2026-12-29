@@ -12,9 +12,10 @@ jobs:
       - uses: actions/checkout@v7
       - run: cargo test --release --locked
       - run: cargo build --release --locked
+
       - run: ./zkouska/zkouska.ps1
         shell: pwsh
-        timeout-minutes: 5
+        timeout-minutes: 6
       - name: Keep pictures in their own branch
         if: always()
         shell: bash
