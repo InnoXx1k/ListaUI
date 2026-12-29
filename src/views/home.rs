@@ -3,7 +3,8 @@
 use super::{Action, Details, EDGE, INNER, Look, State, Tab, View, minutes};
 use crate::calendar::{self, Date, Month};
 use crate::clipboard::now;
-use crate::graphics::{Align, Font, area};
+use crate::graphics::{Align, Area, Font, area};
+use crate::lang::t;
 use crate::model::Model;
 use windows::Win32::UI::Input::KeyboardAndMouse::VK_RETURN;
 
@@ -90,39 +91,12 @@ fn timer(view: &mut View, model: &Model, length: u32) {
 
 fn calendar(view: &mut View, model: &Model, month: Month, selected: Date) {
     let today = calendar::today();
-    let first = month.first_weekday();
-    let weeks = (first + month.days() + 6) / 7;
-    let top = view.card(76.0 + weeks as f32 * 32.0);
-    let place = area(EDGE + 14.0, top + 8.0, 200.0, 30.0);
-    view.text(place, &month.name(), (Font::Strong, Align::Left), 1.0);
-    for (symbol, step, left) in [("\u{E76B}", -1, 74.0), ("\u{E76C}", 1, 40.0)] {
-        let place = area(EDGE + INNER - left, top + 8.0, 30.0, 30.0);
-        view.button(
-            place,
-            symbol,
-            Font::Symbol,
-            false,
-            Action::ChangeMonth(step),
-        );
-    }
-
-    let column = (INNER - 16.0) / 7.0;
-    let left = |weekday: i32| EDGE + 8.0 + weekday as f32 * column;
-    for (weekday, name) in (0..).zip(["Po", "Út", "St", "Čt", "Pá", "So", "Ne"]) {
-        let place = area(left(weekday), top + 44.0, column, 20.0);
-        view.text(place, name, (Font::Small, Align::Center), 0.5);
-    }
-    for number in 1..=month.days() {
-        let cell = first + number - 1;
-        let row = top + 68.0 + (cell / 7) as f32 * 32.0;
-        let day = Date { month, day: number };
-        let middle = left(cell % 7) + column / 2.0;
-        let place = area(middle - 15.0, row, 30.0, 30.0);
+    month_grid(view, month, |view, day, place| {
         if day == selected {
             view.add(place, Look::Outline, None);
         }
         let show = Action::ShowDay(day);
-        let text = number.to_string();
+        let text = day.day.to_string();
         if day == today {
             view.button(place, &text, Font::Strong, true, show);
         } else {
@@ -130,14 +104,42 @@ fn calendar(view: &mut View, model: &Model, month: Month, selected: Date) {
                 text,
                 font: Font::Normal,
                 align: Align::Center,
-                opacity: if cell % 7 > 4 { 0.6 } else { 0.95 },
+                opacity: if day.is_weekend() { 0.6 } else { 0.95 },
             };
             view.add(place, look, Some(show));
         }
         if model.planner.events.iter().any(|event| event.date == day) {
-            let dot = area(middle - 2.0, row + 25.0, 4.0, 4.0);
+            let middle = (place.left + place.right) / 2.0;
+            let dot = area(middle - 2.0, place.top + 25.0, 4.0, 4.0);
             view.add(dot, Look::Progress(1.0), None);
         }
+    });
+}
+
+/// One month with arrows; `draw` adds each day to its place.
+pub fn month_grid(view: &mut View, month: Month, mut draw: impl FnMut(&mut View, Date, Area)) {
+    let first = month.first_weekday();
+    let weeks = (first + month.days() + 6) / 7;
+    let top = view.card(76.0 + weeks as f32 * 32.0);
+    let place = area(EDGE + 14.0, top + 8.0, 200.0, 30.0);
+    view.text(place, &month.name(), (Font::Strong, Align::Left), 1.0);
+    for (symbol, step, left) in [("\u{E76B}", -1, 74.0), ("\u{E76C}", 1, 40.0)] {
+        let place = area(EDGE + INNER - left, top + 8.0, 30.0, 30.0);
+        let change = Action::ChangeMonth(step);
+        view.button(place, symbol, Font::Symbol, false, change);
+    }
+    let column = (INNER - 16.0) / 7.0;
+    let left = |weekday: i32| EDGE + 8.0 + weekday as f32 * column;
+    for (weekday, name) in (0..).zip(["Po", "Út", "St", "Čt", "Pá", "So", "Ne"]) {
+        let place = area(left(weekday), top + 44.0, column, 20.0);
+        view.text(place, t(name), (Font::Small, Align::Center), 0.5);
+    }
+    for number in 1..=month.days() {
+        let cell = first + number - 1;
+        let row = top + 68.0 + (cell / 7) as f32 * 32.0;
+        let middle = left(cell % 7) + column / 2.0;
+        let place = area(middle - 15.0, row, 30.0, 30.0);
+        draw(view, Date { month, day: number }, place);
     }
 }
 
@@ -181,13 +183,13 @@ fn todo_list(view: &mut View, model: &Model, state: &State) {
     write(view, &state.input, "Přidat úkol");
 }
 
-fn write(view: &mut View, input: &str, hint: &'static str) {
+pub fn write(view: &mut View, input: &str, hint: &'static str) {
     let top = view.block(36.0);
     view.input(area(EDGE, top, INNER, 36.0), input, hint);
     view.keys = vec![(VK_RETURN, false, Action::Submit)];
 }
 
-fn delete_button(view: &mut View, top: f32, height: f32, action: Action) {
+pub fn delete_button(view: &mut View, top: f32, height: f32, action: Action) {
     let place = area(EDGE + INNER - 32.0, top + height / 2.0 - 13.0, 26.0, 26.0);
     view.button(place, "\u{E711}", Font::SmallSymbol, false, action);
 }

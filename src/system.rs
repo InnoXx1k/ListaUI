@@ -1,12 +1,12 @@
 //! Talking to the rest of Windows: taskbar, clock, keyboard shortcuts, screen.
 
 use crate::screens::Screen;
-use crate::settings::Settings;
+use crate::settings::{Edge, Settings};
 use std::os::windows::process::CommandExt;
 use windows::Win32::Foundation::*;
 use windows::Win32::Globalization::*;
 use windows::Win32::System::Diagnostics::Debug::MessageBeep;
-use windows::Win32::System::Power::SetSuspendState;
+use windows::Win32::System::Power::*;
 use windows::Win32::System::Shutdown::LockWorkStation;
 use windows::Win32::System::Threading::CREATE_NO_WINDOW;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
@@ -111,17 +111,20 @@ fn show_taskbars() {
 }
 
 /// Keeps maximized windows off the part of the screen where the bar is.
-pub fn reserve_space(bar: HWND, screen: &Screen, height: i32) {
+pub fn reserve_space(bar: HWND, strip: RECT, edge: Edge) {
     let mut data = appbar(bar);
-    data.uEdge = ABE_BOTTOM;
-    data.rc = RECT {
-        top: screen.rect.bottom - height,
-        ..screen.rect
+    data.uEdge = match edge {
+        Edge::Bottom => ABE_BOTTOM,
+        Edge::Top => ABE_TOP,
+        Edge::Left => ABE_LEFT,
+        Edge::Right => ABE_RIGHT,
     };
+    data.rc = strip;
     unsafe {
         appbar_message(ABM_NEW, &mut data);
         appbar_message(ABM_QUERYPOS, &mut data);
-        data.rc.top = data.rc.bottom - height;
+        // Windows may move the strip away from another one, but not resize it.
+        data.rc = strip;
         appbar_message(ABM_SETPOS, &mut data);
     }
 }
@@ -183,6 +186,10 @@ pub fn cursor() -> Option<POINT> {
     unsafe { GetCursorPos(&mut cursor) }.ok().map(|()| cursor)
 }
 
+pub fn contains(rect: &RECT, point: POINT) -> bool {
+    (rect.left..rect.right).contains(&point.x) && (rect.top..rect.bottom).contains(&point.y)
+}
+
 pub fn time_text() -> String {
     format_with(|buffer| unsafe {
         GetTimeFormatEx(
@@ -224,6 +231,36 @@ pub fn open(target: &str) {
             w!("open"),
             &HSTRING::from(target),
             None,
+            None,
+            SW_SHOWNORMAL,
+        )
+    };
+}
+
+/// Shows the desktop, the second time brings the windows back.
+pub fn show_desktop() {
+    press(&[VK_LWIN, VK_D]);
+}
+
+/// Ends by itself together with the bar.
+pub fn keep_awake(awake: bool) {
+    let what = if awake {
+        ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED
+    } else {
+        ES_CONTINUOUS
+    };
+    unsafe { SetThreadExecutionState(what) };
+}
+
+/// Opens files in a classic program.
+pub fn open_in(program: &str, files: &[String]) {
+    let files: Vec<String> = files.iter().map(|file| format!("\"{file}\"")).collect();
+    unsafe {
+        ShellExecuteW(
+            None,
+            None,
+            &HSTRING::from(program),
+            &HSTRING::from(files.join(" ")),
             None,
             SW_SHOWNORMAL,
         )

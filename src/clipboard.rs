@@ -227,17 +227,20 @@ fn read_text() -> Result<String> {
 }
 
 fn read_files() -> Result<Vec<String>> {
-    unsafe {
-        let drop = HDROP(GetClipboardData(CF_HDROP.0 as u32)?.0);
-        let count = DragQueryFileW(drop, u32::MAX, None);
-        Ok((0..count)
-            .map(|index| {
-                let mut name = vec![0u16; DragQueryFileW(drop, index, None) as usize + 1];
-                let length = DragQueryFileW(drop, index, Some(&mut name)) as usize;
-                String::from_utf16_lossy(&name[..length])
-            })
-            .collect())
-    }
+    Ok(files(HDROP(
+        unsafe { GetClipboardData(CF_HDROP.0 as u32)? }.0,
+    )))
+}
+
+/// Paths in a list that Windows uses for copying and dragging.
+pub fn files(list: HDROP) -> Vec<String> {
+    let name = |index| unsafe {
+        let mut name = vec![0u16; DragQueryFileW(list, index, None) as usize + 1];
+        let length = DragQueryFileW(list, index, Some(&mut name)) as usize;
+        String::from_utf16_lossy(&name[..length])
+    };
+    let count = unsafe { DragQueryFileW(list, u32::MAX, None) };
+    (0..count).map(name).collect()
 }
 
 const BMP_HEADER: usize = 14;

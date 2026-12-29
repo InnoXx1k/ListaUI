@@ -2,6 +2,7 @@
 //! and uses the same list to find what was clicked.
 
 mod clipboard;
+pub mod extras;
 pub mod desktop;
 mod home;
 pub mod menu;
@@ -15,13 +16,16 @@ mod windows;
 use crate::bar::Widget;
 use crate::battery;
 use crate::calendar::{self, Date, Month};
+use crate::apps::App;
 use crate::clipboard::Content;
+use crate::displays::Projection;
+use crate::lang::t;
 use crate::graphics::{Align, Area, Color, Font, area};
 use crate::media::Command;
 use crate::model::Model;
-use crate::network::{Network, Networks};
-use crate::quick::Wireless;
-use crate::settings::{DesktopWidget, Meter, Settings, Theme, Tile};
+use crate::network::Networks;
+use crate::quick::Part;
+use crate::settings::{DesktopWidget, Edge, Language, Live, Meter, Settings, Theme, Tile};
 use crate::sound::{AppVolume, Output};
 use crate::status::Status;
 use crate::system::Leave;
@@ -46,13 +50,25 @@ pub enum Action {
     UseOutput(String),
     ToggleMute,
     Brightness,
-    ShowQuick(quick::Page),
-    SetWireless(Wireless, bool),
-    /// Opens the panel of another button instead of this one.
+    SetPart(Part, bool),
+    SetRate(u32),
+    Project(Projection),
+    ToggleAwake,
+    /// Everything stands still, as during a game.
+    TogglePlaying,
+    PickColor,
+    ShowDesktop,
+    /// Opens the list of a tile next to it.
     ShowPanel(Widget),
     /// Puts a part of the quick settings on the bar or takes it away.
     PinTile(Tile),
-    ChooseTiles(bool),
+    /// Adds a tile to the quick settings or takes it away.
+    ChooseTile(Tile),
+    ChooseTiles(quick::Mode),
+    /// A click opens the file, dragging takes it elsewhere.
+    DragOut(String),
+    TakeFromShelf(usize),
+    ClearShelf,
     Connect(String),
     Open(String),
     Media(Command),
@@ -68,6 +84,21 @@ pub enum Action {
     ToggleAutostart,
     InstallUpdate,
     ToggleMeter(Meter),
+    SetEdge(Edge),
+    SetLanguage(Language),
+    SetLive(Live),
+    ToggleTimeOfDay,
+    SaveTheme,
+    LoadTheme,
+    ShowGuide,
+    GuideStep(usize),
+    ChooseDate(Date),
+    DeleteNote(usize),
+    ChoosePhotos,
+    /// Opens the panel of a desktop widget next to it.
+    OpenWidget(DesktopWidget),
+    CopyText(String),
+    PinApp(App),
     ToggleDesktop(DesktopWidget),
     /// None goes back to the original picture.
     SetWallpaper(Option<Motif>),
@@ -111,6 +142,10 @@ pub enum Switch {
     ShowMusic,
     ShowWeather,
     ShowSearch,
+    ShowMeters,
+    ShowKeyboard,
+    ShowCorner,
+    Badges,
     TakeKeys,
     Update,
     WallpaperColors,
@@ -127,6 +162,10 @@ impl Switch {
             Switch::ShowMusic => &mut settings.show_music,
             Switch::ShowWeather => &mut settings.show_weather,
             Switch::ShowSearch => &mut settings.show_search,
+            Switch::ShowMeters => &mut settings.show_meters,
+            Switch::ShowKeyboard => &mut settings.show_keyboard,
+            Switch::ShowCorner => &mut settings.show_corner,
+            Switch::Badges => &mut settings.badges,
             Switch::TakeKeys => &mut settings.take_keys,
             Switch::Update => &mut settings.update,
             Switch::WallpaperColors => &mut settings.wallpaper_colors,
@@ -142,6 +181,7 @@ impl Switch {
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Page {
     Look,
+    Wallpapers,
     Bar,
     Desktop,
     Profiles,
@@ -231,6 +271,16 @@ pub enum Look {
     /// Live picture of an open window.
     Window(HWND),
     Swatch(Color),
+    /// Line between two corners of the area; true goes down to the right.
+    Line {
+        down: bool,
+        width: f32,
+    },
+    Circle,
+    /// Bars from the bottom, 0 to 1.
+    Bars(Vec<f32>),
+    /// Picture from the disk, fills the area.
+    Photo(String),
     Wallpaper(Wallpaper),
     Sky(Sky, bool),
     Cover,
@@ -309,8 +359,11 @@ impl State {
             }
             (Details::Meter(meter), Action::ShowMeter(new)) => *meter = new,
             (Details::Page(page), Action::Page(new)) => *page = new,
-            (Details::Quick { page, .. }, Action::ShowQuick(new)) => *page = new,
-            (Details::Quick { choosing, .. }, Action::ChooseTiles(new)) => *choosing = new,
+            (Details::Quick(mode), Action::ChooseTiles(new)) => *mode = new,
+            (Details::Guide(step), Action::GuideStep(new)) => *step = new,
+            (Details::Countdown { month, .. }, Action::ChangeMonth(step)) => {
+                *month = month.plus(step);
+            }
             (Details::Tray { choosing }, Action::ChooseTray(new)) => *choosing = new,
             (Details::Clipboard(filter), Action::Show(new)) => {
                 *filter = new;
@@ -330,13 +383,16 @@ pub enum Details {
         outputs: Vec<Output>,
         apps: Vec<AppVolume>,
     },
-    Quick {
-        page: quick::Page,
-        /// Clicks choose buttons for the bar.
-        choosing: bool,
-        /// Read only while they are on the screen.
-        networks: Networks,
+    Quick(quick::Mode),
+    Networks(Networks),
+    Countdown {
+        month: Month,
     },
+    Color([u8; 3]),
+    /// Page of the guide.
+    Guide(usize),
+    /// The bar has just been updated. Holds the frames since then.
+    Updated(u32),
     /// Or why they could not be read.
     Battery(Result<battery::Details, String>),
     /// The opened meter of the system panel.
@@ -393,11 +449,14 @@ impl Details {
                 Details::Meter(first.copied().unwrap_or(Meter::Processor))
             }
             Widget::Settings => Details::Page(Page::Look),
-            Widget::Quick => Details::Quick {
-                page: quick::Page::Tiles,
-                choosing: false,
-                networks: Networks::Found(Vec::new()),
-            },
+            Widget::Quick => Details::Quick(quick::Mode::Use),
+            Widget::Wifi => Details::Networks(Networks::Found(Vec::new())),
+            Widget::Guide => Details::Guide(0),
+            Widget::Countdown => {
+                let chosen = model.settings.countdown.as_ref();
+                let date = chosen.map_or_else(calendar::today, |countdown| countdown.date);
+                Details::Countdown { month: date.month }
+            }
             Widget::Tray => Details::Tray { choosing: false },
             Widget::Clipboard => Details::Clipboard(Filter::All),
             _ => Details::None,
@@ -416,7 +475,20 @@ pub fn build(widget: Widget, model: &Model, state: &State) -> View {
         (Widget::Sound, Details::Sound { outputs, apps }) => {
             sound(&mut view, status, outputs, apps);
         }
-        (Widget::Quick, Details::Quick { .. }) => quick::quick(&mut view, model, &state.details),
+        (Widget::Quick, Details::Quick(mode)) => quick::quick(&mut view, model, *mode),
+        (Widget::Wifi, details) => quick::wifi(&mut view, model, details),
+        (Widget::Bluetooth, _) => quick::bluetooth(&mut view, model),
+        (Widget::Project, _) => quick::project(&mut view, model),
+        (Widget::Refresh, _) => quick::refresh(&mut view, model),
+        (Widget::Profiles, _) => quick::profiles(&mut view, model),
+        (Widget::Shelf, _) => quick::shelf(&mut view, model, state),
+        (Widget::Picker, Details::Color(color)) => return quick::picker(*color),
+        (Widget::Notes, _) => extras::notes(&mut view, model, state),
+        (Widget::Countdown, Details::Countdown { month }) => {
+            extras::countdown(&mut view, model, *month, &state.input);
+        }
+        (Widget::Guide, Details::Guide(step)) => return extras::guide(model, *step),
+        (Widget::Notice, Details::Updated(frame)) => return extras::updated(*frame),
         (Widget::System, Details::Meter(meter)) => system::meters(&mut view, model, *meter),
         (Widget::Battery, Details::Battery(details)) => {
             system::battery(&mut view, status, details);
@@ -565,10 +637,7 @@ fn sound(view: &mut View, status: &Status, outputs: &[Output], apps: &[AppVolume
             } else {
                 "Ztlumit"
             };
-            view.buttons(&[
-                (mute, Action::ToggleMute),
-                ("Nastavení zvuku", Action::Open("ms-settings:sound".into())),
-            ]);
+            view.buttons(&[(mute, Action::ToggleMute)]);
         }
         None => view.message("Není připojené žádné zvukové zařízení"),
     }
@@ -600,6 +669,11 @@ fn sound(view: &mut View, status: &Status, outputs: &[Output], apps: &[AppVolume
         let action = Action::AppVolume(app.name.clone());
         view.add(area(left, top + 28.0, width, 18.0), look, Some(action));
     }
+    let open = |page: &str| Action::Open(format!("ms-settings:{page}"));
+    view.buttons(&[
+        (t("Směšovač hlasitosti"), open("apps-volume")),
+        (t("Nastavení zvuku"), open("sound")),
+    ]);
 }
 
 /// Shown for a moment after a change of volume or brightness.
@@ -617,53 +691,6 @@ fn level(symbol: &'static str, value: f32) -> View {
     let place = area(196.0, 0.0, 40.0, 52.0);
     view.text(place, &text, (Font::Strong, Align::Right), 1.0);
     view
-}
-
-fn networks(view: &mut View, networks: &Networks) {
-    match networks {
-        Networks::Found(list) if list.is_empty() => view.message("Hledám sítě…"),
-        Networks::Found(list) => {
-            for network in list.iter().take(7) {
-                network_row(view, network);
-            }
-        }
-        Networks::NoAdapter => view.message("Počítač nemá Wi-Fi"),
-        Networks::TurnedOff => view.message("Wi-Fi je vypnutá"),
-        Networks::Failed(code) => view.message(&format!("Sítě nejde načíst (chyba {code})")),
-        Networks::LocationDenied => {
-            view.message("Windows ukáže sítě až po povolení polohy");
-            view.buttons(&[(
-                "Povolit polohu",
-                Action::Open("ms-settings:privacy-location".into()),
-            )]);
-        }
-    }
-}
-
-fn network_row(view: &mut View, network: &Network) {
-    let top = view.block(38.0);
-    let action = match &network.profile {
-        _ if network.connected => None,
-        Some(profile) => Some(Action::Connect(profile.clone())),
-        // A new network may need a password, which Windows asks for itself.
-        None => Some(Action::Open("ms-settings:network-wifi".into())),
-    };
-    let note = match (network.connected, &network.profile) {
-        (true, _) => "Připojeno".into(),
-        (false, Some(_)) => format!("Uložená · {} %", network.signal),
-        (false, None) => format!("{} %", network.signal),
-    };
-    let look = Look::Row {
-        symbol: if network.secured {
-            "\u{E72E}"
-        } else {
-            "\u{E701}"
-        },
-        text: network.name.clone(),
-        note,
-        selected: network.connected,
-    };
-    view.add(area(EDGE, top, INNER, 38.0), look, action);
 }
 
 fn music(view: &mut View, status: &Status) {

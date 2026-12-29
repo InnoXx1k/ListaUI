@@ -4,6 +4,7 @@
 mod paint;
 mod scenes;
 
+use crate::calendar;
 use crate::settings;
 use paint::hash;
 use scenes::Scene;
@@ -63,10 +64,31 @@ impl Motif {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Daylight {
+    Morning,
+    Day,
+    Evening,
+    Night,
+}
+
+impl Daylight {
+    pub fn now() -> Self {
+        match calendar::minute_of_day() / 60 {
+            6..9 => Daylight::Morning,
+            9..16 => Daylight::Day,
+            16..21 => Daylight::Evening,
+            _ => Daylight::Night,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Wallpaper {
     pub motif: Motif,
     /// Decides about colours, shapes and their places.
     pub variant: u32,
+    /// None keeps the light of the evening.
+    pub light: Option<Daylight>,
 }
 
 /// The variant that was chosen last.
@@ -99,7 +121,9 @@ impl Wallpaper {
     }
 
     fn file(self) -> Result<PathBuf> {
-        settings::file(&format!("{:?}-{}.bmp", self.motif, self.variant))
+        let light = self.light.map_or(String::new(), |light| format!("-{light:?}"));
+        // The number goes up when the motifs are drawn in another way.
+        settings::file(&format!("2-{:?}-{}{light}.bmp", self.motif, self.variant))
     }
 
     /// The desktop shows a picture of ours from an older version.

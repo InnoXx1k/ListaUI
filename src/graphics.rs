@@ -53,7 +53,7 @@ impl Palette {
         let accent = |kind| Ok::<_, Error>(from_windows(windows.GetColorValue(kind)?));
         let palette = if light {
             Self {
-                background: rgba(0xF4F2F8, 0.95),
+                background: rgba(0xF4F2F8, 0.98),
                 border: rgba(0x000000, 0.10),
                 text: DARK,
                 shade: 0.75,
@@ -62,7 +62,7 @@ impl Palette {
             }
         } else {
             Self {
-                background: rgba(0x17171D, 0.93),
+                background: rgba(0x17171D, 0.98),
                 border: rgba(0xFFFFFF, 0.13),
                 text: WHITE,
                 shade: 1.0,
@@ -82,9 +82,9 @@ impl Palette {
             Color { r, g, b, a }
         };
         let (background, accent) = if light {
-            (color(0.55, 0.945, 0.95), color(0.60, 0.38, 1.0))
+            (color(0.55, 0.945, 0.98), color(0.60, 0.38, 1.0))
         } else {
-            (color(0.30, 0.115, 0.93), color(0.72, 0.74, 1.0))
+            (color(0.30, 0.115, 0.98), color(0.72, 0.74, 1.0))
         };
         Self {
             background,
@@ -133,6 +133,10 @@ pub enum Font {
     Body,
     SmallSymbol,
     BigSymbol,
+    /// The time on the desktop.
+    Clock,
+    /// The time in words.
+    Words,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -146,7 +150,7 @@ pub enum Align {
 pub struct Graphics {
     factory: ID2D1Factory,
     imaging: IWICImagingFactory,
-    fonts: [IDWriteTextFormat; 9],
+    fonts: [IDWriteTextFormat; 11],
     round_ends: ID2D1StrokeStyle,
     pub palette: Cell<Palette>,
 }
@@ -179,6 +183,8 @@ impl Graphics {
                     wrapped(font(&write, text, 13.0, DWRITE_FONT_WEIGHT_NORMAL)?)?,
                     font(&write, symbols, 11.0, DWRITE_FONT_WEIGHT_NORMAL)?,
                     font(&write, symbols, 30.0, DWRITE_FONT_WEIGHT_NORMAL)?,
+                    font(&write, display, 84.0, DWRITE_FONT_WEIGHT_SEMI_LIGHT)?,
+                    middle(wrapped(font(&write, display, 30.0, DWRITE_FONT_WEIGHT_SEMI_LIGHT)?)?)?,
                 ],
                 palette: Cell::new(palette),
             })
@@ -218,6 +224,11 @@ fn wrapped(format: IDWriteTextFormat) -> Result<IDWriteTextFormat> {
         format.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR)?;
         format.SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP)?;
     }
+    Ok(format)
+}
+
+fn middle(format: IDWriteTextFormat) -> Result<IDWriteTextFormat> {
+    unsafe { format.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER)? };
     Ok(format)
 }
 
@@ -293,8 +304,8 @@ impl Surface {
         Ok(())
     }
 
-    /// Everything drawn next is moved down by `shift` DIPs.
-    pub fn begin(&self, shift: f32) -> Result<()> {
+    /// Everything drawn next is moved right and down by `shift` DIPs.
+    pub fn begin(&self, (x, y): (f32, f32)) -> Result<()> {
         let all = RECT {
             left: 0,
             top: 0,
@@ -306,7 +317,7 @@ impl Surface {
             self.target.BeginDraw();
             self.target.Clear(None);
             self.target
-                .SetTransform(&Matrix3x2::translation(0.0, shift));
+                .SetTransform(&Matrix3x2::translation(x, y));
         }
         Ok(())
     }
@@ -585,6 +596,41 @@ impl Surface {
             let mode = D2D1_BITMAP_INTERPOLATION_MODE_LINEAR;
             self.target
                 .DrawBitmap(picture, Some(&target), 1.0, mode, None);
+        }
+    }
+
+    /// Fills the rounded area with the middle of the picture.
+    pub fn photo(&self, picture: &Bitmap, place: Area, radius: f32) -> Result<()> {
+        unsafe {
+            let size = picture.GetSize();
+            let (width, height) = (place.right - place.left, place.bottom - place.top);
+            let zoom = (width / size.width).max(height / size.height);
+            let left = place.left + (width - size.width * zoom) / 2.0;
+            let top = place.top + (height - size.height * zoom) / 2.0;
+            let look = D2D1_BRUSH_PROPERTIES {
+                opacity: 1.0,
+                transform: Matrix3x2 {
+                    m11: zoom,
+                    m22: zoom,
+                    ..Matrix3x2::translation(left, top)
+                },
+            };
+            let brush = self
+                .target
+                .CreateBitmapBrush(picture, None, Some(&look))?;
+            self.target
+                .FillRoundedRectangle(&rounded(place, radius), &brush);
+        }
+        Ok(())
+    }
+
+    /// Line with round ends in the colour of text.
+    pub fn line(&self, from: (f32, f32), to: (f32, f32), width: f32) {
+        self.set_color(self.palette().text, 1.0);
+        let ends = &self.graphics.round_ends;
+        unsafe {
+            self.target
+                .DrawLine(vector(from), vector(to), &self.brush, width, ends);
         }
     }
 

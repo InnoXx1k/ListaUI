@@ -1,6 +1,8 @@
-//! Wi-Fi, Bluetooth and the mobile hotspot for the quick settings.
+//! What the quick settings turn on and off, from Wi-Fi to HDR.
 //! Windows answers slowly, so all the talking happens on its own thread.
 
+use crate::displays::{self, Projection, Rates};
+use crate::{devices, focus, night_light, power, sound, theme};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use windows::Devices::Bluetooth::{BluetoothConnectionStatus, BluetoothDevice, BluetoothLEDevice};
@@ -13,20 +15,46 @@ use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 use windows::core::{Error, HSTRING, Result};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Wireless {
+pub enum Part {
     Wifi,
     Bluetooth,
     Hotspot,
+    Airplane,
+    /// Do not disturb.
+    Focus,
+    NightLight,
+    Saver,
+    Microphone,
+    /// Dark look of Windows and programs.
+    Dark,
+    Hdr,
 }
 
-/// None for what the computer does not have.
+impl Part {
+    const ALL: [Part; 10] = [
+        Part::Wifi,
+        Part::Bluetooth,
+        Part::Hotspot,
+        Part::Airplane,
+        Part::Focus,
+        Part::NightLight,
+        Part::Saver,
+        Part::Microphone,
+        Part::Dark,
+        Part::Hdr,
+    ];
+}
+
 #[derive(Clone, Default, PartialEq)]
 pub struct State {
-    pub wifi: Option<bool>,
-    pub bluetooth: Option<bool>,
-    pub hotspot: Option<bool>,
+    /// Only parts that the computer has.
+    parts: Vec<(Part, bool)>,
     /// Paired Bluetooth devices, the connected ones first.
     pub devices: Vec<Device>,
+    /// How many times per second the main screen can draw.
+    pub rates: Rates,
+    /// How the picture is shared between the screens.
+    pub projection: Option<Projection>,
     /// Why the last change did not work.
     pub error: Option<String>,
 }
@@ -35,21 +63,23 @@ pub struct State {
 pub struct Device {
     pub name: String,
     pub connected: bool,
+    /// Percent, None when the device does not tell.
+    pub battery: Option<u8>,
 }
 
 impl State {
-    pub fn of(&self, what: Wireless) -> Option<bool> {
-        match what {
-            Wireless::Wifi => self.wifi,
-            Wireless::Bluetooth => self.bluetooth,
-            Wireless::Hotspot => self.hotspot,
-        }
+    /// None for what the computer does not have.
+    pub fn of(&self, part: Part) -> Option<bool> {
+        let mut parts = self.parts.iter();
+        parts.find(|(known, _)| *known == part).map(|(_, on)| *on)
     }
 }
 
 enum Command {
     Refresh,
-    Set(Wireless, bool),
+    Set(Part, bool),
+    SetRate(u32),
+    Project(Projection),
 }
 
 pub struct Quick {
@@ -75,15 +105,22 @@ impl Quick {
     }
 
     /// The new state shows at once and is checked later.
-    pub fn set(&self, what: Wireless, on: bool) {
+    pub fn set(&self, part: Part, on: bool) {
         let mut state = self.state.lock().unwrap();
-        let known = match what {
-            Wireless::Wifi => &mut state.wifi,
-            Wireless::Bluetooth => &mut state.bluetooth,
-            Wireless::Hotspot => &mut state.hotspot,
-        };
-        *known = Some(on);
-        self.send(Command::Set(what, on));
+        for (known, is_on) in &mut state.parts {
+            if *known == part {
+                *is_on = on;
+            }
+        }
+        self.send(Command::Set(part, on));
+    }
+
+    pub fn set_rate(&self, rate: u32) {
+        self.send(Command::SetRate(rate));
+    }
+
+    pub fn project(&self, projection: Projection) {
+        self.send(Command::Project(projection));
     }
 
     fn send(&self, command: Command) {
@@ -97,31 +134,63 @@ fn work(state: &Mutex<State>, commands: &Receiver<Command>) {
     unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }
         .ok()
         .expect("a new thread has no other mode");
+    let mut radios = Radios::default();
     while let Ok(command) = commands.recv() {
         let mut error = None;
         for command in std::iter::once(command).chain(commands.try_iter()) {
-            if let Command::Set(what, on) = command {
-                error = set(what, on).err().map(|error| error.message());
-            }
+            let result = match command {
+                Command::Refresh => continue,
+                Command::Set(part, on) => set(part, on, &mut radios),
+                Command::SetRate(rate) => displays::set_rate(rate),
+                Command::Project(projection) => displays::project(projection),
+            };
+            error = result.err().map(|error| error.message());
         }
         // What the computer does not have cannot be read either.
-        let radio = |kind| radio(kind).and_then(|radio| Ok(radio.State()? == RadioState::On));
+        let parts = Part::ALL.into_iter();
+        let parts = parts.filter_map(|part| Some((part, is_on(part).ok()?)));
         let new = State {
-            wifi: radio(RadioKind::WiFi).ok(),
-            bluetooth: radio(RadioKind::Bluetooth).ok(),
-            hotspot: hotspot().and_then(|hotspot| is_on(&hotspot)).ok(),
+            parts: parts.collect(),
             devices: devices().unwrap_or_default(),
+            rates: displays::rates().unwrap_or_default(),
+            projection: displays::projection().ok(),
             error,
         };
         *state.lock().unwrap() = new;
     }
 }
 
-fn set(what: Wireless, on: bool) -> Result<()> {
-    match what {
-        Wireless::Wifi => set_radio(RadioKind::WiFi, on),
-        Wireless::Bluetooth => set_radio(RadioKind::Bluetooth, on),
-        Wireless::Hotspot => {
+fn is_on(part: Part) -> Result<bool> {
+    match part {
+        Part::Wifi => is_radio_on(&radio(RadioKind::WiFi)?),
+        Part::Bluetooth => is_radio_on(&radio(RadioKind::Bluetooth)?),
+        Part::Hotspot => Ok(hotspot()?.TetheringOperationalState()? == TetheringOperationalState::On),
+        Part::Airplane => {
+            let radios = radios()?;
+            if radios.is_empty() {
+                return Err(Error::empty());
+            }
+            for radio in &radios {
+                if is_radio_on(radio)? {
+                    return Ok(false);
+                }
+            }
+            Ok(true)
+        }
+        Part::Focus => focus::is_on(),
+        Part::NightLight => night_light::is_on(),
+        Part::Saver => power::is_saving(),
+        Part::Microphone => sound::is_microphone_on(),
+        Part::Dark => theme::is_dark(),
+        Part::Hdr => displays::is_hdr(),
+    }
+}
+
+fn set(part: Part, on: bool, before: &mut Radios) -> Result<()> {
+    match part {
+        Part::Wifi => set_radio(&radio(RadioKind::WiFi)?, on),
+        Part::Bluetooth => set_radio(&radio(RadioKind::Bluetooth)?, on),
+        Part::Hotspot => {
             let hotspot = hotspot()?;
             let result = if on {
                 hotspot.StartTetheringAsync()?.join()?
@@ -134,22 +203,65 @@ fn set(what: Wireless, on: bool) -> Result<()> {
             }
             Ok(())
         }
+        Part::Airplane => before.set_airplane(on),
+        Part::Focus => focus::set(on),
+        Part::NightLight => night_light::set(on),
+        Part::Saver => power::save(on),
+        Part::Microphone => sound::set_microphone(on),
+        Part::Dark => theme::set_dark(on),
+        Part::Hdr => displays::set_hdr(on),
     }
 }
 
-fn set_radio(kind: RadioKind, on: bool) -> Result<()> {
+/// Names of the radios that were on before the airplane mode.
+#[derive(Default)]
+struct Radios(Vec<HSTRING>);
+
+impl Radios {
+    /// Windows offers no airplane mode to programs, only its radios one by one.
+    fn set_airplane(&mut self, on: bool) -> Result<()> {
+        let radios = radios()?;
+        if on {
+            self.0.clear();
+            for radio in &radios {
+                if is_radio_on(radio)? {
+                    self.0.push(radio.Name()?);
+                    set_radio(radio, false)?;
+                }
+            }
+            return Ok(());
+        }
+        for radio in &radios {
+            // Without that memory all of them come back.
+            if self.0.is_empty() || self.0.contains(&radio.Name()?) {
+                set_radio(radio, true)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+fn set_radio(radio: &Radio, on: bool) -> Result<()> {
     if Radio::RequestAccessAsync()?.join()? != RadioAccessStatus::Allowed {
         return Err(Error::from(E_ACCESSDENIED));
     }
     let wanted = if on { RadioState::On } else { RadioState::Off };
-    if radio(kind)?.SetStateAsync(wanted)?.join()? != RadioAccessStatus::Allowed {
+    if radio.SetStateAsync(wanted)?.join()? != RadioAccessStatus::Allowed {
         return Err(Error::from(E_ACCESSDENIED));
     }
     Ok(())
 }
 
+fn radios() -> Result<Vec<Radio>> {
+    Ok(Radio::GetRadiosAsync()?.join()?.into_iter().collect())
+}
+
+fn is_radio_on(radio: &Radio) -> Result<bool> {
+    Ok(radio.State()? == RadioState::On)
+}
+
 fn radio(kind: RadioKind) -> Result<Radio> {
-    for radio in Radio::GetRadiosAsync()?.join()? {
+    for radio in radios()? {
         if radio.Kind()? == kind {
             return Ok(radio);
         }
@@ -161,10 +273,6 @@ fn radio(kind: RadioKind) -> Result<Radio> {
 fn hotspot() -> Result<NetworkOperatorTetheringManager> {
     let connection = NetworkInformation::GetInternetConnectionProfile()?;
     NetworkOperatorTetheringManager::CreateFromConnectionProfile(&connection)
-}
-
-fn is_on(hotspot: &NetworkOperatorTetheringManager) -> Result<bool> {
-    Ok(hotspot.TetheringOperationalState()? == TetheringOperationalState::On)
 }
 
 fn devices() -> Result<Vec<Device>> {
@@ -179,6 +287,7 @@ fn devices() -> Result<Vec<Device>> {
     for selector in in_use {
         connected.extend(names(&selector)?);
     }
+    let batteries = devices::batteries()?;
     let mut devices: Vec<Device> = Vec::new();
     for selector in [classic(true)?, low_energy(true)?] {
         for name in names(&selector)? {
@@ -186,6 +295,7 @@ fn devices() -> Result<Vec<Device>> {
             if !name.is_empty() && !devices.iter().any(|device| device.name == name) {
                 devices.push(Device {
                     connected: connected.contains(&name),
+                    battery: batteries.iter().find(|(known, _)| *known == name).map(|(_, percent)| *percent),
                     name,
                 });
             }

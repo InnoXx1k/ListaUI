@@ -131,6 +131,23 @@ pub fn toggle_mute() -> Result<()> {
     }
 }
 
+fn microphone() -> Result<IAudioEndpointVolume> {
+    unsafe {
+        let devices: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
+        let device = devices.GetDefaultAudioEndpoint(eCapture, eCommunications)?;
+        device.Activate(CLSCTX_ALL, None)
+    }
+}
+
+/// Fails without a microphone.
+pub fn is_microphone_on() -> Result<bool> {
+    unsafe { Ok(!microphone()?.GetMute()?.as_bool()) }
+}
+
+pub fn set_microphone(on: bool) -> Result<()> {
+    unsafe { microphone()?.SetMute(!on, null()) }
+}
+
 fn name(device: &IMMDevice) -> Result<String> {
     // The same key under the type that property stores expect.
     let key = PROPERTYKEY {

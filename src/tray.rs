@@ -152,6 +152,10 @@ impl Tray {
         }
     }
 
+    pub fn window(&self) -> HWND {
+        self.0
+    }
+
     /// Programs talk to the topmost window of the class.
     pub fn stay_first(&self) {
         let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;

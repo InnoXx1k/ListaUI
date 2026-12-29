@@ -1,9 +1,12 @@
-//! Start: search, pinned and all programs, and ways to turn the computer off.
+//! Start: search, pinned programs and recent files, and ways to turn the
+//! computer off.
 
 use super::{Action, Look, State, View};
 use crate::apps::{App, search};
 use crate::graphics::{Align, Area, Font, area};
+use crate::calc;
 use crate::http::encode;
+use crate::lang::{fill, t};
 use crate::model::Model;
 use crate::system::{Leave, user_name};
 use windows::Win32::UI::Input::KeyboardAndMouse::VK_RETURN;
@@ -76,10 +79,7 @@ pub fn search_only(model: &Model, state: &State) -> View {
             top += ROW;
         }
     }
-    heading(&mut view, &mut top, "Aplikace");
-    let rows = ((view.height - top) / CELL_HEIGHT) as usize;
-    let apps = model.installed.apps.iter().take(rows * COLUMNS);
-    grid(&mut view, apps, top);
+    pinned(&mut view, model, top);
     view
 }
 
@@ -91,11 +91,13 @@ fn heading(view: &mut View, top: &mut f32, text: &str) {
 
 fn overview(view: &mut View, model: &Model, scroll: usize) {
     let mut top = 68.0;
-    let pinned = &model.settings.pinned;
-    if !pinned.is_empty() {
-        heading(view, &mut top, "Připnuté");
-        top = grid(view, pinned.iter().take(2 * COLUMNS), top);
-    }
+    let pinned_rows = model.settings.pinned.len().div_ceil(COLUMNS);
+    let recent = model.recent.len().div_ceil(2) as f32 * 38.0 + 28.0;
+    let space = BOTTOM - top - 24.0 - if model.recent.is_empty() { 0.0 } else { recent };
+    view.visible = (space / CELL_HEIGHT) as usize;
+    view.count = pinned_rows;
+    let skipped = scroll.min(pinned_rows.saturating_sub(view.visible));
+    top = pinned_grid(view, model, top, skipped, view.visible);
     if !model.recent.is_empty() {
         heading(view, &mut top, "Nedávné");
         for (index, file) in model.recent.iter().enumerate() {
@@ -104,22 +106,31 @@ fn overview(view: &mut View, model: &Model, scroll: usize) {
             let place = area(left, row, INNER / 2.0 - 6.0, 36.0);
             result(view, place, file, false);
         }
-        top += model.recent.len().div_ceil(2) as f32 * 38.0 + 4.0;
+        }
+}
+
+/// Without pins, tells how to add them.
+fn pinned(view: &mut View, model: &Model, top: f32) {
+    let rows = ((view.height - top - 24.0) / CELL_HEIGHT) as usize;
+    pinned_grid(view, model, top, 0, rows);
+}
+
+fn pinned_grid(view: &mut View, model: &Model, top: f32, skipped: usize, rows: usize) -> f32 {
+    let mut top = top;
+    heading(view, &mut top, t("Připnuté"));
+    let pinned = &model.settings.pinned;
+    if pinned.is_empty() {
+        let place = area(EDGE, top, INNER, 72.0);
+        view.add(place, Look::Card, None);
+        let place = area(EDGE + 16.0, top + 14.0, INNER - 32.0, 50.0);
+        let hint = t(
+            "Napiš název aplikace a špendlíkem u výsledku ji sem připneš. Hledání umí i počítat: zkus 15 % z 200 nebo 100 eur.",
+        );
+        view.text(place, hint, (Font::Body, Align::Left), 0.75);
+        return top + 80.0;
     }
-    heading(view, &mut top, "Všechny aplikace · pravým klikem připneš");
-    let installed = &model.installed;
-    let rows = ((BOTTOM - top) / CELL_HEIGHT) as usize;
-    view.count = installed.apps.len().div_ceil(COLUMNS);
-    view.visible = rows;
-    let visible = installed.apps.iter().skip(scroll * COLUMNS);
-    grid(view, visible.take(rows * COLUMNS), top);
-    let message = match &installed.error {
-        Some(error) => format!("Aplikace se nenačetly: {error}"),
-        None if installed.apps.is_empty() => "Načítám aplikace…".into(),
-        None => return,
-    };
-    let place = area(EDGE, top, INNER, 40.0);
-    view.text(place, &message, (Font::Normal, Align::Center), 0.7);
+    let shown = pinned.iter().skip(skipped * COLUMNS).take(rows * COLUMNS);
+    grid(view, shown, top)
 }
 
 /// Returns where the grid ends.
@@ -178,14 +189,50 @@ fn results(view: &mut View, model: &Model, state: &State) {
             format!("https://www.google.com/search?q={query}"),
         ),
     ];
-    view.count = found.len() + elsewhere.len();
+    if let Some(error) = &model.installed.error {
+        let place = area(EDGE, view.height - 88.0, INNER, 24.0);
+        let text = fill(t("Aplikace se nenačetly: {}"), &[error]);
+        view.text(place, &text, (Font::Small, Align::Center), 0.7);
+    }
+    // The answer goes first, but only when there is one.
+    let answer = calc::answer(text, &model.rates);
+    let is_waiting = answer.is_none() && calc::needs_rates(text);
+    let first = usize::from(answer.is_some() || is_waiting);
+    view.count = first + found.len() + elsewhere.len();
     view.visible = ROWS;
     let rows = (0..view.count).skip(state.scroll).take(ROWS);
     for (line, index) in rows.enumerate() {
         let place = area(EDGE, 72.0 + line as f32 * ROW, INNER, ROW - 4.0);
         let selected = index == state.selected;
+        if index < first {
+            let action = answer.clone().map(Action::CopyText);
+            let error = model.rates.error.as_ref();
+            let (text, note) = match (&answer, error) {
+                (Some(answer), _) => (format!("= {answer}"), t("Enter zkopíruje").to_string()),
+                (None, Some(error)) => (fill(t("Kurzy se nenačetly: {}"), &[error]), String::new()),
+                (None, None) => (t("Načítám kurzy ČNB…").into(), String::new()),
+            };
+            let look = Look::Row {
+                symbol: "\u{E8EF}",
+                text,
+                note,
+                selected: false,
+            };
+            view.add(place, look, action.clone());
+            if selected {
+                view.add(place, Look::Outline, None);
+                view.keys = action.map(|copy| (VK_RETURN, false, copy)).into_iter().collect();
+            }
+            continue;
+        }
+        let index = index - first;
         let target = if let Some(app) = found.get(index) {
             result(view, place, app, selected);
+            let pinned = model.settings.pinned.contains(app);
+            let pin = Action::PinApp((*app).clone());
+            let symbol = if pinned { "\u{E77A}" } else { "\u{E718}" };
+            let place = area(place.right - 34.0, place.top + 4.0, 28.0, 28.0);
+            view.button(place, symbol, Font::SmallSymbol, false, pin);
             app.path.clone()
         } else {
             let (symbol, name, target) = &elsewhere[index - found.len()];

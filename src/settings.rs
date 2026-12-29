@@ -1,6 +1,7 @@
 //! What the user chose, kept in `%APPDATA%\ListaUI\settings.json`.
 
 use crate::apps::App;
+use crate::calendar::Date;
 use crate::wallpaper::Motif;
 use crate::weather::City;
 use serde::de::DeserializeOwned;
@@ -61,11 +62,68 @@ impl Meter {
     }
 }
 
+/// The edge of the screen where the bar lies.
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+pub enum Edge {
+    Bottom,
+    Top,
+    Left,
+    Right,
+}
+
+impl Edge {
+    pub fn is_upright(self) -> bool {
+        matches!(self, Edge::Left | Edge::Right)
+    }
+}
+
+/// Snow or fireflies over the wallpaper.
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+pub enum Live {
+    Off,
+    Snow,
+    Fireflies,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+pub enum Language {
+    System,
+    Czech,
+    English,
+}
+
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 pub enum DesktopWidget {
     Calendar,
     Weather,
     Music,
+    Clock,
+    Notes,
+    Photos,
+    Countdown,
+    Visualizer,
+    Devices,
+}
+
+impl DesktopWidget {
+    pub const ALL: [DesktopWidget; 9] = [
+        DesktopWidget::Clock,
+        DesktopWidget::Calendar,
+        DesktopWidget::Weather,
+        DesktopWidget::Music,
+        DesktopWidget::Notes,
+        DesktopWidget::Countdown,
+        DesktopWidget::Photos,
+        DesktopWidget::Visualizer,
+        DesktopWidget::Devices,
+    ];
+}
+
+/// The day that the user is waiting for.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub struct Countdown {
+    pub name: String,
+    pub date: Date,
 }
 
 /// Parts of the quick settings; each can also have a button on the bar.
@@ -83,10 +141,24 @@ pub enum Tile {
     Focus,
     Project,
     Accessibility,
+    // The rest waits until the user adds it.
+    Microphone,
+    Awake,
+    Dark,
+    Screenshot,
+    Picker,
+    Hdr,
+    Refresh,
+    Game,
+    Profile,
+    Shuffle,
+    Timer,
+    Lock,
+    Desktop,
 }
 
 impl Tile {
-    pub const ALL: [Tile; 12] = [
+    pub const ALL: [Tile; 25] = [
         Tile::Wifi,
         Tile::Bluetooth,
         Tile::Airplane,
@@ -99,7 +171,27 @@ impl Tile {
         Tile::Focus,
         Tile::Project,
         Tile::Accessibility,
+        Tile::Microphone,
+        Tile::Awake,
+        Tile::Dark,
+        Tile::Screenshot,
+        Tile::Picker,
+        Tile::Hdr,
+        Tile::Refresh,
+        Tile::Game,
+        Tile::Profile,
+        Tile::Shuffle,
+        Tile::Timer,
+        Tile::Lock,
+        Tile::Desktop,
     ];
+
+    /// Adds the tile to the others in the usual order, or takes it away.
+    pub fn toggle(self, tiles: &mut Vec<Tile>) {
+        let on = !tiles.contains(&self);
+        let chosen = |one: &Tile| if *one == self { on } else { tiles.contains(one) };
+        *tiles = Tile::ALL.into_iter().filter(chosen).collect();
+    }
 }
 
 /// Where a widget holds on to its screen, horizontally and vertically:
@@ -151,12 +243,24 @@ pub struct Settings {
     pub theme: Theme,
     /// The bar slides away and comes back when the pointer touches the edge.
     pub autohide: bool,
+    pub edge: Edge,
     pub meters: Vec<Meter>,
     pub show_music: bool,
     pub show_weather: bool,
     pub show_search: bool,
+    pub show_meters: bool,
+    /// Language of the keyboard, when there are more of them.
+    pub show_keyboard: bool,
+    /// The end of the bar shows the desktop, as in Windows.
+    pub show_corner: bool,
     /// Parts of the quick settings with a button on the bar.
     pub tiles: Vec<Tile>,
+    /// What the quick settings show.
+    pub quick_tiles: Vec<Tile>,
+    /// Buttons on the right of the bar in the order that the user gave them.
+    pub bar_order: Vec<String>,
+    /// Progress and small pictures that programs put on their buttons.
+    pub badges: bool,
     /// The Windows key opens our Start and Win+V our clipboard.
     pub take_keys: bool,
     /// Where to show the weather for.
@@ -189,10 +293,22 @@ pub struct Settings {
     pub motif: Option<Motif>,
     /// Random number that the wallpapers are made from.
     pub variant: u32,
+    /// The light in our wallpaper follows the time.
+    pub time_of_day: bool,
+    pub live: Live,
     /// Picture to go back to.
     pub original_wallpaper: Option<String>,
     /// How the Windows taskbar was set before the bar changed it.
     pub taskbar_autohide: Option<bool>,
+    pub countdown: Option<Countdown>,
+    /// Folder with the pictures for the widget.
+    pub photos: Option<String>,
+    /// The clock widget writes the time in words.
+    pub clock_in_words: bool,
+    pub language: Language,
+    pub guide_seen: bool,
+    /// Version that ran the last time.
+    pub version: String,
 }
 
 impl Default for Settings {
@@ -200,11 +316,18 @@ impl Default for Settings {
         Self {
             theme: Theme::System,
             autohide: true,
+            edge: Edge::Bottom,
             meters: vec![Meter::Processor, Meter::Memory],
             show_music: true,
             show_weather: true,
             show_search: true,
+            show_meters: true,
+            show_keyboard: true,
+            show_corner: true,
             tiles: vec![Tile::Clipboard, Tile::Sound, Tile::Battery],
+            quick_tiles: Tile::ALL[..12].to_vec(),
+            bar_order: Vec::new(),
+            badges: true,
             take_keys: true,
             city: None,
             pinned: Vec::new(),
@@ -222,8 +345,16 @@ impl Default for Settings {
             tray_pins: Vec::new(),
             motif: None,
             variant: 1_888_712,
+            time_of_day: false,
+            live: Live::Off,
             original_wallpaper: None,
             taskbar_autohide: None,
+            countdown: None,
+            photos: None,
+            clock_in_words: false,
+            language: Language::System,
+            guide_seen: false,
+            version: String::new(),
         }
     }
 }
