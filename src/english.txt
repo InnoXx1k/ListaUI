@@ -834,8 +834,8 @@ Světlo na tapetě se mění od rána do noci
 The light in the wallpaper changes from morning to night
 Teplejší barvy obrazovky, večer šetří oči.
 Warmer colours of the screen, easier on the eyes in the evening.
-Už zase běží. Nahlášení pomůže chybu opravit.
-It is running again. A report helps to fix it.
+Už běží. Pomoz chybu opravit.
+It runs again. Help to fix it.
 Velikost lišty
 Size of the bar
 Vrátit poslední změnu
@@ -888,3 +888,139 @@ Zvuk oznámení
 Notification sound
 Účet
 Account
+Z Windows
+From Windows
+Kulaté
+Rounded
+Knižní
+Book
+Pixelové
+Pixel
+Tečkové
+Dotted
+Sklo
+Glass
+Čistá černá
+Pure black
+Pastel
+Pastel
+Neon
+Neon
+Retro
+Retro
+Příroda
+Nature
+Papír
+Paper
+Inkoust
+Ink
+Herna
+Arcade
+Kostky
+Blocks
+Liška
+Fox
+Vlastní
+My own
+Motiv mění i tapetu
+A theme also changes the wallpaper
+Ke každému motivu patří jedna naše
+Each theme has one of ours
+Světlý nebo tmavý
+Light or dark
+Barva pozadí
+Background colour
+Sytost pozadí
+Background saturation
+Světlost pozadí
+Background brightness
+Barva tlačítek
+Button colour
+Zaoblení rohů
+Rounded corners
+Krytí pozadí
+Background opacity
+Písmo
+Font
+Barvy podle písničky
+Colours from the song
+Když hraje hudba, barvu určí její obal
+While music plays, its cover sets the colour
+Rychlost animací
+Animation speed
+Žádné
+None
+Pomalé
+Slow
+Běžné
+Normal
+Rychlé
+Fast
+Světlo na útulných a přírodních tapetách se mění od rána do noci
+The light on cozy and nature wallpapers changes from morning to night
+Podle počasí
+By the weather
+Prší nebo sněží i na nich, město vybereš u počasí
+It rains or snows on them too, choose the city in the weather
+Vzhled widgetu
+Widget look
+Pozadí
+Background
+Barva
+Colour
+Podle motivu
+Same as the theme
+Útulné
+Cozy
+Vlny a barvy
+Waves and colours
+Minimalistické
+Minimal
+Tmavé
+Dark
+Neon a pixely
+Neon and pixels
+Hedvábí
+Silk
+Stuhy
+Ribbons
+Duny
+Dunes
+Záře
+Glow
+Papírové vlny
+Paper waves
+Retro pruhy
+Retro stripes
+Slunce
+Sun
+Kamenná zahrada
+Stone garden
+Kopce
+Hills
+Zatmění
+Eclipse
+Mléčná dráha
+Milky Way
+Kouř
+Smoke
+Les
+Forest
+Podzimní les
+Autumn forest
+Horské jezero
+Mountain lake
+Polární záře
+Northern lights
+Moře
+Sea
+Obláčky
+Little clouds
+Neonová mřížka
+Neon grid
+Tečky
+Dots
+Pixelové město
+Pixel city
+Pixelová krajina
+Pixel hills

@@ -1,12 +1,17 @@
 //! What the wallpapers show. All lengths are in heights of the screen, so
 //! nothing is stretched on wide ones.
 
+mod dark;
+mod forest;
 mod lighthouse;
+mod nature;
+mod pixels;
 mod water;
+mod waves;
 mod woods;
 
 use super::paint::*;
-use super::{Daylight, Motif, Wallpaper};
+use super::{Daylight, Motif, Sky, Wallpaper};
 
 /// Colours of an evening sky from the top down, and of its light.
 const EVENINGS: [[u32; 4]; 6] = [
@@ -37,6 +42,7 @@ const FIRE: Rgb = rgb(0xFFB84D);
 
 pub struct Scene {
     motif: Motif,
+    weather: Option<Sky>,
     seed: i32,
     height: f32,
     aspect: f32,
@@ -82,6 +88,7 @@ impl Scene {
         let blend = |index: usize| mix(rgb(main[index]), rgb(other[index]), part);
         let mut scene = Self {
             motif: wallpaper.motif,
+            weather: wallpaper.weather,
             seed,
             height: height as f32,
             aspect: width as f32 / height as f32,
@@ -105,6 +112,14 @@ impl Scene {
     /// Colour of the point given in pixels.
     pub fn color(&self, x: f32, y: f32) -> Rgb {
         let (x, y) = (x / self.height, y / self.height);
+        let color = self.motif_color(x, y);
+        match self.weather {
+            Some(weather) => self.in_weather(color, x, y, weather),
+            None => color,
+        }
+    }
+
+    fn motif_color(&self, x: f32, y: f32) -> Rgb {
         match self.motif {
             Motif::Deer => self.deer(x, y),
             Motif::Tent => self.tent(x, y),
@@ -115,7 +130,79 @@ impl Scene {
             Motif::Lamp => self.lamp(x, y),
             Motif::Lanterns => self.sky_lanterns(x, y),
             Motif::Meadow => self.meadow(x, y),
+            Motif::Silk => self.silk(x, y),
+            Motif::Ribbons => self.ribbons(x, y),
+            Motif::Dunes => self.dunes(x, y),
+            Motif::Glow => self.glow(x, y),
+            Motif::Paper => self.paper(x, y),
+            Motif::Stripes => self.stripes(x, y),
+            Motif::Sun => self.big_sun(x, y),
+            Motif::Rings => self.rings(x, y),
+            Motif::Hills => self.soft_hills(x, y),
+            Motif::Eclipse => self.eclipse(x, y),
+            Motif::Galaxy => self.galaxy(x, y),
+            Motif::Smoke => self.smoke(x, y),
+            Motif::Forest => self.forest(x, y),
+            Motif::Autumn => self.autumn(x, y),
+            Motif::Lake => self.lake(x, y),
+            Motif::Aurora => self.aurora(x, y),
+            Motif::Sea => self.sea(x, y),
+            Motif::Clouds => self.little_clouds(x, y),
+            Motif::Grid => self.grid(x, y),
+            Motif::Halftone => self.halftone(x, y),
+            Motif::PixelCity => self.pixel_city(x, y),
+            Motif::PixelHills => self.pixel_hills(x, y),
         }
+    }
+
+    /// The same place in a bad weather.
+    fn in_weather(&self, color: Rgb, x: f32, y: f32, weather: Sky) -> Rgb {
+        let grey = 0.30 * color[0] + 0.55 * color[1] + 0.15 * color[2];
+        let dull = |part| mix(color, [grey * 0.94, grey * 0.98, grey * 1.04], part);
+        let heavy = fractal(x * 1.6 + 2.0, y * 3.4, self.seed + 900);
+        // Low clouds over the upper part.
+        let clouds = |color, power: f32| {
+            let part = smooth(0.62, 0.05, y) * smooth(0.25, 0.70, heavy) * power;
+            mix(color, [grey * 0.55 + 0.20; 3], part)
+        };
+        match weather {
+            Sky::Clear | Sky::Partly => color,
+            Sky::Cloudy => clouds(dull(0.40), 0.60),
+            Sky::Fog => {
+                let part = 0.30 + 0.45 * smooth(0.15, 0.85, y) * (0.5 + heavy);
+                mix(dull(0.5), mix(self.fog(), [0.72; 3], 0.45), part.min(0.8))
+            }
+            Sky::Rain | Sky::Storm => {
+                let dark = if weather == Sky::Storm { 0.55 } else { 0.75 };
+                let color = scale(clouds(dull(0.55), 0.75), dark);
+                add(color, rgb(0xC8D8EA), self.rain(x, y))
+            }
+            Sky::Snow => {
+                let color = mix(clouds(dull(0.45), 0.55), [0.80, 0.84, 0.92], 0.12);
+                add(color, [1.0; 3], self.snowflakes(x, y) * 1.4)
+            }
+        }
+    }
+
+    /// Slanted streaks, larger ones are closer.
+    fn rain(&self, x: f32, y: f32) -> f32 {
+        let mut light: f32 = 0.0;
+        for (wide, tall, power, salt) in [(0.008, 0.09, 0.12, 910), (0.019, 0.17, 0.22, 915)] {
+            let x = x + y * 0.12;
+            let column = (x / wide).floor() as i32;
+            let shift = hash(column, 0, self.seed + salt);
+            let row = (y / tall + shift).floor() as i32;
+            let random = |index| hash(column, row, self.seed + salt + index);
+            if random(1) < 0.55 {
+                continue;
+            }
+            let along = (y / tall + shift).fract();
+            let away = (x / wide - column as f32 - 0.2 - 0.6 * random(2)).abs() * wide;
+            let length = 0.3 + 0.4 * random(3);
+            let streak = smooth(0.0, length, along) * (1.0 - smooth(length, length + 0.03, along));
+            light = light.max(streak * (1.0 - smooth(0.0004, 0.0013, away)) * power);
+        }
+        light
     }
 
     /// Always the same random number for the same `salt`.
@@ -244,6 +331,70 @@ impl Scene {
             covered = covered.max(self.cover((x - middle).abs() - half));
         }
         covered
+    }
+
+    /// Pines with single branches, light from one side and shadows between
+    /// the tiers.
+    fn lit_pines(
+        &self,
+        color: Rgb,
+        x: f32,
+        y: f32,
+        ground: impl Fn(f32) -> f32,
+        row: Pines,
+        (tone, lit): (Rgb, &Lit),
+    ) -> Rgb {
+        let cell = (x / row.spacing).floor() as i32;
+        let mut color = color;
+        for cell in cell - 1..=cell + 1 {
+            let random = |salt| hash(cell, salt, self.seed + row.salt);
+            let middle = (cell as f32 + 0.2 + 0.6 * random(2)) * row.spacing;
+            if random(3) > row.chance
+                || row.gap.is_some_and(|(at, half)| (middle - at).abs() < half)
+            {
+                continue;
+            }
+            let height = row.height * (0.5 + 0.5 * random(1));
+            let foot = ground(middle) + 0.004;
+            let trunk = (x - middle).abs() - 0.020 * height;
+            let trunk = trunk.max(y - foot).max(foot - 0.10 * height - y);
+            color = mix(color, scale(tone, 0.55), self.cover(trunk));
+            // The branches end a little above the ground.
+            let part = (foot - 0.05 * height - y) / (0.95 * height);
+            let across = x - middle;
+            let tiers = 7.0 + 4.0 * random(4);
+            // They hang down to the sides and every one is a bit different.
+            let hang = across.abs() / height * 1.1;
+            let place = (part + hang) * tiers + 0.35 * noise(across / height * 14.0, 0.0, cell);
+            let along = 1.0 - place.fract();
+            let index = place.floor() as i32 * 2 + i32::from(across > 0.0);
+            let ragged = 0.80 + 0.35 * hash(index, cell, self.seed + row.salt + 7);
+            let needles = fractal(x * 90.0 / height * 0.25, y * 34.0 / height * 0.25, cell) - 0.5;
+            let half = 0.215 * height * (1.0 - part).powf(0.9);
+            let half = half * ragged * (0.55 + 0.45 * along) + 0.030 * height * needles;
+            if !(-0.02..1.0).contains(&part) || half <= 0.0 {
+                continue;
+            }
+            let covered = self.cover(across.abs() - half);
+            if covered == 0.0 {
+                continue;
+            }
+            // Dark under the tier above, light at the ends of the branches.
+            let side = if lit.x > middle { 1.0 } else { -1.0 };
+            let turned = 0.5 + 0.5 * (across / half * side).clamp(-1.0, 1.0);
+            let far = (-(lit.x - middle).abs() / 0.55).exp();
+            let relief = 0.55 + 0.55 * along + 0.50 * needles;
+            let mut leaf = scale(tone, relief * (0.75 + 0.35 * turned));
+            let shine = lit.power * far * turned * turned * smooth(0.2, 1.0, along);
+            leaf = add(leaf, lit.color, shine * (0.7 + needles));
+            // Snow lies in patches, not on every branch.
+            let patch = noise(across / height * 22.0, part * 26.0, cell + 50);
+            let white = smooth(0.55, 1.05, 0.55 * along + 0.75 * patch + 0.5 * needles);
+            let white = lit.snow * white * (0.35 + 0.65 * turned);
+            leaf = mix(leaf, mix(self.middle, [0.90, 0.92, 1.0], 0.55), white);
+            color = mix(color, leaf, covered);
+        }
+        color
     }
 
     fn snowflakes(&self, x: f32, y: f32) -> f32 {
@@ -480,6 +631,16 @@ impl Scene {
         }
         color
     }
+}
+
+/// Light that falls on trees.
+struct Lit {
+    /// Where it comes from.
+    x: f32,
+    color: Rgb,
+    power: f32,
+    /// How much snow lies on the branches.
+    snow: f32,
 }
 
 /// A row of grass.

@@ -281,7 +281,7 @@ fn slider(view: &mut View, symbol: &'static str, value: f32, action: Action) {
     let look = Item::Slider {
         symbol,
         value,
-        range: PERCENT,
+        range: Some(PERCENT),
     };
     view.add(area(EDGE, top, INNER, 38.0), look, Some(action));
 }

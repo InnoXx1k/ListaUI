@@ -69,6 +69,7 @@ pub enum Choice {
     NextPhoto,
     FirstSize(DesktopWidget),
     Align(DesktopWidget, Side),
+    WidgetLook(DesktopWidget),
     WidgetSettings,
     HideWidget(DesktopWidget),
     Settings,
@@ -144,6 +145,7 @@ impl Choice {
             // Drawn as one of nine places.
             Choice::Align(..) => ("", ""),
             Choice::FirstSize(_) => ("\u{E740}", t("Původní velikost")),
+            Choice::WidgetLook(_) => ("\u{E790}", t("Vzhled widgetu")),
             Choice::WidgetSettings => (FOX, t("Nastavení widgetů")),
             Choice::HideWidget(_) => ("\u{ED1A}", t("Skrýt widget")),
             Choice::Settings => (FOX, t("Nastavení ListaUI")),

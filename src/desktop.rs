@@ -62,12 +62,14 @@ impl Widget {
         };
         let sizes = Sizes::of(placed.kind);
         let hwnd = window::create(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)?;
+        let mut canvas = Canvas::new(graphics, hwnd, screen)?;
+        canvas.use_look(placed.look);
         Ok(Some(Self {
             hwnd,
             kind: placed.kind,
             side: placed.side,
             screen,
-            canvas: Canvas::new(graphics, hwnd, screen)?,
+            canvas,
             position,
             start: position,
             size: sizes.limit(placed.size.unwrap_or(sizes.first)),
@@ -111,6 +113,7 @@ impl Widget {
     }
 
     pub fn rebuild(&mut self, model: &Model) -> Result<()> {
+        self.canvas.use_look(model.settings.widget_look(self.kind));
         self.canvas
             .set_view(desktop::build(self.kind, self.size, model), model)
     }
@@ -160,13 +163,13 @@ impl Widget {
         }
     }
 
-    /// What to save.
-    pub fn placed(&self) -> Placed {
-        Placed {
-            kind: self.kind,
-            position: Some((self.position.x, self.position.y)),
-            size: Some(self.size),
-            side: self.side,
+    /// Saves where it is now.
+    pub fn remember(&self, desktop: &mut [Placed]) {
+        let mut desktop = desktop.iter_mut();
+        if let Some(placed) = desktop.find(|placed| placed.kind == self.kind) {
+            placed.position = Some((self.position.x, self.position.y));
+            placed.size = Some(self.size);
+            placed.side = self.side;
         }
     }
 
@@ -257,7 +260,7 @@ impl Widget {
             }
             // Fails only if Windows has already taken the pointer back.
             let _ = unsafe { ReleaseCapture() };
-            return Click::Placed(self.placed());
+            return Click::Placed;
         }
         Click::On(self.canvas.action_at(point))
     }
@@ -366,7 +369,8 @@ impl Resize {
 
 /// What the user did with the widget.
 pub enum Click {
-    Placed(Placed),
+    /// It was moved or resized.
+    Placed,
     On(Option<Action>),
 }
 

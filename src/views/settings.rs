@@ -1,14 +1,15 @@
 //! The settings window: pages on the left, rows of the chosen one or what the
 //! user searches for on the right.
 
-use super::{Action, EDGE, GAP, Look, Page, State, Switch, View, desktop};
+use super::{Action, EDGE, GAP, Look, Page, Slide, State, Switch, View, desktop};
 use crate::apps::plain;
-use crate::graphics::{Align, Font, area};
+use crate::graphics::{Align, Font, area, palette};
 use crate::lang::{fill, t};
 use crate::model::Model;
-use crate::settings::{DesktopWidget, Dock, Edge, Language, Live, Meter, Settings, Theme};
+use crate::settings::{DesktopWidget, Dock, Edge, Language, Live, Meter, Settings, Speed, Theme};
+use crate::style::{Style, Typeface};
 use crate::update::Update;
-use crate::wallpaper::{Daylight, Motif, Wallpaper};
+use crate::wallpaper::Motif;
 use windows::Win32::UI::Input::KeyboardAndMouse::VK_RETURN;
 
 const WIDTH: f32 = 760.0;
@@ -18,19 +19,6 @@ const LEFT: f32 = EDGE + SIDEBAR + 20.0;
 const INNER: f32 = WIDTH - LEFT - EDGE - 8.0;
 /// Where the rows start, below the heading.
 const TOP: f32 = 58.0;
-/// Percents of the smallest and the largest bar.
-const SIZES: (f32, f32) = (75.0, 150.0);
-
-/// Size of the bar for a slider that goes from 0 to 1, in steps of 5 %.
-pub fn bar_size(value: f32) -> f32 {
-    let percent = SIZES.0 + (SIZES.1 - SIZES.0) * value;
-    (percent / 5.0).round() * 5.0 / 100.0
-}
-
-pub fn slider_value(size: f32) -> f32 {
-    (size * 100.0 - SIZES.0) / (SIZES.1 - SIZES.0)
-}
-
 /// Name, whether it is on, and what a click does.
 type Choice = (String, bool, Action);
 
@@ -50,7 +38,9 @@ enum Row {
     Choices(&'static str, Vec<Choice>),
     /// The same with a small picture of the screen.
     Screens(&'static str, Vec<(Choice, Dock, bool)>),
-    Size(f32),
+    /// Name and what the slider changes.
+    Slider(&'static str, Slide),
+    Styles(Vec<Style>),
     Buttons(Vec<Choice>),
     Wallpapers(Vec<Motif>),
     Profile {
@@ -230,19 +220,64 @@ fn rows(page: Page, model: &Model) -> Vec<Row> {
                 let used = settings.language == language;
                 choice(name, used, Action::SetLanguage(language))
             };
-            vec![
-                Row::Choices(
-                    t("Motiv"),
-                    vec![
-                        theme(t("Podle systému"), Theme::System),
-                        theme(t("Světlý"), Theme::Light),
-                        theme(t("Tmavý"), Theme::Dark),
-                    ],
-                ),
+            let speed =
+                |name, speed| choice(name, settings.speed == speed, Action::SetSpeed(speed));
+            let mut rows: Vec<Row> = Style::ALL
+                .chunks(4)
+                .map(|styles| Row::Styles(styles.to_vec()))
+                .collect();
+            rows.push(switch(
+                t("Motiv mění i tapetu"),
+                t("Ke každému motivu patří jedna naše"),
+                Switch::StyleWallpaper,
+            ));
+            match settings.style {
+                Style::Lista => rows.extend([
+                    Row::Choices(
+                        t("Světlý nebo tmavý"),
+                        vec![
+                            theme(t("Podle systému"), Theme::System),
+                            theme(t("Světlý"), Theme::Light),
+                            theme(t("Tmavý"), Theme::Dark),
+                        ],
+                    ),
+                    switch(
+                        t("Barvy podle tapety"),
+                        t("Jinak platí barvy z Windows"),
+                        Switch::WallpaperColors,
+                    ),
+                ]),
+                Style::Own => {
+                    let typefaces = Typeface::ALL.map(|typeface| {
+                        let used = settings.own_style.typeface == typeface;
+                        choice(typeface.name(), used, Action::SetTypeface(typeface))
+                    });
+                    rows.extend([
+                        Row::Slider(t("Barva pozadí"), Slide::Hue),
+                        Row::Slider(t("Sytost pozadí"), Slide::Saturation),
+                        Row::Slider(t("Světlost pozadí"), Slide::Lightness),
+                        Row::Slider(t("Barva tlačítek"), Slide::Accent),
+                        Row::Slider(t("Zaoblení rohů"), Slide::Roundness),
+                        Row::Slider(t("Krytí pozadí"), Slide::Opacity),
+                        Row::Choices(t("Písmo"), typefaces.into()),
+                    ]);
+                }
+                _ => {}
+            }
+            rows.extend([
                 switch(
-                    t("Barvy podle tapety"),
-                    t("Jinak platí barvy z Windows"),
-                    Switch::WallpaperColors,
+                    t("Barvy podle písničky"),
+                    t("Když hraje hudba, barvu určí její obal"),
+                    Switch::CoverColors,
+                ),
+                Row::Choices(
+                    t("Rychlost animací"),
+                    vec![
+                        speed(t("Žádné"), Speed::None),
+                        speed(t("Pomalé"), Speed::Slow),
+                        speed(t("Běžné"), Speed::Normal),
+                        speed(t("Rychlé"), Speed::Fast),
+                    ],
                 ),
                 Row::Choices(
                     t("Jazyk"),
@@ -259,7 +294,8 @@ fn rows(page: Page, model: &Model) -> Vec<Row> {
                     choice(t("Uložit vzhled"), false, Action::SaveTheme),
                     choice(t("Načíst vzhled"), false, Action::LoadTheme),
                 ]),
-            ]
+            ]);
+            rows
         }
         Page::Wallpapers => wallpapers(settings),
         Page::Bar => {
@@ -301,7 +337,7 @@ fn rows(page: Page, model: &Model) -> Vec<Row> {
                         style(t("Stálý pás, okna končí vedle"), false),
                     ],
                 ),
-                Row::Size(settings.bar_size),
+                Row::Slider(t("Velikost lišty"), Slide::BarSize),
                 switch(
                     t("Okna aplikace pod jednou ikonou"),
                     t("Víc oken je za sebou, klik ukáže jejich náhledy"),
@@ -447,10 +483,12 @@ fn about(model: &Model, switch: impl Fn(&'static str, &'static str, Switch) -> R
 }
 
 fn wallpapers(settings: &Settings) -> Vec<Row> {
-    let mut rows: Vec<Row> = Motif::ALL
-        .chunks(3)
-        .map(|motifs| Row::Wallpapers(motifs.to_vec()))
-        .collect();
+    let mut rows = Vec::new();
+    for (name, motifs) in Motif::GROUPS {
+        rows.push(Row::Title(t(name)));
+        let motifs = motifs.chunks(3);
+        rows.extend(motifs.map(|motifs| Row::Wallpapers(motifs.to_vec())));
+    }
     let mut buttons = vec![(
         t("Zamíchat tapety").into(),
         false,
@@ -460,7 +498,7 @@ fn wallpapers(settings: &Settings) -> Vec<Row> {
         let back = Action::SetWallpaper(None);
         buttons.push((t("Vrátit původní").into(), false, back));
     }
-    rows.push(Row::Buttons(buttons));
+    rows.insert(0, Row::Buttons(buttons));
     let live = |name: &str, live| (name.into(), settings.live == live, Action::SetLive(live));
     rows.push(Row::Choices(
         t("Pohyb na ploše"),
@@ -470,12 +508,25 @@ fn wallpapers(settings: &Settings) -> Vec<Row> {
             live(t("Světlušky"), Live::Fireflies),
         ],
     ));
-    rows.push(Row::Switch {
-        name: t("Podle denní doby").into(),
-        note: t("Světlo na tapetě se mění od rána do noci"),
-        on: settings.time_of_day,
-        action: Action::ToggleTimeOfDay,
-    });
+    for (name, note, switch) in [
+        (
+            t("Podle denní doby"),
+            t("Světlo na útulných a přírodních tapetách se mění od rána do noci"),
+            Switch::TimeOfDay,
+        ),
+        (
+            t("Podle počasí"),
+            t("Prší nebo sněží i na nich, město vybereš u počasí"),
+            Switch::WeatherWallpaper,
+        ),
+    ] {
+        rows.push(Row::Switch {
+            name: name.into(),
+            note,
+            on: is_on(switch, settings),
+            action: Action::Toggle(switch),
+        });
+    }
     rows
 }
 
@@ -493,6 +544,7 @@ impl Row {
     const SMALL: f32 = 40.0;
     const PICTURE: f32 = 76.0;
     const SCREEN: f32 = 54.0;
+    const STYLE: f32 = 62.0;
 
     fn height(&self) -> f32 {
         match self {
@@ -505,7 +557,8 @@ impl Row {
             }
             Row::Choices(..) => 84.0,
             Row::Screens(..) => 70.0 + Self::SCREEN,
-            Row::Size(_) => 76.0,
+            Row::Slider(..) => 72.0,
+            Row::Styles(_) => Self::STYLE + 20.0,
             Row::Buttons(_) => 34.0,
             Row::Wallpapers(_) => Self::PICTURE + 20.0,
             Row::Profile { .. } | Row::NewProfile => 42.0,
@@ -523,7 +576,8 @@ impl Row {
             Row::Screens(name, screens) => {
                 whole || has(name) || screens.iter().any(|((name, ..), ..)| has(name))
             }
-            Row::Size(_) => whole || has(t("Velikost lišty")),
+            Row::Slider(name, _) => whole || has(name),
+            Row::Styles(styles) => whole || styles.iter().any(|style| has(style.name())),
             Row::Buttons(buttons) => whole || any(buttons),
             Row::Wallpapers(motifs) => whole || motifs.iter().any(|motif| has(t(motif.name()))),
             Row::Small(_) if whole => true,
@@ -595,17 +649,13 @@ impl Row {
                     view.text(place, text, (Font::Small, Align::Center), 0.9);
                 }
             }
-            Row::Size(size) => {
+            Row::Slider(text, slide) => {
                 view.add(card, Look::Card, None);
-                name(view, t("Velikost lišty"));
-                let look = Look::Slider {
-                    symbol: "",
-                    value: slider_value(*size),
-                    range: SIZES,
-                };
-                let place = area(LEFT + 14.0, top + 32.0, INNER - 28.0, 34.0);
-                view.add(place, look, Some(Action::BarSize));
+                name(view, text);
+                let place = area(LEFT + 14.0, top + 34.0, INNER - 28.0, 26.0);
+                view.slider(place, *slide, &model.settings);
             }
+            Row::Styles(chosen) => styles(view, top, chosen, &model.settings),
             Row::Buttons(buttons) => {
                 let width = (INNER - GAP) / 2.0;
                 for (index, (text, main, action)) in buttons.iter().enumerate() {
@@ -614,7 +664,7 @@ impl Row {
                     view.button(place, text, Font::Normal, *main, action.clone());
                 }
             }
-            Row::Wallpapers(motifs) => pictures(view, top, motifs, &model.settings),
+            Row::Wallpapers(motifs) => pictures(view, top, motifs, model),
             Row::Profile { index, name, used } => profile(view, top, *index, name, *used),
             Row::NewProfile => new_profile(view, top, input),
         }
@@ -641,20 +691,37 @@ fn small_switches(view: &mut View, top: f32, switches: &[Choice]) {
     }
 }
 
+/// Small samples of the styles over their wallpapers, four in a row.
+fn styles(view: &mut View, top: f32, styles: &[Style], settings: &Settings) {
+    let width = (INNER - 3.0 * GAP) / 4.0;
+    for (index, &style) in styles.iter().enumerate() {
+        let left = LEFT + index as f32 * (width + GAP);
+        let place = area(left, top, width, Row::STYLE);
+        let chosen = Settings {
+            style,
+            ..settings.clone()
+        };
+        // Windows always knows its colours, so nothing is left out here.
+        if let Ok(palette) = palette(&chosen, None, None) {
+            view.add(place, Look::Style(palette), Some(Action::SetStyle(style)));
+        }
+        if settings.style == style {
+            view.add(place, Look::Outline, None);
+        }
+        let label = area(left + 4.0, top + Row::STYLE + 1.0, width, 18.0);
+        view.text(label, style.name(), (Font::Small, Align::Left), 0.8);
+    }
+}
+
 /// Wallpapers to choose from, three in a row.
-fn pictures(view: &mut View, top: f32, motifs: &[Motif], settings: &Settings) {
+fn pictures(view: &mut View, top: f32, motifs: &[Motif], model: &Model) {
     let width = (INNER - 2.0 * GAP) / 3.0;
     for (index, &motif) in motifs.iter().enumerate() {
         let left = LEFT + index as f32 * (width + GAP);
         let place = area(left, top, width, Row::PICTURE);
-        let wallpaper = Wallpaper {
-            motif,
-            variant: settings.variant,
-            light: settings.time_of_day.then(Daylight::now),
-        };
         let set = Some(Action::SetWallpaper(Some(motif)));
-        view.add(place, Look::Wallpaper(wallpaper), set);
-        if settings.motif == Some(motif) {
+        view.add(place, Look::Wallpaper(model.wallpaper(motif)), set);
+        if model.settings.motif == Some(motif) {
             view.add(place, Look::Outline, None);
         }
         let label = area(left + 4.0, top + Row::PICTURE + 2.0, width, 18.0);
@@ -693,9 +760,11 @@ mod tests {
 
     #[test]
     fn sizes_go_in_steps() {
-        assert_eq!((bar_size(0.0), bar_size(1.0)), (0.75, 1.5));
-        assert_eq!(bar_size(slider_value(1.0)), 1.0);
-        assert_eq!(bar_size(slider_value(1.0) + 0.01), 1.0);
+        let mut settings = Settings::default();
+        assert_eq!(Slide::BarSize.set(&mut settings, 1.0), 1.0);
+        assert_eq!(settings.bar_size, 1.5);
+        Slide::BarSize.set(&mut settings, 0.34);
+        assert_eq!(settings.bar_size, 1.0);
     }
 
     #[test]

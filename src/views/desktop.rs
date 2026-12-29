@@ -93,6 +93,7 @@ pub fn menu(widget: DesktopWidget, side: Option<Side>, settings: &Settings) -> V
         _ => Vec::new(),
     };
     let rest = [
+        Choice::WidgetLook(widget),
         Choice::FirstSize(widget),
         Choice::WidgetSettings,
         Choice::HideWidget(widget),
@@ -334,7 +335,8 @@ fn visualizer(view: &mut View, model: &Model) {
     // Flat until something plays.
     let mut bars = model.spectrum.clone();
     bars.resize(crate::spectrum::BANDS, 0.0);
-    view.add(place, Look::Bars(bars), None);
+    let look = model.settings.widget_look(DesktopWidget::Visualizer);
+    view.add(place, Look::Bars(bars, look.bars), None);
 }
 
 fn devices(view: &mut View, model: &Model) {

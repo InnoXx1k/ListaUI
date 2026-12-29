@@ -12,7 +12,8 @@ use crate::shelf::Shelf;
 use crate::status::Status;
 use crate::taskband::Mark;
 use crate::update::Update;
-use crate::weather::Weather;
+use crate::wallpaper::{Daylight, Motif, Wallpaper};
+use crate::weather::{Sky, Weather};
 use crate::{quick, tray};
 
 #[derive(Clone, PartialEq)]
@@ -56,6 +57,21 @@ pub struct Model {
 }
 
 impl Model {
+    /// Our wallpaper with this motif as it should look now.
+    pub fn wallpaper(&self, motif: Motif) -> Wallpaper {
+        let settings = &self.settings;
+        let report = self.weather.report.as_ref();
+        let sky = report.map(|report| report.sky);
+        let sky = sky.filter(|_| settings.weather_wallpaper && motif.has_sky());
+        Wallpaper {
+            motif,
+            variant: settings.variant,
+            light: (settings.time_of_day && motif.has_sky()).then(Daylight::now),
+            // A clear sky is what the picture shows anyway.
+            weather: sky.filter(|sky| !matches!(sky, Sky::Clear | Sky::Partly)),
+        }
+    }
+
     /// Number of notifications that the user has not seen.
     pub fn unread(&self) -> usize {
         let seen = self.settings.seen_until;

@@ -1,13 +1,13 @@
 //! Settings of desktop widgets, the first steps and the news after an update.
 
 use super::home::{delete_button, month_grid, write};
-use super::{Action, EDGE, INNER, Look, State, View};
+use super::{Action, EDGE, GAP, INNER, Look, Slide, State, View};
 use crate::bar::Widget;
 use crate::calendar::{self, Month};
 use crate::graphics::{Align, FOX, Font, area};
 use crate::lang::{fill, t};
 use crate::model::Model;
-use crate::settings::{Edge, Language};
+use crate::settings::{Bars, DesktopWidget, Edge, Language, WidgetLook};
 use crate::views::Switch;
 
 pub fn notes(view: &mut View, model: &Model, state: &State) {
@@ -177,7 +177,7 @@ pub fn crashed(view: &mut View) {
     news(
         view,
         t("ListaUI spadla"),
-        t("Už zase běží. Nahlášení pomůže chybu opravit."),
+        t("Už běží. Pomoz chybu opravit."),
     );
     view.buttons(&[
         (t("Nahlásit chybu"), Action::ReportBug),
@@ -193,5 +193,40 @@ pub fn panel_of(widget: crate::settings::DesktopWidget) -> Option<Widget> {
         DesktopWidget::Notes => Some(Widget::Notes),
         DesktopWidget::Countdown => Some(Widget::Countdown),
         _ => None,
+    }
+}
+
+/// Background and colour of one desktop widget.
+pub fn widget_look(view: &mut View, model: &Model, kind: DesktopWidget) {
+    let settings = &model.settings;
+    let look = settings.widget_look(kind);
+    view.title(super::desktop::name(kind), t("Vzhled widgetu"));
+    for (name, slide) in [
+        (t("Pozadí"), Slide::WidgetOpacity(kind)),
+        (t("Barva"), Slide::WidgetHue(kind)),
+    ] {
+        let top = view.card(64.0);
+        let place = area(EDGE + 12.0, top + 6.0, INNER - 24.0, 18.0);
+        view.text(place, name, (Font::Normal, Align::Left), 0.9);
+        let place = area(EDGE + 12.0, top + 30.0, INNER - 24.0, 24.0);
+        view.slider(place, slide, settings);
+    }
+    if kind == DesktopWidget::Visualizer {
+        let top = view.block(48.0);
+        let step = (INNER + GAP) / Bars::ALL.len() as f32;
+        // Quiet, loud, quiet.
+        let sample = [0.3, 0.6, 1.0, 0.7, 0.4];
+        for (index, bars) in Bars::ALL.into_iter().enumerate() {
+            let place = area(EDGE + index as f32 * step, top, step - GAP, 48.0);
+            view.add(place, Look::Card, Some(Action::SetBars(kind, bars)));
+            let inside = area(place.left + 10.0, top + 10.0, step - GAP - 20.0, 28.0);
+            view.add(inside, Look::Bars(sample.into(), bars), None);
+            if look.bars == bars {
+                view.add(place, Look::Outline, None);
+            }
+        }
+    }
+    if look != WidgetLook::default() {
+        view.buttons(&[(t("Podle motivu"), Action::ResetWidget(kind))]);
     }
 }

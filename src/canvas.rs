@@ -1,10 +1,11 @@
 //! Draws a view and remembers its pictures. Panels and desktop widgets share it.
 
 use crate::bar::Animated;
-use crate::graphics::{Align, Area, Bitmap, Color, Font, Graphics, Surface, area};
+use crate::graphics::{Align, Area, Bitmap, Color, Font, Graphics, Surface, WHITE, area, rgba};
 use crate::model::Model;
 use crate::screens::Screen;
-use crate::settings::{Edge, Tile};
+use crate::settings::{Bars, Edge, Tile, WidgetLook};
+use crate::style;
 use crate::thumbnail::Thumbnail;
 use crate::views::{Action, Item, Look, View};
 use crate::wallpaper::Wallpaper;
@@ -117,6 +118,12 @@ impl Canvas {
         }
         self.dirty |= moves;
         moves
+    }
+
+    /// How this window differs from the chosen style.
+    pub fn use_look(&mut self, look: WidgetLook) {
+        self.dirty |= look != self.surface.own;
+        self.surface.own = look;
     }
 
     /// None makes the window as large as the view.
@@ -297,7 +304,7 @@ impl Canvas {
         self.surface.begin((0.0, 0.0))?;
         let (width, height) = self.size.unwrap_or((self.view.width, self.view.height));
         let all = area(0.0, 0.0, width, height);
-        self.surface.glass(all, RADIUS, 1.0);
+        self.surface.glass(all, RADIUS, 1.0)?;
         for (item, place) in &self.leaving {
             self.draw_moving(item, place)?;
         }
@@ -418,9 +425,15 @@ impl Canvas {
                 surface.fill(bar, 2.5, palette.accent, 1.0);
             }
             Look::Slider {
+                value, range: None, ..
+            } => {
+                let width = width - NUMBER;
+                self.rainbow(area(place.left, place.top, width, height), *value);
+            }
+            Look::Slider {
                 symbol,
                 value,
-                range: (from, to),
+                range: Some((from, to)),
             } => {
                 let radius = height / 2.0;
                 let width = width - NUMBER;
@@ -500,16 +513,8 @@ impl Canvas {
                 Some((_, Some(picture))) => surface.photo(picture, place, RADIUS - 6.0)?,
                 _ => surface.shade(place, RADIUS - 6.0, 0.06),
             },
-            Look::Bars(values) => {
-                let step = width / values.len().max(1) as f32;
-                for (index, value) in values.iter().enumerate() {
-                    let tall = (height * value).max(3.0);
-                    let left = place.left + index as f32 * step + step * 0.18;
-                    let bar = area(left, place.bottom - tall, step * 0.64, tall);
-                    let radius = (step * 0.32).min(3.0);
-                    surface.fill(bar, radius, palette.accent, 0.55 + 0.45 * value);
-                }
-            }
+            Look::Bars(values, shape) => self.bars(place, values, *shape)?,
+            Look::Style(palette) => surface.style_sample(palette, place)?,
             Look::Swatch(color) => surface.fill(place, 10.0, *color, 1.0),
             Look::Sky(sky, is_day) => surface.sky(*sky, *is_day, place)?,
             Look::Hover if hovered => surface.shade(place, 12.0, 0.08),
@@ -590,6 +595,66 @@ impl Canvas {
 
     fn tray_icon(&self, key: tray::Key) -> Option<&(tray::Icon, Option<Bitmap>)> {
         self.tray.iter().find(|(icon, _)| icon.key == key)
+    }
+
+    /// All the colours next to each other and a knob on the chosen one.
+    fn rainbow(&self, place: Area, value: f32) {
+        const STEPS: usize = 36;
+        let (width, height) = (place.right - place.left, place.bottom - place.top);
+        let step = width / STEPS as f32;
+        for index in 0..STEPS {
+            let color = style::accent(index as f32 / STEPS as f32, false);
+            let left = place.left + index as f32 * step;
+            // A little wider, so that no gap is seen between them.
+            let part = area(left, place.top + height * 0.2, step + 0.5, height * 0.6);
+            self.surface.fill(part, 0.0, color, 1.0);
+        }
+        let left = place.left + (width - 8.0) * value;
+        let knob = area(left, place.top, 8.0, height);
+        self.surface.fill(knob, 4.0, WHITE, 1.0);
+        self.surface.outline(knob, 4.0, rgba(0x000000, 0.35));
+    }
+
+    fn bars(&self, place: Area, values: &[f32], shape: Bars) -> Result<()> {
+        let surface = &self.surface;
+        let accent = surface.palette().accent;
+        let (width, height) = (place.right - place.left, place.bottom - place.top);
+        let step = width / values.len().max(1) as f32;
+        if shape == Bars::Wave {
+            return surface.wave(place, values, accent);
+        }
+        let thick = match shape {
+            Bars::Thin => (step * 0.30).max(2.0),
+            _ => step * 0.64,
+        };
+        for (index, value) in values.iter().enumerate() {
+            let left = place.left + index as f32 * step + (step - thick) / 2.0;
+            let tall = (height * value).max(3.0);
+            let radius = (thick / 2.0).min(3.0);
+            let opacity = 0.55 + 0.45 * value;
+            match shape {
+                Bars::Dots => {
+                    // As many dots above each other as fit.
+                    let size = thick.min(8.0);
+                    let count = (tall / (size * 1.4)).ceil() as usize;
+                    for dot in 0..count {
+                        let top = place.bottom - size - dot as f32 * size * 1.4;
+                        let left = left + (thick - size) / 2.0;
+                        let dot = area(left, top.max(place.top), size, size);
+                        surface.fill(dot, size / 2.0, accent, opacity);
+                    }
+                }
+                Bars::Mirror => {
+                    let top = place.top + (height - tall) / 2.0;
+                    surface.fill(area(left, top, thick, tall), radius, accent, opacity);
+                }
+                _ => {
+                    let bar = area(left, place.bottom - tall, thick, tall);
+                    surface.fill(bar, radius, accent, opacity);
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Fills the background and returns the colour of text on top of it.
