@@ -71,7 +71,7 @@ mod tests {
                 texts_in(&path, texts);
             } else if path.extension().is_some_and(|extension| extension == "rs") {
                 let code = std::fs::read_to_string(&path).unwrap();
-                let places = code.match_indices("t(").map(|(at, _)| (at, at + 2));
+                let places = code.match_indices("t\x28").map(|(at, _)| (at, at + 2));
                 texts.extend(places.filter_map(|(at, after)| {
                     // Other functions may end with the same letter.
                     let before = code[..at].chars().next_back()?;
