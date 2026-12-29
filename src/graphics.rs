@@ -576,12 +576,74 @@ impl Surface {
     }
 
     /// Always round, in every style.
-    fn circle(&self, (x, y): (f32, f32), radius: f32, color: Color) {
+    fn circle(&self, middle: (f32, f32), radius: f32, color: Color) {
+        self.oval(middle, (radius, radius), color);
+    }
+
+    pub fn polygon(&self, points: &[(f32, f32)], color: Color) -> Result<()> {
+        let points = points.iter().copied().map(vector);
+        let shape = self.shape(points, D2D1_FIGURE_END_CLOSED)?;
+        self.set_color(color, 1.0);
+        unsafe { self.target.FillGeometry(&shape, &self.brush, None) };
+        Ok(())
+    }
+
+    /// With round ends.
+    pub fn line(&self, points: &[(f32, f32)], width: f32, color: Color) -> Result<()> {
+        let points = points.iter().copied().map(vector);
+        let line = self.shape(points, D2D1_FIGURE_END_OPEN)?;
+        self.set_color(color, 1.0);
+        let ends = &self.graphics.round_ends;
+        unsafe { self.target.DrawGeometry(&line, &self.brush, width, ends) };
+        Ok(())
+    }
+
+    /// The face from the logo.
+    pub fn face(&self, (x, y): (f32, f32), size: f32, color: Color) -> Result<()> {
+        // It is drawn on a square of 24.
+        let zoom = size / 24.0;
+        let place = Matrix3x2::translation(-12.0, -12.0)
+            * Matrix3x2::scale(zoom, zoom)
+            * Matrix3x2::translation(x, y);
+        self.set_color(color, 1.0);
+        unsafe {
+            let mut before = Matrix3x2::identity();
+            self.target.GetTransform(&mut before);
+            self.target.SetTransform(&(place * before));
+            self.target
+                .FillGeometry(&self.graphics.fox, &self.brush, None);
+            self.target.SetTransform(&before);
+        }
+        Ok(())
+    }
+
+    /// Everything that `draw` makes is scaled from its `size` into the area.
+    pub fn inside(
+        &self,
+        place: Area,
+        size: (f32, f32),
+        draw: impl FnOnce() -> Result<()>,
+    ) -> Result<()> {
+        let (width, height) = (place.right - place.left, place.bottom - place.top);
+        let zoom = (width / size.0).min(height / size.1);
+        let move_there = Matrix3x2::translation(place.left, place.bottom - size.1 * zoom);
+        let place = Matrix3x2::scale(zoom, zoom) * move_there;
+        unsafe {
+            let mut before = Matrix3x2::identity();
+            self.target.GetTransform(&mut before);
+            self.target.SetTransform(&(place * before));
+            let result = draw();
+            self.target.SetTransform(&before);
+            result
+        }
+    }
+
+    pub fn oval(&self, (x, y): (f32, f32), (width, height): (f32, f32), color: Color) {
         self.set_color(color, 1.0);
         let circle = D2D1_ELLIPSE {
             point: Vector2 { x, y },
-            radiusX: radius,
-            radiusY: radius,
+            radiusX: width,
+            radiusY: height,
         };
         unsafe { self.target.FillEllipse(&circle, &self.brush) };
     }

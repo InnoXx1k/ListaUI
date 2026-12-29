@@ -223,6 +223,10 @@ fn part_name(switch: Switch, on: bool) -> &'static str {
         (Switch::ShowKeyboard, false) => t("Ukázat jazyk klávesnice"),
         (Switch::ShowPrivacy, true) => t("Skrýt mikrofon a kameru"),
         (Switch::ShowPrivacy, false) => t("Ukázat mikrofon a kameru"),
+        (Switch::ShowFox, true) => t("Schovat lišku"),
+        (Switch::ShowFox, false) => t("Ukázat lišku"),
+        (Switch::FoxOutfits, true) => t("Svléknout převlek"),
+        (Switch::FoxOutfits, false) => t("Převlékat podle data"),
         (Switch::ShowCorner, true) => t("Vypnout roh s plochou"),
         (Switch::ShowCorner, false) => t("Zapnout roh s plochou"),
         // The rest is only in the settings.

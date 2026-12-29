@@ -18,6 +18,7 @@ mod dialogs;
 mod displays;
 mod dragging;
 mod focus;
+mod fox;
 mod gpu;
 mod graphics;
 mod http;

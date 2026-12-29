@@ -9,7 +9,7 @@ use crate::style;
 use crate::thumbnail::Thumbnail;
 use crate::views::{Action, Item, Look, View};
 use crate::wallpaper::Wallpaper;
-use crate::{tray, windows_list};
+use crate::{fox, tray, windows_list};
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -607,6 +607,7 @@ impl Canvas {
                     surface.text(line, style, place, palette.text, 0.8)?;
                 }
             }
+            Look::Fox(pose) => fox::picture(surface, place, *pose)?,
             Look::Cover => match &self.cover {
                 Some((_, Some(picture))) => surface.picture(picture, place, 1.0),
                 _ => surface.shade(place, 10.0, 0.08),

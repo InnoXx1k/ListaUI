@@ -25,6 +25,7 @@ use crate::battery;
 use crate::calendar::{self, Date, Month};
 use crate::clipboard::Content;
 use crate::displays::Projection;
+use crate::fox::Pose;
 use crate::graphics::{Align, Area, Color, Font, area};
 use crate::lang::{fill, t};
 use crate::media::Command;
@@ -204,6 +205,8 @@ pub enum Switch {
     ShowKeyboard,
     ShowCorner,
     ShowPrivacy,
+    ShowFox,
+    FoxOutfits,
     Badges,
     TakeKeys,
     Update,
@@ -234,6 +237,8 @@ impl Switch {
             Switch::ShowKeyboard => &mut settings.show_keyboard,
             Switch::ShowCorner => &mut settings.show_corner,
             Switch::ShowPrivacy => &mut settings.show_privacy,
+            Switch::ShowFox => &mut settings.show_fox,
+            Switch::FoxOutfits => &mut settings.fox_outfits,
             Switch::Badges => &mut settings.badges,
             Switch::TakeKeys => &mut settings.take_keys,
             Switch::Update => &mut settings.update,
@@ -440,6 +445,7 @@ pub enum Look {
     Wallpaper(Wallpaper),
     Sky(Sky, bool),
     Cover,
+    Fox(Pose),
     Switch(bool),
     TrayIcon(tray::Key),
     /// Name of the background program under the pointer.

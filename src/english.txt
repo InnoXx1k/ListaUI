@@ -248,16 +248,10 @@ Kde má lišta být?
 Where should the bar be?
 Všechno jde přesunout
 Everything can be moved
-Hledání umí i počítat
-Search can also calculate
-Lišta nahrazuje panel Windows. Kdykoli ji ukončíš pravým klikem a panel Windows se vrátí tak, jak byl.
-The bar replaces the Windows taskbar. Quit it any time with a right click and the Windows taskbar comes back as it was.
 Může se schovávat a vyjet po dotyku myší s okrajem, nebo být vidět pořád. Okna pak končí vedle ní.
 It can hide and slide out when the mouse touches the edge, or stay visible. Windows then end next to it.
 Ikony na liště přesuneš tažením myši. Pravý klik na kteroukoli část ukáže, co s ní jde dělat, i jak ji skrýt. Na plochu si přidáš widgety a do poličky odložíš soubory: stačí je přetáhnout na lištu.
 Drag the icons on the bar to move them. A right click on any part shows what it can do and how to hide it. You can add widgets to the desktop and put files on the shelf: just drag them to the bar.
-Zkus napsat 15 % z 200, 5 km na mi nebo 100 eur. Enter výsledek zkopíruje. Aplikaci připneš do Startu špendlíkem u výsledku hledání.
-Try typing 15 % of 200, 5 km to mi or 100 eur. Enter copies the result. Pin an app to Start with the pin next to its search result.
 Schovávat
 Hide
 Pořád vidět
@@ -1254,3 +1248,39 @@ Vrátit
 Give back
 Stahování
 Downloads
+Baterie je nabitá!
+The battery is full!
+Disk je skoro plný, ukliď koš a Stažené.
+The disk is almost full, clean the bin and Downloads.
+Schovat lišku
+Hide the fox
+Ukázat lišku
+Show the fox
+Svléknout převlek
+Take the costume off
+Převlékat podle data
+Dress up by the date
+Liška na liště
+Fox on the bar
+Převleky lišky podle data
+Costumes of the fox by the date
+Jsem liška a provedu tě. Lišta nahrazuje panel Windows. Kdykoli ji ukončíš pravým klikem a panel Windows se vrátí tak, jak byl.
+I am a fox and I will show you around. The bar replaces the Windows taskbar. Quit it any time with a right click and the Windows taskbar comes back as it was.
+Vyber si vzhled
+Choose a look
+Motiv změní lištu, okénka, widgety i tapetu. V nastavení jsou další a taky vlastní.
+A theme changes the bar, panels, widgets and the wallpaper. There are more in the settings, and you can make your own.
+Ukazuje hudbu, časovač, stahování a oznámení. Klik ho zvětší, kolečko mění hlasitost. Když na něj přetáhneš okno, zmenší se do rohu.
+It shows music, the timer, downloads and notifications. A click makes it larger, the wheel changes the volume. Drag a window over it and the window shrinks into the corner.
+Hledání umí i příkazy
+Search also takes commands
+Zkus napsat 15 % z 200, 100 eur, ztlum, vypni za hodinu nebo připomeň mi za 10 minut čaj. Najde i otevřená okna, schránku a nastavení Windows.
+Try typing 15 % of 200, 100 eur, mute, shut down in an hour or remind me in 10 minutes tea. It also finds open windows, the clipboard and Windows settings.
+A to jsem já
+And this is me
+Bydlím na liště. Pohlaď mě kliknutím! V noci spím, k hudbě kývu a ozvu se, když dochází místo na disku. Průvodce si kdykoli pustíš znovu v nastavení pod O aplikaci.
+I live on the bar. Stroke me with a click! I sleep at night, nod to music and speak up when the disk is getting full. You can start this guide again in the settings under About.
+Zůstaň na liště
+Stay on the bar
+Schovej se
+Hide

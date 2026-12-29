@@ -391,6 +391,10 @@ pub struct Settings {
     pub show_corner: bool,
     /// Who uses the microphone or the camera.
     pub show_privacy: bool,
+    /// The fox lives on the bar.
+    pub show_fox: bool,
+    /// It dresses up by the time of the year.
+    pub fox_outfits: bool,
     pub shortcuts: Vec<Shortcut>,
     /// Parts of the quick settings with a button on the bar.
     pub tiles: Vec<Tile>,
@@ -495,6 +499,8 @@ impl Default for Settings {
             show_keyboard: true,
             show_corner: true,
             show_privacy: true,
+            show_fox: true,
+            fox_outfits: true,
             shortcuts: vec![
                 Shortcut {
                     keys: Keys::control_alt(VK_M),

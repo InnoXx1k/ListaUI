@@ -3,7 +3,7 @@
 
 use super::{Action, EDGE, GAP, Look, Page, Slide, State, Switch, View, desktop, menu};
 use crate::apps::plain;
-use crate::graphics::{Align, Font, area, palette};
+use crate::graphics::{Align, Area, Font, area, palette};
 use crate::keys::Keys;
 use crate::lang::{fill, t};
 use crate::model::Model;
@@ -371,6 +371,8 @@ fn rows(page: Page, model: &Model) -> Vec<Row> {
                     (t("Jazyk klávesnice"), Switch::ShowKeyboard),
                     (t("Roh s plochou"), Switch::ShowCorner),
                     (t("Mikrofon a kamera"), Switch::ShowPrivacy),
+                    (t("Liška na liště"), Switch::ShowFox),
+                    (t("Převleky lišky podle data"), Switch::FoxOutfits),
                     (t("Náhledy oken"), Switch::Previews),
                     (t("Odznaky a průběh"), Switch::Badges),
                     (t("Popisky po najetí"), Switch::Tips),
@@ -772,26 +774,31 @@ fn small_switches(view: &mut View, top: f32, switches: &[Choice]) {
     }
 }
 
-/// Small samples of the styles over their wallpapers, four in a row.
+/// Small samples of the styles, four in a row.
 fn styles(view: &mut View, top: f32, styles: &[Style], settings: &Settings) {
     let width = (INNER - 3.0 * GAP) / 4.0;
     for (index, &style) in styles.iter().enumerate() {
         let left = LEFT + index as f32 * (width + GAP);
-        let place = area(left, top, width, Row::STYLE);
-        let chosen = Settings {
-            style,
-            ..settings.clone()
-        };
-        // Windows always knows its colours, so nothing is left out here.
-        if let Ok(palette) = palette(&chosen, None, None) {
-            view.add(place, Look::Style(palette), Some(Action::SetStyle(style)));
-        }
-        if settings.style == style {
-            view.add(place, Look::Outline, None);
-        }
-        let label = area(left + 4.0, top + Row::STYLE + 1.0, width, 18.0);
-        view.text(label, style.name(), (Font::Small, Align::Left), 0.8);
+        sample(view, settings, style, area(left, top, width, Row::STYLE));
     }
+}
+
+/// One of them with its name below.
+pub fn sample(view: &mut View, settings: &Settings, style: Style, place: Area) {
+    let chosen = Settings {
+        style,
+        ..settings.clone()
+    };
+    // Windows always knows its colours, so nothing is left out here.
+    if let Ok(palette) = palette(&chosen, None, None) {
+        view.add(place, Look::Style(palette), Some(Action::SetStyle(style)));
+    }
+    if settings.style == style {
+        view.add(place, Look::Outline, None);
+    }
+    let width = place.right - place.left;
+    let label = area(place.left + 4.0, place.bottom + 1.0, width, 18.0);
+    view.text(label, style.name(), (Font::Small, Align::Left), 0.8);
 }
 
 /// Wallpapers to choose from, three in a row.

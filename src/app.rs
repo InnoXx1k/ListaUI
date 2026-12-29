@@ -8,6 +8,7 @@ use crate::clipboard::{self, Clipboard, Content};
 use crate::desktop::{self, Placement};
 use crate::dialogs::{Dialogs, Question};
 use crate::dragging::{self, Event};
+use crate::fox::Fox;
 use crate::graphics::{self, Font, Graphics};
 use crate::island::{self, Island, Shown, Topics};
 use crate::keys::Keys;
@@ -124,6 +125,10 @@ pub struct App {
     /// One above each bar, none when it is turned off.
     islands: Vec<Island>,
     topics: Topics,
+    /// On the first screen.
+    fox: Option<Fox>,
+    /// What the fox says and the polls until it stops.
+    speech: Option<(Panel, u32)>,
     /// A window dropped into the island and the frames until it gets small.
     dropped: Option<(HWND, u32)>,
     /// The user holds it over the island.
@@ -278,6 +283,8 @@ impl App {
             bars: Vec::new(),
             islands: Vec::new(),
             topics: Topics::default(),
+            fox: None,
+            speech: None,
             dropped: None,
             held_window: None,
             widgets: Vec::new(),
@@ -405,6 +412,7 @@ impl App {
         self.follow_updates()?;
         let changed = self.model != before;
         self.follow_island()?;
+        self.follow_fox()?;
 
         let windows = windows_list::open_windows()?;
         for bar in &mut self.bars {
@@ -443,6 +451,63 @@ impl App {
         }
         self.topics.follow(&self.model);
         self.update_islands()
+    }
+
+    fn follow_fox(&mut self) -> Result<()> {
+        /// How long it speaks: 5 seconds.
+        const SPEECH: u32 = 25;
+        if let Some((_, polls)) = &mut self.speech {
+            *polls -= 1;
+            if *polls == 0 {
+                self.speech = None;
+            }
+        }
+        if !self.model.settings.show_fox {
+            self.fox = None;
+            return Ok(());
+        }
+        let Some(bar) = self.bars.first() else {
+            return Ok(());
+        };
+        if self.fox.is_none() {
+            self.fox = Some(Fox::new(self.graphics.clone(), bar)?);
+        }
+        if let Some(fox) = &mut self.fox {
+            let covered = self.gaming || system::is_covered(&fox.screen);
+            if let Some(text) = fox.follow(&self.model, covered) {
+                let size = self.graphics.measure(text, Font::Body, tips::LONGEST)?;
+                let text = text.into();
+                let details = Details::Tip { text, size };
+                let place = Place::Above(fox.rect());
+                let graphics = self.graphics.clone();
+                let screen = fox.screen;
+                let panel =
+                    Panel::open(graphics, screen, Widget::Tip, place, details, &self.model)?;
+                self.speech = Some((panel, SPEECH));
+            }
+        }
+        Ok(())
+    }
+
+    fn handle_fox(&mut self, msg: &MSG) -> Result<()> {
+        let Some(fox) = &mut self.fox else {
+            return Ok(());
+        };
+        match msg.message {
+            WM_LBUTTONUP => fox.rejoice(),
+            WM_RBUTTONUP => {
+                let (screen, place) = (fox.screen, Place::Above(fox.rect()));
+                let switches = [Switch::FoxOutfits, Switch::ShowFox];
+                let rows = switches.map(|switch| {
+                    let on = *switch.of(&mut self.model.settings.clone());
+                    Row::Choice(Choice::Part { switch, on })
+                });
+                self.close_passing_panels();
+                self.open_menu(screen, rows.into(), place)?;
+            }
+            _ => {}
+        }
+        Ok(())
     }
 
     fn update_islands(&mut self) -> Result<()> {
@@ -1269,6 +1334,8 @@ impl App {
             self.banner = None;
             self.tip = None;
             self.close_switcher();
+            self.fox = None;
+            self.speech = None;
             self.screens = screens;
             self.rebuild_bars()?;
             self.rebuild_widgets()?;
@@ -1298,6 +1365,7 @@ impl App {
         let passing = passing.chain(&mut self.banner).map(|(panel, _)| panel);
         let preview = self.preview.iter_mut().map(|preview| &mut preview.panel);
         let tip = self.tip.iter_mut().filter_map(|tip| tip.panel.as_mut());
+        let tip = tip.chain(self.speech.iter_mut().map(|(panel, _)| panel));
         let panels = self.panel.iter_mut().chain(&mut self.side);
         let panels = panels.chain(&mut self.menu);
         for panel in panels
@@ -1376,6 +1444,9 @@ impl App {
         for (island, bar) in self.islands.iter_mut().zip(&self.bars) {
             let slot = bar.place_of(Kind::Widget(Widget::Island));
             island.animate(slot, bar.hidden(), &self.topics, &self.model)?;
+        }
+        if let (Some(fox), Some(bar)) = (&mut self.fox, self.bars.first()) {
+            fox.animate(bar, &self.model, self.frames)?;
         }
         // The bars of the music widget move with every second frame.
         self.frames = self.frames.wrapping_add(1);
@@ -1489,6 +1560,9 @@ impl App {
         if msg.message == WM_LBUTTONDOWN {
             self.double_click = false;
             self.menu = None;
+        }
+        if self.fox.as_ref().is_some_and(|fox| fox.hwnd == msg.hwnd) {
+            return self.handle_fox(msg);
         }
         if let Some(index) = self.islands.iter().position(|one| one.owns(msg.hwnd)) {
             self.handle_island(index, msg)
@@ -2789,6 +2863,7 @@ impl App {
             Switch::ShowWeather,
             Switch::ShowKeyboard,
             Switch::ShowPrivacy,
+            Switch::ShowFox,
             Switch::ShowCorner,
         ];
         for switch in parts {

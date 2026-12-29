@@ -473,6 +473,25 @@ impl Bar {
         }
     }
 
+    /// Where the buttons start and end on the screen; a strip is as long as the
+    /// whole screen.
+    pub fn reach(&self) -> (i32, i32) {
+        let rect = self.rect();
+        if !self.autohide {
+            return (rect.left, rect.right);
+        }
+        let at = |x: f32| rect.left + self.pixels(self.center() + x);
+        let start = self.buttons.first().map_or(0.0, |one| one.x.target);
+        let end = self.buttons.last().map_or(0.0, |one| one.x.target + one.length);
+        (at(start - PADDING), at(end + PADDING))
+    }
+
+    /// The upper edge of what is seen, in pixels.
+    pub fn top(&self) -> i32 {
+        let above = if self.autohide { TOP } else { 0.0 };
+        self.rect().top + self.pixels(above)
+    }
+
     /// How far it is behind the edge, 0 to 1.
     pub fn hidden(&self) -> f32 {
         self.hiding.value
