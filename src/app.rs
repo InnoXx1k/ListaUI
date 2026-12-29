@@ -1193,6 +1193,12 @@ impl App {
                 };
                 let result = sound::set_microphone(!before);
                 self.quick.refresh();
+                // Only for the test version.
+                let text = format!(
+                    "{result:?}\n{}",
+                    sound::describe_microphones().unwrap_or_else(|error| error.to_string())
+                );
+                std::fs::write(crate::settings::file("mikrofony.txt")?, text)?;
                 if let Err(error) = result {
                     return self.notify_failure(&error);
                 }

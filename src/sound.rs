@@ -342,6 +342,33 @@ fn controls(flow: EDataFlow) -> Result<Vec<IAudioSessionControl2>> {
     Ok(controls)
 }
 
+/// Only for the test version: every microphone and who listens to it.
+pub fn describe_microphones() -> Result<String> {
+    let mut text = String::new();
+    unsafe {
+        let devices: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
+        let list = devices.EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE)?;
+        for index in 0..list.GetCount()? {
+            let device = list.Item(index)?;
+            let volume = device.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None);
+            let muted = volume.and_then(|volume| volume.GetMute());
+            text += &format!("{:?} muted: {muted:?}\n", name(&device));
+            match controls_of(&device) {
+                Ok(controls) => {
+                    for control in controls {
+                        let process = control.GetProcessId();
+                        let path = process.clone().and_then(process_path);
+                        let state = control.GetState();
+                        text += &format!("    {state:?} {process:?} {path:?}\n");
+                    }
+                }
+                Err(error) => text += &format!("    {error:?}\n"),
+            }
+        }
+    }
+    Ok(text)
+}
+
 fn controls_of(device: &IMMDevice) -> Result<Vec<IAudioSessionControl2>> {
     unsafe {
         let manager: IAudioSessionManager2 = device.Activate(CLSCTX_ALL, None)?;
