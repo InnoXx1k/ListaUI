@@ -58,7 +58,7 @@ impl Scene {
                     size *= 2.1;
                     weight *= 0.44;
                 }
-                0.58 + 0.10 * near - (0.42 - 0.20 * near) * height
+                0.58 + 0.10 * near - (0.62 - 0.32 * near) * (height * 0.95).powi(3)
             };
             let ridge = height(x);
             let below = y - ridge;
@@ -70,7 +70,7 @@ impl Scene {
                 (0.5 + 0.5 * (slope * toward).clamp(-1.0, 1.0)) * (0.55 + 0.9 * (grain - 0.2));
             let rock = mix(scale(self.top, 0.70), self.middle, 0.25 + 0.45 * lit);
             let snow = mix(mix(self.middle, [0.95; 3], 0.45), self.light, 0.45 * lit);
-            let white = smooth(0.02, -0.02, y - 0.36 - 0.10 * near - 0.16 * (grain - 0.5))
+            let white = smooth(0.02, -0.02, y - 0.33 - 0.10 * near - 0.30 * (grain - 0.5))
                 * smooth(0.25, 0.45, grain + 0.2 * lit);
             let tone = mix(rock, snow, white);
             let far = 0.55 * (1.0 - near) + 0.45 * smooth(0.02, 0.26, below);

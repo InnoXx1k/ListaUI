@@ -20,11 +20,21 @@ function Style($name,$x,$y) {
   Click 300 744 -right; Click 390 654; Start-Sleep 1; Click $x $y; Start-Sleep 5; Shot "$name-okno"; Tap 27; Start-Sleep 1
   Click 905 744; Start-Sleep 1; Shot "$name-plocha"; Tap 27; Start-Sleep 1
   Write-Host "$name style=$((Settings).style) motif=$((Settings).motif)" }
-Style 02-liska 811 359
-Style 03-kostky 682 359
-Style 04-sklo 552 179
-Style 05-herna 552 359
+
 Style 06-inkoust 420 359
-Style 07-neon 420 269
-Click 450 80 -right; Shot 08-menu; Click 520 220; Start-Sleep 1; Shot 09-widget; Tap 27
+Copy-Item "$dir/*.bmp" obrazky/
+Click 450 80 -right; Click 402 237; Start-Sleep 1; Shot 09-widget
+Click 860 80 -right; Tap 27
+Style 10-papir 811 269
+Style 11-retro 552 269
+Style 12-pastel 811 179
+Style 13-priroda 682 269
+Style 14-cerna 682 179
 Stop-Bar; State "end"
+$before=(Get-Item "$dir/*.bmp").LastWriteTime
+Start-Bar (((Get-Content "$dir/settings.json" -Raw) -replace '"style": "Black"','"style": "Own"') -replace '"time_of_day": false','"time_of_day": true')
+Start-Sleep 12; Shot 15-znovu; Write-Host "wallpaper redrawn: $((Get-Item "$dir/*.bmp").LastWriteTime -ne $before) $((Get-Item "$dir/*.bmp").Name)"
+Click 300 744 -right; Click 390 654; Start-Sleep 1
+Click 230 154; Start-Sleep 4; Shot 16-tapety
+for ($i=0;$i -lt 20;$i++) { [U]::mouse_event(2048,0,0,4294967176,[UIntPtr]::Zero); Start-Sleep -m 100 }; Start-Sleep 3; Shot 17-tapety-konec
+Tap 27; Stop-Bar; State "end"
