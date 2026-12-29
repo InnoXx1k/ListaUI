@@ -5,6 +5,8 @@
 
 use crate::settings::Settings;
 use crate::system;
+use serde::{Deserialize, Serialize};
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::Threading::GetCurrentThreadId;
@@ -24,6 +26,10 @@ pub const VOLUME_DOWN: u32 = WM_APP + 7;
 pub const MUTE: u32 = WM_APP + 8;
 /// Windows and a digit, which comes with it.
 pub const OPEN_NUMBER: u32 = WM_APP + 10;
+/// One of our own shortcuts, its number comes with it.
+pub const SHORTCUT: u32 = WM_APP + 11;
+/// The keys that the user has chosen for a shortcut; zero when nothing.
+pub const RECORDED: u32 = WM_APP + 12;
 /// Comes with the new brightness in percent.
 pub const BRIGHTNESS: u32 = WM_APP + 9;
 
@@ -38,7 +44,113 @@ static V_HELD: AtomicBool = AtomicBool::new(false);
 /// Another key was pressed after the Windows key, so it is a shortcut.
 static USED: AtomicBool = AtomicBool::new(false);
 
+static SHORTCUTS: Mutex<Vec<Keys>> = Mutex::new(Vec::new());
+/// The next keys belong to a new shortcut.
+static RECORDING: AtomicBool = AtomicBool::new(false);
+/// Key of the shortcut that is still held; holding it repeats it.
+static SHORTCUT_HELD: AtomicU32 = AtomicU32::new(0);
+
+/// A key together with those that change its meaning.
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+pub struct Keys {
+    pub control: bool,
+    pub alt: bool,
+    pub shift: bool,
+    pub windows: bool,
+    /// Number that Windows gives to the key.
+    pub key: u16,
+}
+
+impl Keys {
+    pub const fn control_alt(key: VIRTUAL_KEY) -> Self {
+        Self {
+            control: true,
+            alt: true,
+            shift: false,
+            windows: false,
+            key: key.0,
+        }
+    }
+
+    fn held_with(key: VIRTUAL_KEY) -> Self {
+        Self {
+            control: is_held(VK_CONTROL),
+            alt: is_held(VK_MENU),
+            shift: is_held(VK_SHIFT),
+            windows: is_held(VK_LWIN) || is_held(VK_RWIN),
+            key: key.0,
+        }
+    }
+
+    /// Letters alone are for writing.
+    fn is_shortcut(self) -> bool {
+        let function = (VK_F1.0..=VK_F24.0).contains(&self.key);
+        self.control || self.alt || self.windows || function
+    }
+
+    fn packed(self) -> usize {
+        let flags = [self.control, self.alt, self.shift, self.windows];
+        let flags = flags.into_iter().enumerate();
+        let flags = flags
+            .map(|(bit, on)| usize::from(on) << (16 + bit))
+            .sum::<usize>();
+        flags | self.key as usize
+    }
+
+    pub fn unpacked(number: usize) -> Option<Self> {
+        let flag = |bit: u32| (number >> (16 + bit)) & 1 == 1;
+        (number != 0).then_some(Self {
+            control: flag(0),
+            alt: flag(1),
+            shift: flag(2),
+            windows: flag(3),
+            key: number as u16,
+        })
+    }
+
+    /// "Ctrl + Alt + M"
+    pub fn name(self) -> String {
+        let mut names = Vec::new();
+        for (on, name) in [
+            (self.windows, "Win"),
+            (self.control, "Ctrl"),
+            (self.alt, "Alt"),
+            (self.shift, "Shift"),
+        ] {
+            if on {
+                names.push(name.to_string());
+            }
+        }
+        names.push(key_name(VIRTUAL_KEY(self.key)));
+        names.join(" + ")
+    }
+}
+
+fn key_name(key: VIRTUAL_KEY) -> String {
+    match key.0 {
+        0x30..=0x39 | 0x41..=0x5A => char::from(key.0 as u8).into(),
+        0x70..=0x87 => format!("F{}", key.0 - VK_F1.0 + 1),
+        _ => {
+            let mut name = [0u16; 40];
+            // From Page Up to Delete the keys are twice on the keyboard.
+            let twice = i32::from((0x21..=0x2E).contains(&key.0));
+            let length = unsafe {
+                let code = MapVirtualKeyW(key.0 as u32, MAPVK_VK_TO_VSC) as i32;
+                GetKeyNameTextW(code << 16 | twice << 24, &mut name)
+            };
+            String::from_utf16_lossy(&name[..length as usize])
+        }
+    }
+}
+
+/// The next keys that the user presses come as `RECORDED`.
+pub fn record(on: bool) {
+    RECORDING.store(on, Relaxed);
+}
+
 pub fn enable(settings: &Settings) {
+    let keys = settings.shortcuts.iter().map(|shortcut| shortcut.keys);
+    *SHORTCUTS.lock().unwrap() = keys.collect();
     START.store(settings.take_keys, Relaxed);
     SWITCHER.store(settings.own_switcher, Relaxed);
     VOLUME.store(settings.own_indicator, Relaxed);
@@ -78,10 +190,61 @@ extern "system" fn on_key(code: i32, message: WPARAM, data: LPARAM) -> LRESULT {
 
 /// Returns true when Windows must not see the key.
 fn takes(key: VIRTUAL_KEY, is_down: bool) -> bool {
+    if takes_shortcut(key, is_down) {
+        return true;
+    }
     if is_down && (takes_volume(key) || takes_switching(key)) {
         return true;
     }
     START.load(Relaxed) && takes_start(key, is_down)
+}
+
+fn takes_shortcut(key: VIRTUAL_KEY, is_down: bool) -> bool {
+    let number = key.0 as u32;
+    if !is_down {
+        if SHORTCUT_HELD.load(Relaxed) == number {
+            SHORTCUT_HELD.store(0, Relaxed);
+        }
+        return false;
+    }
+    if SHORTCUT_HELD.load(Relaxed) == number {
+        return true;
+    }
+    let changes_others = [
+        VK_CONTROL,
+        VK_LCONTROL,
+        VK_RCONTROL,
+        VK_MENU,
+        VK_LMENU,
+        VK_RMENU,
+        VK_SHIFT,
+        VK_LSHIFT,
+        VK_RSHIFT,
+        VK_LWIN,
+        VK_RWIN,
+    ];
+    if changes_others.contains(&key) {
+        return false;
+    }
+    let keys = Keys::held_with(key);
+    if RECORDING.load(Relaxed) {
+        if keys.is_shortcut() || key == VK_ESCAPE {
+            RECORDING.store(false, Relaxed);
+            let is_new = keys.is_shortcut();
+            tell(RECORDED, if is_new { keys.packed() } else { 0 });
+        }
+    } else {
+        let shortcuts = SHORTCUTS.lock().unwrap();
+        let Some(index) = shortcuts.iter().position(|known| *known == keys) else {
+            return false;
+        };
+        tell(SHORTCUT, index);
+    }
+    SHORTCUT_HELD.store(number, Relaxed);
+    USED.store(true, Relaxed);
+    // A lone Alt would open the menu of the window and a lone Windows key Start.
+    system::press(&[system::UNUSED_KEY]);
+    true
 }
 
 fn takes_volume(key: VIRTUAL_KEY) -> bool {
@@ -173,4 +336,20 @@ pub fn tell(message: u32, value: usize) {
     let thread = MAIN_THREAD.load(Relaxed);
     unsafe { PostThreadMessageW(thread, message, WPARAM(value), LPARAM(0)) }
         .expect("the main loop is gone");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keys_survive_the_way_through_a_message() {
+        let keys = Keys {
+            shift: true,
+            ..Keys::control_alt(VK_M)
+        };
+        assert_eq!(Keys::unpacked(keys.packed()), Some(keys));
+        assert_eq!(keys.name(), "Ctrl + Alt + Shift + M");
+        assert_eq!(Keys::unpacked(0), None);
+    }
 }

@@ -2,6 +2,7 @@
 //! Every call can fail when the device is unplugged at that moment.
 
 use crate::lang::t;
+use crate::routes;
 use crate::windows_list::process_path;
 use std::path::Path;
 use std::ptr::null;
@@ -24,6 +25,8 @@ pub struct AppVolume {
     /// Program file, empty for system sounds.
     pub path: String,
     pub level: f32,
+    /// The output chosen for it, None when it follows Windows.
+    pub output: Option<String>,
 }
 
 /// Speakers, headphones and similar.
@@ -166,10 +169,15 @@ fn name(device: &IMMDevice) -> Result<String> {
 /// One entry per program, even if it has more sounds open.
 pub fn apps() -> Result<Vec<AppVolume>> {
     let mut apps: Vec<AppVolume> = Vec::new();
-    for Session { name, path, volume } in sessions()? {
-        if !apps.iter().any(|app| app.name == name) {
-            let level = unsafe { volume.GetMasterVolume()? };
-            apps.push(AppVolume { name, path, level });
+    for session in sessions()? {
+        if !apps.iter().any(|app| app.name == session.name) {
+            apps.push(AppVolume {
+                level: unsafe { session.volume.GetMasterVolume()? },
+                // Without the choice in Windows it always follows it.
+                output: routes::of(session.process).ok().flatten(),
+                name: session.name,
+                path: session.path,
+            });
         }
     }
     apps.sort_by_key(|app| app.name.to_lowercase());
@@ -187,25 +195,44 @@ pub fn set_app_volume(name: &str, level: f32) -> Result<()> {
     Ok(())
 }
 
+/// Sends the program to another output, None lets it follow Windows.
+pub fn set_app_output(name: &str, output: Option<&str>) -> Result<()> {
+    for session in sessions()?.iter().filter(|session| session.name == name) {
+        routes::set(session.process, output)?;
+    }
+    Ok(())
+}
+
 struct Session {
     name: String,
     path: String,
+    process: u32,
     volume: ISimpleAudioVolume,
 }
 
 fn sessions() -> Result<Vec<Session>> {
     let mut sessions = Vec::new();
     unsafe {
-        let manager: IAudioSessionManager2 = device()?.Activate(CLSCTX_ALL, None)?;
-        let list = manager.GetSessionEnumerator()?;
-        for index in 0..list.GetCount()? {
-            let session: IAudioSessionControl2 = list.GetSession(index)?.cast()?;
-            if session.GetState()? == AudioSessionStateExpired {
-                continue;
-            }
-            if let Some((name, path)) = session_program(&session) {
-                let volume = session.cast()?;
-                sessions.push(Session { name, path, volume });
+        let devices: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
+        let devices = devices.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE)?;
+        // Programs can play through other outputs than the main one.
+        for index in 0..devices.GetCount()? {
+            let device = devices.Item(index)?;
+            let manager: IAudioSessionManager2 = device.Activate(CLSCTX_ALL, None)?;
+            let list = manager.GetSessionEnumerator()?;
+            for index in 0..list.GetCount()? {
+                let session: IAudioSessionControl2 = list.GetSession(index)?.cast()?;
+                if session.GetState()? == AudioSessionStateExpired {
+                    continue;
+                }
+                if let Some((name, path)) = session_program(&session) {
+                    sessions.push(Session {
+                        name,
+                        path,
+                        process: session.GetProcessId()?,
+                        volume: session.cast()?,
+                    });
+                }
             }
         }
     }

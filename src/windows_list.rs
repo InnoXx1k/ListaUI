@@ -93,6 +93,18 @@ pub fn activate(window: HWND) {
     system::bring_to_front(window);
 }
 
+pub fn is_on_top(window: HWND) -> bool {
+    let style = unsafe { GetWindowLongPtrW(window, GWL_EXSTYLE) } as u32;
+    WINDOW_EX_STYLE(style).contains(WS_EX_TOPMOST)
+}
+
+/// Fails for programs that run as administrator.
+pub fn keep_on_top(window: HWND, on: bool) -> Result<()> {
+    let place = if on { HWND_TOPMOST } else { HWND_NOTOPMOST };
+    let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS;
+    unsafe { SetWindowPos(window, Some(place), 0, 0, 0, 0, flags) }
+}
+
 /// Clicking the active window minimizes it, any other window comes to front.
 pub fn toggle(window: HWND) {
     if is_active(window) {

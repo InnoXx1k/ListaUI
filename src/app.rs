@@ -9,6 +9,7 @@ use crate::desktop::{self, Placement};
 use crate::dialogs::{Dialogs, Question};
 use crate::dragging::{self, Event};
 use crate::graphics::{self, Font, Graphics};
+use crate::keys::Keys;
 use crate::lang::{fill, t};
 use crate::live::Snowfall;
 use crate::media::{Command, Media};
@@ -23,9 +24,10 @@ use crate::quick::{Part, Quick};
 use crate::rates::Exchange;
 use crate::screens::{self, Screen};
 use crate::settings::{
-    Countdown, DesktopWidget, Meter, Placed, Profile, Settings, Side, WidgetLook,
+    Countdown, DesktopWidget, Does, Meter, Placed, Profile, Settings, Side, WidgetLook,
 };
 use crate::shelf::Shelf;
+use crate::sound::Output;
 use crate::spectrum::Spectrum;
 use crate::stats::Loads;
 use crate::status::Status;
@@ -42,8 +44,8 @@ use crate::wallpaper::{self, Motif, Wallpaper};
 use crate::weather::Forecast;
 use crate::windows_list::Window;
 use crate::{
-    autostart, calc, crash, jump_list, keyboard, keys, lang, network, share, sound, system, views,
-    window, windows_list,
+    autostart, calc, crash, jump_list, keyboard, keys, lang, network, privacy, share, sound,
+    system, views, window, windows_list,
 };
 use std::rc::Rc;
 use windows::Win32::Foundation::*;
@@ -221,6 +223,8 @@ impl App {
                 planner: Planner::load()?,
                 timer: None,
                 planned: None,
+                sensors: Vec::new(),
+                recording: None,
                 bin: Default::default(),
                 windows: Vec::new(),
                 notifications: Default::default(),
@@ -351,6 +355,7 @@ impl App {
         self.polls += 1;
         if reading {
             self.model.status = Status::read(&mut self.loads, &self.media)?;
+            self.model.sensors = privacy::read(&self.model.installed.apps);
             self.read_usage()?;
             self.follow_colors()?;
             self.follow_taskbar()?;
@@ -561,7 +566,15 @@ impl App {
 
     /// Shows the volume or brightness for a moment, on the screen with the pointer.
     fn indicate(&mut self, symbol: &'static str, value: f32) -> Result<()> {
-        let details = Details::Level { symbol, value };
+        self.show_indicator(Details::Level { symbol, value })
+    }
+
+    /// Tells what a shortcut has done.
+    fn say(&mut self, symbol: &'static str, text: String) -> Result<()> {
+        self.show_indicator(Details::Said { symbol, text })
+    }
+
+    fn show_indicator(&mut self, details: Details) -> Result<()> {
         if let Some((panel, polls)) = &mut self.indicator {
             *polls = INDICATOR_POLLS;
             panel.state.details = details;
@@ -576,6 +589,78 @@ impl App {
             self.indicator = Some((panel, INDICATOR_POLLS));
         }
         Ok(())
+    }
+
+    /// One of the shortcuts that the user has chosen.
+    fn press_shortcut(&mut self, index: usize) -> Result<()> {
+        // It may have been removed just now.
+        let Some(shortcut) = self.model.settings.shortcuts.get(index) else {
+            return Ok(());
+        };
+        let toggled = |part| self.model.quick.of(part).map(|on| !on);
+        match shortcut.does.clone() {
+            Does::Microphone => {
+                let Some(on) = toggled(Part::Microphone) else {
+                    return self.say("\u{EC54}", t("Počítač nemá mikrofon").into());
+                };
+                self.perform(Action::SetPart(Part::Microphone, on))?;
+                if on {
+                    self.say("\u{E720}", t("Mikrofon je zapnutý").into())
+                } else {
+                    self.say("\u{EC54}", t("Mikrofon je ztlumený").into())
+                }
+            }
+            Does::OnTop => {
+                let window = unsafe { GetForegroundWindow() };
+                if window.is_invalid() || !windows_list::belongs_on_bar(window) {
+                    return Ok(());
+                }
+                self.keep_on_top(window, !windows_list::is_on_top(window))
+            }
+            Does::Search => self.open_from_keyboard(Widget::Search),
+            Does::Quick => self.open_from_keyboard(Widget::Quick),
+            Does::Notifications => self.open_from_keyboard(Widget::Notifications),
+            Does::Picker => self.perform(Action::PickColor),
+            Does::Dark => match toggled(Part::Dark) {
+                Some(on) => self.perform(Action::SetPart(Part::Dark, on)),
+                None => Ok(()),
+            },
+            Does::Quiet => {
+                self.perform(Action::ToggleQuiet)?;
+                let name = views::notifications::quiet_name(&self.model);
+                if self.model.settings.is_quiet() {
+                    self.say("\u{E7ED}", name)
+                } else {
+                    self.say("\u{EA8F}", t("Oznámení zase vyskakují").into())
+                }
+            }
+            Does::Settings => self.perform(Action::OpenSettings),
+            Does::Open(app) => {
+                system::open(&app.path);
+                Ok(())
+            }
+        }
+    }
+
+    fn keep_on_top(&mut self, window: HWND, on: bool) -> Result<()> {
+        if let Err(error) = windows_list::keep_on_top(window, on) {
+            return self.notify_failure(&error);
+        }
+        if on {
+            self.say("\u{E840}", t("Okno zůstane navrchu").into())
+        } else {
+            self.say("\u{E77A}", t("Okno už není navrchu").into())
+        }
+    }
+
+    /// The user has pressed the keys for a shortcut.
+    fn take_keys(&mut self, keys: Option<Keys>) -> Result<()> {
+        if let (Some(does), Some(keys)) = (self.model.recording.take(), keys) {
+            self.model.settings.set_keys(does, Some(keys));
+            self.model.settings.save()?;
+            keys::enable(&self.model.settings);
+        }
+        self.rebuild_panel()
     }
 
     /// Fails only when the output was unplugged just now; then nothing shows.
@@ -1116,6 +1201,8 @@ impl App {
                 key @ (keys::VOLUME_UP | keys::VOLUME_DOWN | keys::MUTE) => {
                     self.press_volume_key(key)
                 }
+                keys::SHORTCUT => self.press_shortcut(msg.wParam.0),
+                keys::RECORDED => self.take_keys(Keys::unpacked(msg.wParam.0)),
                 keys::BRIGHTNESS => self.show_brightness(msg.wParam.0),
                 _ => Ok(()),
             };
@@ -1755,6 +1842,17 @@ impl App {
                 // Fails only if the device was unplugged just now.
                 let _ = sound::toggle_mute();
             }
+            Action::Record(does) => {
+                let again = self.model.recording.as_ref() == Some(&does);
+                self.model.recording = (!again).then_some(does);
+                keys::record(!again);
+            }
+            Action::ForgetKeys(does) => {
+                self.model.settings.set_keys(does, None);
+                self.model.settings.save()?;
+                keys::enable(&self.model.settings);
+            }
+            Action::ShowOutputs(app) => self.show_outputs(app)?,
             Action::Connect(profile) => network::connect(&profile),
             Action::Open(target) => system::open(&target),
             Action::Media(command) => self.media.send(command),
@@ -2379,6 +2477,8 @@ impl App {
                 let owner = bar.owner_of(window);
                 let mut rows = self.program_rows(self.program(&owner), &owner.id);
                 let windows = bar.windows_of(Kind::App(window)).to_vec();
+                let on_top = windows_list::is_on_top(window);
+                rows.push(Row::Choice(Choice::OnTop(window, !on_top)));
                 rows.push(Row::Choice(Choice::CloseWindows(windows)));
                 rows
             }
@@ -2417,6 +2517,7 @@ impl App {
             Switch::ShowSearch,
             Switch::ShowWeather,
             Switch::ShowKeyboard,
+            Switch::ShowPrivacy,
             Switch::ShowCorner,
         ];
         for switch in parts {
@@ -2472,6 +2573,30 @@ impl App {
         let place = Place::Above(button);
         let rows = ways.map(|way| Row::Choice(Choice::Leave(way)));
         self.open_menu(screen, rows.into(), place)
+    }
+
+    /// Outputs that the program can play through.
+    fn show_outputs(&mut self, app: String) -> Result<()> {
+        let Some(panel) = self.current().as_ref() else {
+            return Ok(());
+        };
+        let (Details::Sound { outputs, apps }, Some(button)) = (
+            &panel.state.details,
+            panel.place_of(&Action::ShowOutputs(app.clone())),
+        ) else {
+            return Ok(());
+        };
+        let chosen = apps.iter().find(|one| one.name == app);
+        let chosen = chosen.and_then(|one| one.output.clone());
+        let row = |output: Option<Output>| {
+            let used = output.as_ref().map(|output| &output.id) == chosen.as_ref();
+            let app = app.clone();
+            Row::Choice(Choice::Output { app, output, used })
+        };
+        let outputs = outputs.iter().cloned().map(Some);
+        let rows = std::iter::once(None).chain(outputs).map(row).collect();
+        let screen = panel.screen;
+        self.open_menu(screen, rows, Place::Above(button))
     }
 
     /// What the program offers, as on the Windows taskbar.
@@ -2585,6 +2710,14 @@ impl App {
             Choice::PinToStart(app) => settings.pinned.push(app),
             Choice::UnpinFromStart(app) => settings.pinned.retain(|pinned| *pinned != app),
             Choice::CloseWindows(windows) => windows.into_iter().for_each(windows_list::close),
+            Choice::OnTop(window, on) => return self.keep_on_top(window, on),
+            Choice::Output { app, output, .. } => {
+                sound::set_app_output(&app, output.as_ref().map(|output| output.id.as_str()))?;
+                for panel in self.panel.iter_mut().chain(&mut self.side) {
+                    panel.reload(&self.model)?;
+                }
+                return Ok(());
+            }
             Choice::Pause(pause) => return self.pause(pause),
             Choice::Silence { path, on } => {
                 if on {

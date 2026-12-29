@@ -3,6 +3,7 @@
 use crate::apps::App;
 use crate::calendar::Date;
 use crate::clipboard::now;
+use crate::keys::Keys;
 use crate::lang::{fill, t};
 use crate::style::{Own, Style};
 use crate::tint::Hue;
@@ -12,6 +13,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use windows::Win32::Foundation::E_FAIL;
+use windows::Win32::UI::Input::KeyboardAndMouse::{VK_M, VK_T};
 use windows::core::{Error, Result};
 
 const FILE: &str = "settings.json";
@@ -284,6 +286,28 @@ pub enum Speed {
     Fast,
 }
 
+/// What our own shortcuts do.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub enum Does {
+    Microphone,
+    /// Keeps the active window above the others.
+    OnTop,
+    Search,
+    Quick,
+    Notifications,
+    Picker,
+    Dark,
+    Quiet,
+    Settings,
+    Open(App),
+}
+
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub struct Shortcut {
+    pub keys: Keys,
+    pub does: Does,
+}
+
 /// A named set of icons and widgets.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Profile {
@@ -328,6 +352,9 @@ pub struct Settings {
     pub show_keyboard: bool,
     /// The end of the bar shows the desktop, as in Windows.
     pub show_corner: bool,
+    /// Who uses the microphone or the camera.
+    pub show_privacy: bool,
+    pub shortcuts: Vec<Shortcut>,
     /// Parts of the quick settings with a button on the bar.
     pub tiles: Vec<Tile>,
     /// What the quick settings show.
@@ -428,6 +455,17 @@ impl Default for Settings {
             show_meters: true,
             show_keyboard: true,
             show_corner: true,
+            show_privacy: true,
+            shortcuts: vec![
+                Shortcut {
+                    keys: Keys::control_alt(VK_M),
+                    does: Does::Microphone,
+                },
+                Shortcut {
+                    keys: Keys::control_alt(VK_T),
+                    does: Does::OnTop,
+                },
+            ],
             tiles: vec![Tile::Bin, Tile::Clipboard, Tile::Sound, Tile::Battery],
             news: 0,
             quick_tiles: Tile::ALL[..12].to_vec(),
@@ -511,6 +549,19 @@ impl Settings {
         placed.for_each(|placed| change(&mut placed.look));
     }
 
+    pub fn keys_of(&self, does: &Does) -> Option<Keys> {
+        let mut shortcuts = self.shortcuts.iter();
+        let shortcut = shortcuts.find(|shortcut| shortcut.does == *does);
+        shortcut.map(|shortcut| shortcut.keys)
+    }
+
+    /// The same keys cannot do two things, the new one wins.
+    pub fn set_keys(&mut self, does: Does, keys: Option<Keys>) {
+        let shortcuts = &mut self.shortcuts;
+        shortcuts.retain(|known| known.does != does && Some(known.keys) != keys);
+        shortcuts.extend(keys.map(|keys| Shortcut { keys, does }));
+    }
+
     pub fn is_quiet(&self) -> bool {
         self.quiet_until.is_some_and(|until| now() < until)
     }
@@ -542,6 +593,7 @@ impl Settings {
             pinned: old.pinned,
             bar_pins: old.bar_pins,
             tray_pins: old.tray_pins,
+            shortcuts: old.shortcuts,
             profiles: old.profiles,
             profile: old.profile,
             desktop: old.desktop,

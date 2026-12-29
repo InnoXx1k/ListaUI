@@ -5,9 +5,10 @@ use crate::bar::Slot;
 use crate::clipboard::Entry;
 use crate::notifications::Notifications;
 use crate::planner::{Planned, Planner, Timer};
+use crate::privacy::Use;
 use crate::processes::Usage;
 use crate::rates::Rates;
-use crate::settings::Settings;
+use crate::settings::{Does, Settings};
 use crate::shelf::Shelf;
 use crate::status::Status;
 use crate::taskband::Mark;
@@ -31,6 +32,10 @@ pub struct Model {
     pub timer: Option<Timer>,
     /// Turning the computer off that was ordered ahead.
     pub planned: Option<Planned>,
+    /// Programs that listen or watch.
+    pub sensors: Vec<Use>,
+    /// The shortcut that waits for its keys.
+    pub recording: Option<Does>,
     /// How much is in the recycle bin.
     pub bin: bin::Content,
     /// Open windows for the search, read when it opens.

@@ -8,6 +8,7 @@ pub mod extras;
 mod home;
 pub mod menu;
 pub mod notifications;
+pub mod privacy;
 pub mod quick;
 pub mod search;
 pub mod settings;
@@ -31,7 +32,7 @@ use crate::network::Networks;
 use crate::notifications::Notification;
 use crate::quick::Part;
 use crate::settings::{
-    Bars, DesktopWidget, Dock, Edge, Language, Live, Meter, Settings, Speed, Theme, Tile,
+    Bars, DesktopWidget, Dock, Does, Edge, Language, Live, Meter, Settings, Speed, Theme, Tile,
 };
 use crate::sound::{AppVolume, Output};
 use crate::status::Status;
@@ -60,6 +61,11 @@ pub enum Action {
     /// Plays through another device.
     UseOutput(String),
     ToggleMute,
+    /// Opens the outputs that the program can play through.
+    ShowOutputs(String),
+    /// The next pressed keys will do this.
+    Record(Does),
+    ForgetKeys(Does),
     Brightness,
     SetPart(Part, bool),
     SetRate(u32),
@@ -189,6 +195,7 @@ pub enum Switch {
     ShowMeters,
     ShowKeyboard,
     ShowCorner,
+    ShowPrivacy,
     Badges,
     TakeKeys,
     Update,
@@ -218,6 +225,7 @@ impl Switch {
             Switch::ShowMeters => &mut settings.show_meters,
             Switch::ShowKeyboard => &mut settings.show_keyboard,
             Switch::ShowCorner => &mut settings.show_corner,
+            Switch::ShowPrivacy => &mut settings.show_privacy,
             Switch::Badges => &mut settings.badges,
             Switch::TakeKeys => &mut settings.take_keys,
             Switch::Update => &mut settings.update,
@@ -321,6 +329,7 @@ pub enum Page {
     Notifications,
     Desktop,
     Profiles,
+    Shortcuts,
     System,
     About,
 }
@@ -588,6 +597,11 @@ pub enum Details {
         symbol: &'static str,
         value: f32,
     },
+    /// What a shortcut has just done.
+    Said {
+        symbol: &'static str,
+        text: String,
+    },
     /// Windows of one button and the size of the screen.
     Preview {
         windows: Vec<Window>,
@@ -685,6 +699,8 @@ pub fn build(widget: Widget, model: &Model, state: &State) -> View {
         (Widget::Notice, Details::Notice(text)) => notice(&mut view, text),
         (Widget::Notice, Details::UpdateReady(version)) => update_ready(&mut view, version),
         (Widget::Indicator, Details::Level { symbol, value }) => return level(symbol, *value),
+        (Widget::Indicator, Details::Said { symbol, text }) => return said(symbol, text),
+        (Widget::Privacy, _) => privacy::privacy(&mut view, model),
         (Widget::Preview, Details::Preview { windows, space }) => {
             return windows::preview(windows, *space);
         }
@@ -855,8 +871,14 @@ fn sound(view: &mut View, status: &Status, outputs: &[Output], apps: &[AppVolume
         view.icon(place, &app.path, &app.name);
         let left = EDGE + 52.0;
         let width = INNER - 64.0;
-        let place = area(left, top + 6.0, width, 18.0);
+        let place = area(left, top + 6.0, width - 40.0, 18.0);
         view.text(place, &app.name, (Font::Normal, Align::Left), 0.9);
+        if outputs.len() > 1 {
+            let place = area(EDGE + INNER - 40.0, top + 5.0, 30.0, 22.0);
+            let choose = Action::ShowOutputs(app.name.clone());
+            let own = app.output.is_some();
+            view.button(place, "\u{E7F5}", Font::SmallSymbol, own, choose);
+        }
         let look = Look::Slider {
             symbol: "",
             value: app.level,
@@ -886,6 +908,20 @@ fn level(symbol: &'static str, value: f32) -> View {
     let text = format!("{} %", (value * 100.0).round());
     let place = area(196.0, 0.0, 40.0, 52.0);
     view.text(place, &text, (Font::Strong, Align::Right), 1.0);
+    view
+}
+
+/// The same place for what a shortcut has done.
+fn said(symbol: &str, text: &str) -> View {
+    let mut view = View {
+        width: 290.0,
+        height: 52.0,
+        ..Default::default()
+    };
+    let style = (Font::Symbol, Align::Center);
+    view.text(area(10.0, 0.0, 36.0, 52.0), symbol, style, 1.0);
+    let place = area(54.0, 0.0, 224.0, 52.0);
+    view.text(place, text, (Font::Strong, Align::Left), 1.0);
     view
 }
 

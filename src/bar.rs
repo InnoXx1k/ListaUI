@@ -6,6 +6,7 @@ use crate::apps::{App, Owner};
 use crate::calendar;
 use crate::graphics::{Align, Area, Bitmap, Color, Font, Graphics, Surface, area, rgba};
 use crate::model::Model;
+use crate::privacy::Sensor;
 use crate::screens::Screen;
 use crate::settings::{DesktopWidget, Dock, Edge, Meter, Settings, Speed, Tile};
 use crate::status::Status;
@@ -75,6 +76,8 @@ pub enum Widget {
     Shelf,
     /// The recycle bin.
     Bin,
+    /// Who uses the microphone or the camera.
+    Privacy,
     /// Language of the keyboard.
     Keyboard,
     /// The end of the bar, shows the desktop.
@@ -143,6 +146,7 @@ impl Kind {
                 (
                     Widget::Quick
                     | Widget::Bin
+                    | Widget::Privacy
                     | Widget::Sound
                     | Widget::Clipboard
                     | Widget::Shelf
@@ -1157,6 +1161,17 @@ impl Bar {
                 let code = model.keyboard.as_deref().unwrap_or_default();
                 self.text(code, centered(Font::Strong), place, opacity)?;
             }
+            Kind::Widget(Widget::Privacy) => {
+                // Being watched matters more.
+                let camera = model
+                    .sensors
+                    .iter()
+                    .find(|one| one.sensor == Sensor::Camera);
+                if let Some(one) = camera.or(model.sensors.first()) {
+                    self.symbol(views::privacy::symbol(one.sensor), place, opacity)?;
+                    self.underline(middle, 10.0, rgba(0xF2913D, 1.0), opacity);
+                }
+            }
             Kind::Widget(Widget::Shelf) => self.symbol("\u{E7B8}", place, opacity)?,
             Kind::Widget(Widget::Tray) => {
                 // Points away from the edge, where the panel opens.
@@ -1385,6 +1400,9 @@ fn without_windows(kind: Kind) -> Wanted {
 fn last_island(model: &Model) -> Vec<Kind> {
     let settings = &model.settings;
     let mut last = Vec::new();
+    if settings.show_privacy && !model.sensors.is_empty() {
+        last.push(Kind::Widget(Widget::Privacy));
+    }
     if model.shelf.is_shown() {
         last.push(Kind::Widget(Widget::Shelf));
     }

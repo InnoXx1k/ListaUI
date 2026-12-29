@@ -10,6 +10,7 @@ use crate::jump_list::Entry;
 use crate::lang::t;
 use crate::model::Model;
 use crate::settings::{DesktopWidget, Meter, Side, Tile};
+use crate::sound::Output;
 use crate::system::Leave;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Input::KeyboardAndMouse::VK_RETURN;
@@ -32,6 +33,14 @@ pub enum Choice {
     PinToStart(App),
     UnpinFromStart(App),
     CloseWindows(Vec<HWND>),
+    /// Above all other windows, or as usual again.
+    OnTop(HWND, bool),
+    /// Where the program plays, None follows Windows.
+    Output {
+        app: String,
+        output: Option<Output>,
+        used: bool,
+    },
     Pause(Pause),
     /// Stops or allows banners of the program with this path.
     Silence {
@@ -112,6 +121,13 @@ impl Choice {
             Choice::CloseWindows(windows) if windows.len() > 1 => {
                 ("\u{E8BB}", t("Zavřít všechna okna"))
             }
+            Choice::OnTop(_, true) => ("\u{E840}", t("Držet vždy navrchu")),
+            Choice::OnTop(_, false) => ("\u{E77A}", t("Nedržet navrchu")),
+            Choice::Output { output, used, .. } => {
+                let name = output.as_ref().map(|output| output.name.as_str());
+                let symbol = if *used { "\u{E73E}" } else { "" };
+                (symbol, name.unwrap_or(t("Podle Windows")))
+            }
             Choice::CloseWindows(_) => ("\u{E8BB}", t("Zavřít okno")),
             Choice::Pause(pause) => match pause {
                 Pause::Hour => ("\u{E916}", t("Na hodinu")),
@@ -170,6 +186,8 @@ fn part_name(switch: Switch, on: bool) -> &'static str {
         (Switch::ShowWeather, false) => t("Ukázat počasí"),
         (Switch::ShowKeyboard, true) => t("Skrýt jazyk klávesnice"),
         (Switch::ShowKeyboard, false) => t("Ukázat jazyk klávesnice"),
+        (Switch::ShowPrivacy, true) => t("Skrýt mikrofon a kameru"),
+        (Switch::ShowPrivacy, false) => t("Ukázat mikrofon a kameru"),
         (Switch::ShowCorner, true) => t("Vypnout roh s plochou"),
         (Switch::ShowCorner, false) => t("Zapnout roh s plochou"),
         // The rest is only in the settings.
@@ -222,6 +240,7 @@ pub fn part_rows(kind: Option<Kind>, model: &Model) -> Vec<Row> {
                 Choice::RemoveTile(Tile::Battery),
             ],
             Widget::Tray => vec![Choice::ChooseTrayIcons],
+            Widget::Privacy => vec![hide(Switch::ShowPrivacy)],
             Widget::Shelf => vec![Choice::ClearShelf],
             Widget::Bin => {
                 let open = page("\u{E8B7}", "Otevřít koš", bin::FOLDER);

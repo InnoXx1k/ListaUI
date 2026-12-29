@@ -1152,3 +1152,59 @@ Co je v koši a kolik to zabírá. Soubory do něj můžeš přetáhnout.
 What is in the bin and how much space it takes. You can drag files into it.
 Zapnuto
 On
+Mikrofon a kamera
+Microphone and camera
+Teď je nic nepoužívá
+Nothing uses them now
+Ztlumit mikrofon
+Mute the microphone
+Zapnout mikrofon
+Unmute the microphone
+Kdo smí mikrofon
+Microphone access
+Kdo smí kameru
+Camera access
+Držet vždy navrchu
+Always on top
+Nedržet navrchu
+Not on top any more
+Podle Windows
+Same as Windows
+Skrýt mikrofon a kameru
+Hide microphone and camera
+Ukázat mikrofon a kameru
+Show microphone and camera
+Něco používá mikrofon nebo kameru
+Something uses the microphone or camera
+Kde aplikace hraje
+Where the app plays
+Zrušit zkratku
+Remove the shortcut
+Počítač nemá mikrofon
+This computer has no microphone
+Mikrofon je zapnutý
+The microphone is on
+Mikrofon je ztlumený
+The microphone is muted
+Oznámení zase vyskakují
+Notifications pop up again
+Okno zůstane navrchu
+The window stays on top
+Okno už není navrchu
+The window is no longer on top
+Zkratky
+Shortcuts
+Klikni na tlačítko a zmáčkni klávesy. Esc to zruší.
+Click a button and press the keys. Esc cancels it.
+Ztlumit nebo zapnout mikrofon
+Mute or unmute the microphone
+Držet okno vždy navrchu
+Keep the window on top
+Světlý nebo tmavý režim
+Light or dark mode
+Připnuté aplikace
+Pinned apps
+Zmáčkni klávesy…
+Press the keys…
+Nastavit
+Set
