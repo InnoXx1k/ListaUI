@@ -3,7 +3,7 @@
 use crate::bar::{self, Animated, Widget};
 use crate::battery;
 use crate::brightness::Brightness;
-use crate::canvas::{Canvas, NUMBER};
+use crate::canvas::Canvas;
 use crate::graphics::Graphics;
 use crate::model::Model;
 use crate::screens::Screen;
@@ -524,29 +524,21 @@ impl Panel {
 
     /// Moves a slider to the pointer and applies its value.
     fn slide(&mut self, action: &Action, (x, _): (i32, i32), brightness: &Brightness) {
-        let x = x as f32 / self.screen.scale;
-        for item in &mut self.canvas.view.items {
-            if item.action.as_ref() == Some(action)
-                && let Look::Slider { value, .. } = &mut item.look
-            {
-                let width = item.area.right - item.area.left - NUMBER;
-                *value = ((x - item.area.left) / width).clamp(0.0, 1.0);
-                // Fails only if the device was unplugged just now.
-                let _ = match action {
-                    Action::AppVolume(name) => sound::set_app_volume(name, *value),
-                    Action::Brightness => {
-                        // Zero would turn some displays off.
-                        *value = value.max(0.01);
-                        brightness.set((*value * 100.0).round() as u8);
-                        Ok(())
-                    }
-                    // The app then changes the setting.
-                    Action::Slide(_) => Ok(()),
-                    _ => sound::set_volume(*value),
-                };
-                self.canvas.dirty = true;
+        let Some(value) = self.canvas.slide_to(action, x) else {
+            return;
+        };
+        // Fails only if the device was unplugged just now.
+        let _ = match action {
+            Action::AppVolume(name) => sound::set_app_volume(name, value),
+            Action::Brightness => {
+                // Zero would turn some displays off.
+                brightness.set((value * 100.0).round().max(1.0) as u8);
+                Ok(())
             }
-        }
+            // The app then changes the setting.
+            Action::Slide(_) => Ok(()),
+            _ => sound::set_volume(value),
+        };
     }
 }
 

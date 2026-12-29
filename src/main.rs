@@ -21,6 +21,7 @@ mod focus;
 mod gpu;
 mod graphics;
 mod http;
+mod island;
 mod jump_list;
 mod keyboard;
 mod keys;

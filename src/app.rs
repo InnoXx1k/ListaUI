@@ -9,6 +9,7 @@ use crate::desktop::{self, Placement};
 use crate::dialogs::{Dialogs, Question};
 use crate::dragging::{self, Event};
 use crate::graphics::{self, Font, Graphics};
+use crate::island::{self, Island, Shown, Topics};
 use crate::keys::Keys;
 use crate::lang::{fill, t};
 use crate::live::Snowfall;
@@ -24,7 +25,8 @@ use crate::quick::{Part, Quick};
 use crate::rates::Exchange;
 use crate::screens::{self, Screen};
 use crate::settings::{
-    Countdown, DesktopWidget, Does, Meter, Placed, Profile, Settings, Side, WidgetLook,
+    Countdown, DesktopWidget, Does, IslandPlace, Meter, Placed, Profile, Settings, Side, Topic,
+    WidgetLook,
 };
 use crate::shelf::Shelf;
 use crate::sound::Output;
@@ -37,7 +39,7 @@ use crate::taskbar_pins;
 use crate::tint::{CoverTint, Tint};
 use crate::tray::{self, Click, Tray};
 use crate::update::{Update, Updates};
-use crate::views::menu::{Choice, Row, part_rows, pauses};
+use crate::views::menu::{Choice, Row, island_rows, part_rows, pauses};
 use crate::views::notifications::Pause;
 use crate::views::{Action, Details, Page, Slide, State, Switch, Tab, quick, search, tips};
 use crate::wallpaper::{self, Motif, Wallpaper};
@@ -119,6 +121,13 @@ pub struct App {
     frames: u32,
     screens: Vec<Screen>,
     bars: Vec<Bar>,
+    /// One above each bar, none when it is turned off.
+    islands: Vec<Island>,
+    topics: Topics,
+    /// A window dropped into the island and the frames until it gets small.
+    dropped: Option<(HWND, u32)>,
+    /// The user holds it over the island.
+    held_window: Option<HWND>,
     widgets: Vec<desktop::Widget>,
     panel: Option<Panel>,
     /// List next to the panel, opened by an arrow in it.
@@ -267,6 +276,10 @@ impl App {
             frames: 0,
             screens: Vec::new(),
             bars: Vec::new(),
+            islands: Vec::new(),
+            topics: Topics::default(),
+            dropped: None,
+            held_window: None,
             widgets: Vec::new(),
             panel: None,
             side: None,
@@ -391,6 +404,7 @@ impl App {
         self.follow_time()?;
         self.follow_updates()?;
         let changed = self.model != before;
+        self.follow_island()?;
 
         let windows = windows_list::open_windows()?;
         for bar in &mut self.bars {
@@ -416,6 +430,175 @@ impl App {
             } else if changed {
                 panel.rebuild(&self.model)?;
             }
+        }
+        Ok(())
+    }
+
+    fn follow_island(&mut self) -> Result<()> {
+        if self.model.settings.island == IslandPlace::Off {
+            return Ok(());
+        }
+        for island in &self.islands {
+            island.keep(&mut self.topics);
+        }
+        self.topics.follow(&self.model);
+        self.update_islands()
+    }
+
+    fn update_islands(&mut self) -> Result<()> {
+        for (island, bar) in self.islands.iter_mut().zip(&mut self.bars) {
+            let covered = self.gaming || system::is_covered(&island.screen);
+            let length = island.update(&self.topics, &self.model, covered)?;
+            bar.make_room(length);
+        }
+        Ok(())
+    }
+
+    /// Shows something in the island for a moment. Returns false when it is
+    /// turned off, does not show this or cannot be seen.
+    fn show_in_island(&mut self, topic: Topic, shown: Shown, polls: u32) -> Result<bool> {
+        let visible = self.islands.iter().any(Island::is_visible);
+        if !self.model.settings.island_shows(topic) || !visible {
+            return Ok(false);
+        }
+        self.topics.flash(shown, polls);
+        self.update_islands()?;
+        Ok(true)
+    }
+
+    /// A window dropped into the island gets small.
+    fn follow_moved_window(&mut self) -> Result<()> {
+        /// Windows needs a moment to finish the move.
+        const FRAMES: u32 = 8;
+        if self.islands.is_empty() {
+            return Ok(());
+        }
+        if let Some((window, frames)) = &mut self.dropped {
+            *frames -= 1;
+            if *frames == 0 {
+                let window = *window;
+                self.dropped = None;
+                return self.put_in_corner(window);
+            }
+            return Ok(());
+        }
+        let moved = island::moved_window().filter(|window| windows_list::belongs_on_bar(*window));
+        let cursor = system::cursor();
+        let near = moved.is_some()
+            && cursor.is_some_and(|at| self.islands.iter().any(|island| island.is_near(at)));
+        if near == self.topics.catches {
+            self.held_window = moved.or(self.held_window).filter(|_| near);
+            return Ok(());
+        }
+        self.topics.catches = near;
+        if moved.is_none() {
+            self.dropped = self.held_window.take().map(|window| (window, FRAMES));
+        }
+        self.held_window = moved;
+        self.update_islands()
+    }
+
+    fn put_in_corner(&mut self, window: HWND) -> Result<()> {
+        self.leave_corner()?;
+        let settings = &self.model.settings;
+        let mut screens = self.screens.iter();
+        let Some(screen) = screens.find(|screen| screen.contains_window(window)) else {
+            return Ok(());
+        };
+        let free = bar::free_space(screen, settings.dock());
+        match island::put_in_corner(window, free) {
+            Ok(size) => {
+                self.topics.corner = Some((window, size));
+                self.follow_island()
+            }
+            Err(error) => self.notify_failure(&error),
+        }
+    }
+
+    /// The small window gets its size back.
+    fn leave_corner(&mut self) -> Result<()> {
+        let Some((window, size)) = self.topics.corner.take() else {
+            return Ok(());
+        };
+        let mut screens = self.screens.iter();
+        if let Some(screen) = screens.find(|screen| screen.contains_window(window)) {
+            let free = bar::free_space(screen, self.model.settings.dock());
+            island::take_from_corner(window, size, free)?;
+        }
+        self.follow_island()
+    }
+
+    fn handle_island(&mut self, index: usize, msg: &MSG) -> Result<()> {
+        let island = &mut self.islands[index];
+        let point = point(msg.lParam);
+        if island.is_second(msg.hwnd) {
+            if msg.message == WM_LBUTTONUP {
+                self.topics.bring_second();
+                return self.update_islands();
+            }
+            if msg.message != WM_RBUTTONUP {
+                return Ok(());
+            }
+        }
+        let volume = match msg.message {
+            WM_MOUSEMOVE => island.mouse_move(point),
+            WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => island.mouse_down(point),
+            _ => None,
+        };
+        if let Some(volume) = volume {
+            // Fails only if the device was unplugged just now.
+            let _ = sound::set_volume(volume);
+        }
+        match msg.message {
+            WM_MOUSELEAVE => island.mouse_leave(),
+            WM_LBUTTONUP => {
+                let action = island.mouse_up(point);
+                if matches!(
+                    action,
+                    Some(Action::OpenNotification(_) | Action::HideBanner(_) | Action::Close)
+                ) {
+                    self.topics.end_flash();
+                }
+                if matches!(
+                    action,
+                    Some(
+                        Action::OpenNotification(_)
+                            | Action::HideBanner(_)
+                            | Action::Close
+                            | Action::Timer(_)
+                            | Action::StopTimer
+                            | Action::CancelLeaving
+                            | Action::LeaveCorner
+                            | Action::CloseWindow(_)
+                            | Action::ShowWindow(_)
+                    )
+                ) {
+                    island.close();
+                }
+                self.close_passing_panels();
+                // Closing is all that this one does.
+                if let Some(action) = action.filter(|action| *action != Action::Close) {
+                    self.perform(action)?;
+                }
+                self.follow_island()?;
+            }
+            WM_MBUTTONUP => self.perform(Action::Media(Command::PlayPause))?,
+            WM_MOUSEWHEEL => {
+                self.change_volume((msg.wParam.0 >> 16) as i16);
+                self.show_volume()?;
+            }
+            WM_RBUTTONUP => {
+                let (screen, place) = (island.screen, island.rect());
+                let mut rows = island_rows(&self.model.settings);
+                rows.push(Row::Line);
+                rows.push(Row::Choice(Choice::Settings));
+                self.close_passing_panels();
+                let screens = &mut self.screens.iter();
+                if let Some(&screen) = screens.find(|one| one.monitor == screen.monitor) {
+                    self.open_menu(screen, rows, Place::Above(place))?;
+                }
+            }
+            _ => {}
         }
         Ok(())
     }
@@ -493,7 +676,11 @@ impl App {
     fn follow_time(&mut self) -> Result<()> {
         if self.model.timer.as_mut().is_some_and(Timer::tick) {
             self.model.timer = None;
-            self.notify(t("Čas vypršel").into())?;
+            if self.show_in_island(Topic::Timer, Shown::TimeUp, NOTICE_POLLS)? {
+                system::sound_alert();
+            } else {
+                self.notify(t("Čas vypršel").into())?;
+            }
         }
         if let Some(event) = self.model.planner.starting() {
             self.model.planner.save()?;
@@ -575,6 +762,20 @@ impl App {
     }
 
     fn show_indicator(&mut self, details: Details) -> Result<()> {
+        let shown = match &details {
+            Details::Level { symbol, value } => Shown::Level {
+                symbol,
+                value: *value,
+            },
+            Details::Said { symbol, text } => Shown::Said {
+                symbol,
+                text: text.clone(),
+            },
+            _ => unreachable!("the indicator shows a level or a text"),
+        };
+        if self.show_in_island(Topic::Volume, shown, INDICATOR_POLLS)? {
+            return Ok(());
+        }
         if let Some((panel, polls)) = &mut self.indicator {
             *polls = INDICATOR_POLLS;
             panel.state.details = details;
@@ -674,6 +875,10 @@ impl App {
             _ => sound::toggle_mute(),
         };
         self.model.status.volume = sound::volume().ok();
+        self.show_volume()
+    }
+
+    fn show_volume(&mut self) -> Result<()> {
         match self.model.status.volume {
             Some(volume) if volume.muted => self.indicate("\u{E74F}", volume.level),
             Some(volume) => self.indicate("\u{E767}", volume.level),
@@ -773,6 +978,10 @@ impl App {
     }
 
     fn show_banners(&mut self, mut banners: Vec<Notification>) -> Result<()> {
+        let shown = Shown::News(banners[0].clone());
+        if self.show_in_island(Topic::Notification, shown, BANNER_POLLS)? {
+            return Ok(());
+        }
         if let Some((panel, polls)) = &mut self.banner {
             banners.append(&mut banners_in(panel).to_vec());
             banners.truncate(MOST_BANNERS);
@@ -796,6 +1005,9 @@ impl App {
 
     /// Closes the banners that fail the test.
     fn keep_banners(&mut self, stays: impl Fn(&Notification) -> bool) -> Result<()> {
+        if self.topics.news().is_some_and(|one| !stays(one)) {
+            self.topics.end_flash();
+        }
         if let Some((panel, _)) = &mut self.banner {
             let mut banners = banners_in(panel).to_vec();
             banners.retain(stays);
@@ -1038,6 +1250,7 @@ impl App {
             .use_palette(graphics::palette(settings, hue, cover)?)?
         {
             self.bars.iter_mut().for_each(Bar::refresh);
+            self.islands.iter_mut().for_each(Island::refresh);
             self.widgets.iter_mut().for_each(desktop::Widget::refresh);
             let panels = self.panel.iter_mut().chain(&mut self.side);
             panels.chain(&mut self.menu).for_each(Panel::refresh);
@@ -1072,6 +1285,7 @@ impl App {
             system::hide_windows_indicator();
         }
         if !self.gaming {
+            self.follow_moved_window()?;
             self.animate_bars()?;
             self.follow_preview()?;
         }
@@ -1141,12 +1355,27 @@ impl App {
     }
 
     fn animate_bars(&mut self) -> Result<()> {
-        for bar in &mut self.bars {
+        for (index, bar) in self.bars.iter_mut().enumerate() {
             let preview = self.preview.iter().map(|preview| &preview.panel);
             let panels = self.panel.iter().chain(&self.side);
             let mut opened = panels.chain(&self.menu).chain(preview);
-            let in_use = opened.any(|panel| panel.keeps_bar(&bar.screen));
+            let island = self.islands.get(index);
+            let in_use = opened.any(|panel| panel.keeps_bar(&bar.screen))
+                || island.is_some_and(Island::holds_bar);
             bar.animate(&self.model, in_use)?;
+        }
+        let clicks = self.menu.is_none();
+        let closed = self
+            .islands
+            .iter_mut()
+            .filter(|_| clicks)
+            .fold(false, |closed, island| island.close_when_left() | closed);
+        if closed {
+            self.update_islands()?;
+        }
+        for (island, bar) in self.islands.iter_mut().zip(&self.bars) {
+            let slot = bar.place_of(Kind::Widget(Widget::Island));
+            island.animate(slot, bar.hidden(), &self.topics, &self.model)?;
         }
         // The bars of the music widget move with every second frame.
         self.frames = self.frames.wrapping_add(1);
@@ -1261,7 +1490,9 @@ impl App {
             self.double_click = false;
             self.menu = None;
         }
-        if let Some(index) = self.bars.iter().position(|bar| bar.hwnd == msg.hwnd) {
+        if let Some(index) = self.islands.iter().position(|one| one.owns(msg.hwnd)) {
+            self.handle_island(index, msg)
+        } else if let Some(index) = self.bars.iter().position(|bar| bar.hwnd == msg.hwnd) {
             self.handle_bar(index, msg)
         } else if self.panels().any(|panel| panel.hwnd == msg.hwnd) {
             self.in_side = self.side.as_ref().is_some_and(|p| p.hwnd == msg.hwnd);
@@ -1969,6 +2200,33 @@ impl App {
                 }
             }
             Action::StopTimer => self.model.timer = None,
+            Action::PauseTimer => {
+                if let Some(timer) = &mut self.model.timer {
+                    timer.pause();
+                }
+            }
+            Action::AddMinute => {
+                if let Some(timer) = &mut self.model.timer {
+                    timer.add_minute();
+                }
+            }
+            Action::LeaveCorner => self.leave_corner()?,
+            Action::ShowTopic(topic) => {
+                let hides = &mut self.model.settings.island_hides;
+                if hides.contains(&topic) {
+                    hides.retain(|one| *one != topic);
+                } else {
+                    hides.push(topic);
+                }
+                self.model.settings.save()?;
+                self.follow_island()?;
+            }
+            Action::SetIsland(place) => {
+                self.model.settings.island = place;
+                self.model.settings.save()?;
+                self.topics.end_flash();
+                self.rebuild_bars()?;
+            }
             Action::Timer(minutes) => {
                 self.close_panels();
                 self.model.timer = Some(Timer::start(minutes as u64));
@@ -2343,12 +2601,21 @@ impl App {
     fn rebuild_bars(&mut self) -> Result<()> {
         self.tip = None;
         self.preview = None;
+        // They belong to the bars.
+        self.islands.clear();
         self.bars.clear();
         for &screen in &self.screens {
             let graphics = self.graphics.clone();
             self.bars
                 .push(Bar::new(graphics, screen, &self.model.settings)?);
         }
+        if self.model.settings.island != IslandPlace::Off {
+            for bar in &self.bars {
+                let island = Island::new(&self.graphics, bar, &self.model)?;
+                self.islands.push(island);
+            }
+        }
+        self.update_islands()?;
         // Without this the bar would blink.
         let windows = windows_list::open_windows()?;
         for bar in &mut self.bars {
@@ -2384,6 +2651,7 @@ impl App {
         self.close_panels();
         // They wait in the list and must not cover the panel.
         self.banner = None;
+        self.islands.iter_mut().for_each(Island::close);
         self.panel = Some(self.new_panel(screen, widget, place)?);
         Ok(())
     }
@@ -2511,6 +2779,9 @@ impl App {
         let settings = &self.model.settings;
         let mut rows = Vec::new();
         // Hidden parts must be easy to bring back.
+        if settings.island == IslandPlace::Off {
+            rows.push(Row::Choice(Choice::Island(IslandPlace::Bar)));
+        }
         let parts = [
             Switch::ShowMeters,
             Switch::ShowMusic,
@@ -2521,7 +2792,9 @@ impl App {
             Switch::ShowCorner,
         ];
         for switch in parts {
-            if !*switch.of(&mut settings.clone()) {
+            // The island shows the music.
+            let shown = switch == Switch::ShowMusic && settings.island != IslandPlace::Off;
+            if !shown && !*switch.of(&mut settings.clone()) {
                 rows.push(Row::Choice(Choice::Part { switch, on: false }));
             }
         }
@@ -2733,6 +3006,8 @@ impl App {
             }
             Choice::Profile { index, .. } => return self.use_profile(index),
             Choice::Part { switch, .. } => return self.try_to_perform(Action::Toggle(switch)),
+            Choice::Topic(topic, _) => return self.try_to_perform(Action::ShowTopic(topic)),
+            Choice::Island(place) => return self.try_to_perform(Action::SetIsland(place)),
             Choice::Meter(meter, _) => return self.try_to_perform(Action::ToggleMeter(meter)),
             Choice::RemoveTile(tile) => settings.tiles.retain(|pinned| *pinned != tile),
             Choice::Page { target, .. } => system::open(target),

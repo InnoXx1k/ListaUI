@@ -286,6 +286,40 @@ pub enum Speed {
     Fast,
 }
 
+/// Where the dynamic island is.
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+pub enum IslandPlace {
+    Bar,
+    /// At the top of the screen, in the middle.
+    Top,
+    /// The bar shows only the music.
+    Off,
+}
+
+/// What the island can show.
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+pub enum Topic {
+    Event,
+    Music,
+    Timer,
+    Download,
+    Notification,
+    Volume,
+    Charger,
+}
+
+impl Topic {
+    pub const ALL: [Topic; 7] = [
+        Topic::Event,
+        Topic::Music,
+        Topic::Timer,
+        Topic::Download,
+        Topic::Notification,
+        Topic::Volume,
+        Topic::Charger,
+    ];
+}
+
 /// What our own shortcuts do.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub enum Does {
@@ -344,6 +378,9 @@ pub struct Settings {
     /// 1 is the size of the Windows taskbar.
     pub bar_size: f32,
     pub meters: Vec<Meter>,
+    pub island: IslandPlace,
+    pub island_hides: Vec<Topic>,
+    /// Only without the island, which shows it as well.
     pub show_music: bool,
     pub show_weather: bool,
     pub show_search: bool,
@@ -449,6 +486,8 @@ impl Default for Settings {
             edge: Edge::Bottom,
             bar_size: 1.0,
             meters: vec![Meter::Processor, Meter::Memory],
+            island: IslandPlace::Bar,
+            island_hides: Vec::new(),
             show_music: true,
             show_weather: true,
             show_search: true,
@@ -560,6 +599,11 @@ impl Settings {
         let shortcuts = &mut self.shortcuts;
         shortcuts.retain(|known| known.does != does && Some(known.keys) != keys);
         shortcuts.extend(keys.map(|keys| Shortcut { keys, does }));
+    }
+
+    /// The island tells about this.
+    pub fn island_shows(&self, topic: Topic) -> bool {
+        self.island != IslandPlace::Off && !self.island_hides.contains(&topic)
     }
 
     pub fn is_quiet(&self) -> bool {

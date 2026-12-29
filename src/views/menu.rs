@@ -9,7 +9,7 @@ use crate::graphics::{Align, FOX, Font, area};
 use crate::jump_list::Entry;
 use crate::lang::t;
 use crate::model::Model;
-use crate::settings::{DesktopWidget, Meter, Side, Tile};
+use crate::settings::{DesktopWidget, IslandPlace, Meter, Settings, Side, Tile, Topic};
 use crate::sound::Output;
 use crate::system::Leave;
 use windows::Win32::Foundation::HWND;
@@ -59,6 +59,9 @@ pub enum Choice {
         on: bool,
     },
     Meter(Meter, bool),
+    /// Whether the island shows it.
+    Topic(Topic, bool),
+    Island(IslandPlace),
     /// Takes a tile off the bar.
     RemoveTile(Tile),
     /// Opens a page or a program of Windows.
@@ -150,6 +153,10 @@ impl Choice {
                 part_name(*switch, *on),
             ),
             Choice::Meter(meter, on) => (if *on { "\u{E73E}" } else { "" }, meter.name()),
+            Choice::Topic(topic, on) => (if *on { "\u{E73E}" } else { "" }, topic_name(*topic)),
+            Choice::Island(IslandPlace::Bar) => ("\u{E74B}", t("Dynamický ostrůvek v liště")),
+            Choice::Island(IslandPlace::Top) => ("\u{E74A}", t("Přesunout nahoru na plochu")),
+            Choice::Island(IslandPlace::Off) => ("\u{ED1A}", t("Vypnout ostrůvek")),
             Choice::RemoveTile(_) => ("\u{E77A}", t("Odebrat z lišty")),
             Choice::Page { symbol, name, .. } => (symbol, t(name)),
             Choice::ShowDesktop => ("\u{E8FC}", t("Zobrazit plochu")),
@@ -172,6 +179,34 @@ impl Choice {
             Choice::Quit => ("\u{E7E8}", t("Ukončit ListaUI")),
         }
     }
+}
+
+pub fn topic_name(topic: Topic) -> &'static str {
+    match topic {
+        Topic::Event => t("Další událost"),
+        Topic::Music => t("Hudba"),
+        Topic::Timer => t("Časovač"),
+        Topic::Download => t("Stahování"),
+        Topic::Notification => t("Oznámení"),
+        Topic::Volume => t("Hlasitost a jas"),
+        Topic::Charger => t("Nabíječka"),
+    }
+}
+
+/// What a right click on the island offers.
+pub fn island_rows(settings: &Settings) -> Vec<Row> {
+    let mut rows = vec![Row::Heading(t("Co ukazovat").into())];
+    rows.extend(Topic::ALL.map(|topic| {
+        let on = settings.island_shows(topic);
+        Row::Choice(Choice::Topic(topic, on))
+    }));
+    rows.push(Row::Line);
+    let other = match settings.island {
+        IslandPlace::Top => IslandPlace::Bar,
+        _ => IslandPlace::Top,
+    };
+    rows.extend([other, IslandPlace::Off].map(|place| Row::Choice(Choice::Island(place))));
+    rows
 }
 
 fn part_name(switch: Switch, on: bool) -> &'static str {

@@ -111,6 +111,8 @@ pub struct Planned {
 pub struct Timer {
     pub total: Duration,
     end: Instant,
+    /// What was left when the user stopped it for a while.
+    paused: Option<Duration>,
     /// Whole seconds, updated by `tick`.
     pub left: u64,
 }
@@ -125,13 +127,38 @@ impl Timer {
         Self {
             total,
             end: Instant::now() + total,
+            paused: None,
             left: total.as_secs(),
         }
     }
 
+    pub fn is_paused(&self) -> bool {
+        self.paused.is_some()
+    }
+
+    fn remaining(&self) -> Duration {
+        let left = self.end.saturating_duration_since(Instant::now());
+        self.paused.unwrap_or(left)
+    }
+
+    /// Stops it for a while or lets it go on.
+    pub fn pause(&mut self) {
+        match self.paused.take() {
+            Some(left) => self.end = Instant::now() + left,
+            None => self.paused = Some(self.remaining()),
+        }
+    }
+
+    pub fn add_minute(&mut self) {
+        const MINUTE: Duration = Duration::from_secs(60);
+        self.end += MINUTE;
+        self.paused = self.paused.map(|left| left + MINUTE);
+        self.total = self.total.max(self.remaining());
+    }
+
     /// Returns true when the time is up.
     pub fn tick(&mut self) -> bool {
-        let left = self.end.saturating_duration_since(Instant::now());
+        let left = self.remaining();
         self.left = left.as_secs_f32().ceil() as u64;
         left.is_zero()
     }

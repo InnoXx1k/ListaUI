@@ -1208,3 +1208,49 @@ Zmáčkni klávesy…
 Press the keys…
 Nastavit
 Set
+Dynamický ostrůvek v liště
+Dynamic island on the bar
+Přesunout nahoru na plochu
+Move to the top of the desktop
+Vypnout ostrůvek
+Turn the island off
+Další událost
+Next event
+Hlasitost a jas
+Volume and brightness
+Nabíječka
+Charger
+Dynamický ostrůvek
+Dynamic island
+V liště
+On the bar
+Nahoře na ploše
+At the top of the desktop
+Vypnutý
+Off
+Pusť okno, půjde do rohu
+Drop the window into the corner
+{}: hotovo
+{}: finished
+Dnes
+Today
+Zítra
+Tomorrow
+Ani dnes, ani zítra
+Neither today nor tomorrow
+Spustit časovač
+Start a timer
+Pozastaveno
+Paused
+Pokračovat
+Continue
++1 min
++1 min
+Ukázat okno
+Show the window
+Zmenšené v rohu
+Small in the corner
+Vrátit
+Give back
+Stahování
+Downloads

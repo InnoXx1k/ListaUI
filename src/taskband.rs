@@ -33,7 +33,7 @@ pub enum Progress {
 /// What one window shows on its button.
 #[derive(Clone)]
 pub struct Mark {
-    window: HWND,
+    pub window: HWND,
     state: usize,
     value: f32,
     pub badge: Option<Rc<Picture>>,

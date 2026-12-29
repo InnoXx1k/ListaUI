@@ -18,7 +18,7 @@ use windows::core::Result;
 
 const RADIUS: f32 = 20.0;
 /// Space for the percentage to the right of a slider.
-pub const NUMBER: f32 = 46.0;
+const NUMBER: f32 = 46.0;
 /// Loading more pictures in one frame would be visible as a stutter.
 const PICTURES_PER_FRAME: usize = 3;
 
@@ -31,6 +31,8 @@ pub struct Canvas {
     leaving: Vec<(Item, Moving)>,
     /// Smaller or larger than the view while the window changes its size.
     size: Option<(f32, f32)>,
+    /// Of the corners of the window.
+    pub radius: f32,
     pub hovered: Option<Action>,
     /// Part of the view that the user holds, and how far it was moved.
     pub lifted: Option<(Area, (f32, f32))>,
@@ -57,6 +59,7 @@ impl Canvas {
             moving: Vec::new(),
             leaving: Vec::new(),
             size: None,
+            radius: RADIUS,
             hovered: None,
             lifted: None,
             dirty: true,
@@ -118,6 +121,25 @@ impl Canvas {
         }
         self.dirty |= moves;
         moves
+    }
+
+    pub fn is_moving(&self) -> bool {
+        !self.moving.is_empty() || !self.leaving.is_empty()
+    }
+
+    /// Moves the slider to the pointer and returns its value.
+    pub fn slide_to(&mut self, action: &Action, x: i32) -> Option<f32> {
+        let x = x as f32 / self.screen.scale;
+        let mut items = self.view.items.iter_mut();
+        items.find_map(|item| match &mut item.look {
+            Look::Slider { value, .. } if item.action.as_ref() == Some(action) => {
+                let width = item.area.right - item.area.left - NUMBER;
+                *value = ((x - item.area.left) / width).clamp(0.0, 1.0);
+                self.dirty = true;
+                Some(*value)
+            }
+            _ => None,
+        })
     }
 
     /// How this window differs from the chosen style.
@@ -304,7 +326,7 @@ impl Canvas {
         self.surface.begin((0.0, 0.0))?;
         let (width, height) = self.size.unwrap_or((self.view.width, self.view.height));
         let all = area(0.0, 0.0, width, height);
-        self.surface.glass(all, RADIUS, 1.0)?;
+        self.surface.glass(all, self.radius, 1.0)?;
         for (item, place) in &self.leaving {
             self.draw_moving(item, place)?;
         }

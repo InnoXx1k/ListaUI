@@ -6,6 +6,7 @@ mod clipboard;
 pub mod desktop;
 pub mod extras;
 mod home;
+pub mod island;
 pub mod menu;
 pub mod notifications;
 pub mod privacy;
@@ -32,7 +33,7 @@ use crate::network::Networks;
 use crate::notifications::Notification;
 use crate::quick::Part;
 use crate::settings::{
-    Bars, DesktopWidget, Dock, Does, Edge, Language, Live, Meter, Settings, Speed, Theme, Tile,
+    Bars, DesktopWidget, Dock, Does, Edge, IslandPlace, Language, Live, Meter, Settings, Speed, Theme, Tile, Topic,
 };
 use crate::sound::{AppVolume, Output};
 use crate::status::Status;
@@ -131,6 +132,13 @@ pub enum Action {
     ChangeMinutes(i32),
     StartTimer,
     StopTimer,
+    /// Stops the timer for a while or lets it go on.
+    PauseTimer,
+    AddMinute,
+    /// The small window gets its size back.
+    LeaveCorner,
+    ShowTopic(Topic),
+    SetIsland(IslandPlace),
     /// Starts a timer for so many minutes.
     Timer(u32),
     /// Reminds of the text in so many minutes.

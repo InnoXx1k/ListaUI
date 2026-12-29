@@ -1,14 +1,14 @@
 //! The settings window: pages on the left, rows of the chosen one or what the
 //! user searches for on the right.
 
-use super::{Action, EDGE, GAP, Look, Page, Slide, State, Switch, View, desktop};
+use super::{Action, EDGE, GAP, Look, Page, Slide, State, Switch, View, desktop, menu};
 use crate::apps::plain;
 use crate::graphics::{Align, Font, area, palette};
 use crate::keys::Keys;
 use crate::lang::{fill, t};
 use crate::model::Model;
 use crate::settings::{
-    DesktopWidget, Dock, Does, Edge, Language, Live, Meter, Settings, Speed, Theme,
+    DesktopWidget, Dock, Does, Edge, IslandPlace, Language, Live, Meter, Settings, Speed, Theme, Topic,
 };
 use crate::style::{Style, Typeface};
 use crate::update::Update;
@@ -324,11 +324,15 @@ fn rows(page: Page, model: &Model) -> Vec<Row> {
                 };
                 (choice(name, used, action), dock, autohide)
             };
+            let island = |name: &str, place| {
+                let used = settings.island == place;
+                choice(name, used, Action::SetIsland(place))
+            };
             let meters = Meter::ALL.map(|meter| {
                 let shown = settings.meters.contains(&meter);
                 choice(meter.name(), shown, Action::ToggleMeter(meter))
             });
-            vec![
+            let mut rows = vec![
                 Row::Screens(
                     t("Kde lišta je"),
                     vec![
@@ -346,6 +350,14 @@ fn rows(page: Page, model: &Model) -> Vec<Row> {
                     ],
                 ),
                 Row::Slider(t("Velikost lišty"), Slide::BarSize),
+                Row::Choices(
+                    t("Dynamický ostrůvek"),
+                    vec![
+                        island(t("V liště"), IslandPlace::Bar),
+                        island(t("Nahoře na ploše"), IslandPlace::Top),
+                        island(t("Vypnutý"), IslandPlace::Off),
+                    ],
+                ),
                 switch(
                     t("Okna aplikace pod jednou ikonou"),
                     t("Víc oken je za sebou, klik ukáže jejich náhledy"),
@@ -354,7 +366,6 @@ fn rows(page: Page, model: &Model) -> Vec<Row> {
                 Row::Choices(t("Co ukazují statistiky"), meters.into()),
                 small(&[
                     (t("Statistiky"), Switch::ShowMeters),
-                    (t("Přehrávač"), Switch::ShowMusic),
                     (t("Hledání"), Switch::ShowSearch),
                     (t("Počasí"), Switch::ShowWeather),
                     (t("Jazyk klávesnice"), Switch::ShowKeyboard),
@@ -365,7 +376,21 @@ fn rows(page: Page, model: &Model) -> Vec<Row> {
                     (t("Popisky po najetí"), Switch::Tips),
                 ]),
                 Row::Note(t("Další tlačítka připneš v rychlém nastavení špendlíkem.").into()),
-            ]
+            ];
+            let index = 1 + rows
+                .iter()
+                .position(|row| matches!(row, Row::Choices(..)))
+                .expect("the island is among the rows");
+            if settings.island == IslandPlace::Off {
+                rows.insert(index, small(&[(t("Přehrávač"), Switch::ShowMusic)]));
+            } else {
+                let topics = Topic::ALL.map(|topic| {
+                    let on = settings.island_shows(topic);
+                    choice(menu::topic_name(topic), on, Action::ShowTopic(topic))
+                });
+                rows.insert(index, Row::Small(topics.into()));
+            }
+            rows
         }
         Page::Notifications => {
             let mut rows = vec![switch(
