@@ -523,8 +523,6 @@ pub enum Details {
         month: Month,
     },
     Color([u8; 3]),
-    /// Look of a desktop widget.
-    Look(DesktopWidget),
     /// Page of the guide.
     Guide(usize),
     /// The bar has just been updated.
@@ -640,7 +638,7 @@ pub fn build(widget: Widget, model: &Model, state: &State) -> View {
         (Widget::Shelf, _) => quick::shelf(&mut view, model, state),
         (Widget::Picker, Details::Color(color)) => return quick::picker(*color),
         (Widget::Notes, _) => extras::notes(&mut view, model, state),
-        (Widget::Look, Details::Look(kind)) => extras::widget_look(&mut view, model, *kind),
+        (Widget::Look(kind), _) => extras::widget_look(&mut view, model, kind),
         (Widget::Countdown, Details::Countdown { month }) => {
             extras::countdown(&mut view, model, *month, &state.input);
         }

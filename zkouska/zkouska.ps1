@@ -24,17 +24,13 @@ function Style($name,$x,$y) {
 Style 06-inkoust 420 359
 Copy-Item "$dir/*.bmp" obrazky/
 Click 450 80 -right; Click 402 237; Start-Sleep 1; Shot 09-widget
-Click 860 80 -right; Tap 27
-Style 10-papir 811 269
-Style 11-retro 552 269
-Style 12-pastel 811 179
-Style 13-priroda 682 269
-Style 14-cerna 682 179
+Drag 520 175 640 175 posun; Shot 09-widget-b; Tap 27; Start-Sleep 1
+Write-Host "look $((Settings).desktop | % { $_.look } | Out-String)"
 Stop-Bar; State "end"
 $before=(Get-Item "$dir/*.bmp").LastWriteTime
 Start-Bar (((Get-Content "$dir/settings.json" -Raw) -replace '"style": "Black"','"style": "Own"') -replace '"time_of_day": false','"time_of_day": true')
 Start-Sleep 12; Shot 15-znovu; Write-Host "wallpaper redrawn: $((Get-Item "$dir/*.bmp").LastWriteTime -ne $before) $((Get-Item "$dir/*.bmp").Name)"
 Click 300 744 -right; Click 390 654; Start-Sleep 1
-Click 230 154; Start-Sleep 4; Shot 16-tapety
-for ($i=0;$i -lt 20;$i++) { [U]::mouse_event(2048,0,0,4294967176,[UIntPtr]::Zero); Start-Sleep -m 100 }; Start-Sleep 3; Shot 17-tapety-konec
+Click 200 197; Start-Sleep 4; Shot 16-tapety
+for ($i=0;$i -lt 20;$i++) { [U]::mouse_event(2048,0,0,-120,[UIntPtr]::Zero); Start-Sleep -m 100 }; Start-Sleep 3; Shot 17-tapety-konec
 Tap 27; Stop-Bar; State "end"

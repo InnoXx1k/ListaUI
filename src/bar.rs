@@ -7,7 +7,7 @@ use crate::calendar;
 use crate::graphics::{Align, Area, Bitmap, Color, Font, Graphics, Surface, area, rgba};
 use crate::model::Model;
 use crate::screens::Screen;
-use crate::settings::{Dock, Edge, Meter, Settings, Speed, Tile};
+use crate::settings::{DesktopWidget, Dock, Edge, Meter, Settings, Speed, Tile};
 use crate::status::Status;
 use crate::taskband::{self, Progress};
 use crate::{dragging, system, tray, views, window, windows_list};
@@ -86,7 +86,7 @@ pub enum Widget {
     /// Settings of a desktop widget, next to it.
     Notes,
     Countdown,
-    Look,
+    Look(DesktopWidget),
     /// The colour under the pointer.
     Picker,
     /// The first steps, in a window.
