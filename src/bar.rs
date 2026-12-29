@@ -310,6 +310,8 @@ pub struct Bar {
     surface: Surface,
     buttons: Vec<Button>,
     held: Option<Held>,
+    /// What the user pressed, a click ends on the same thing.
+    pressed: Option<Kind>,
     /// The corner that shows the desktop, None when it is turned off. Its light
     /// under the pointer goes from 0 to 1.
     corner: Option<Animated>,
@@ -380,6 +382,7 @@ impl Bar {
             surface,
             buttons: Vec::new(),
             held: None,
+            pressed: None,
             corner: settings.show_corner.then(|| Animated::new(0.0)),
             aimed: None,
             owners: HashMap::new(),
@@ -489,7 +492,8 @@ impl Bar {
 
     /// Whether the button at this point changes its place by dragging.
     pub fn press(&mut self, point: (i32, i32)) {
-        self.held = self.kind_at(point).and_then(|kind| {
+        self.pressed = self.kind_at(point);
+        self.held = self.pressed.and_then(|kind| {
             let fixed = [Widget::Start, Widget::Search, Widget::System, Widget::Music];
             if fixed.map(Kind::Widget).contains(&kind) {
                 return None;
@@ -563,6 +567,10 @@ impl Bar {
             }
             _ => None,
         }
+    }
+
+    pub fn is_click(&self, point: (i32, i32)) -> bool {
+        self.pressed == self.kind_at(point)
     }
 
     pub fn is_moving(&self) -> bool {
