@@ -30,15 +30,15 @@ New-Item -Force $k | Out-Null; Set-ItemProperty $k Value Allow
 Get-Process | ? { $_.MainWindowHandle -ne 0 } | % { [U]::ShowWindow($_.MainWindowHandle, 6)|Out-Null }
 $b=[Windows.Forms.SystemInformation]::VirtualScreen; Write-Host "$($b.Width)x$($b.Height) view $view"
 function Key($c) { Down 17; Down 18; Tap $c; Up 18; Up 17; Start-Sleep 2 }
-function Scene($name,$style,$motif,$theme,$more) {
+function Scene($name,$x,$y,$theme,$more) {
   $keys='{"keys":{"control":true,"alt":true,"shift":false,"windows":false,"key":81},"does":"Quick"},{"keys":{"control":true,"alt":true,"shift":false,"windows":false,"key":78},"does":"Notifications"}'
-  Start-Bar ('{"theme":"'+$theme+'","style":"'+$style+'","motif":"'+$motif+'","language":"Czech","took_pins":true,"guide_seen":true,"version":"0.0.7","news":1,"city":{"name":"Praha","latitude":50.08,"longitude":14.42},"shortcuts":['+$keys+'],"tiles":["Bin","Sound"],"bar_pins":[{"name":"Průzkumník","path":"C:\\Windows\\explorer.exe"},{"name":"Edge","path":"C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe"},{"name":"Poznámky","path":"C:\\Windows\\System32\\notepad.exe"}],'+$more+'}')
-  Point 1300 878; Start-Sleep 11; [Windows.Forms.SendKeys]::Flush(); Shot "$name-a" }
-Scene 1 Fox Autumn System '"autohide":false,"desktop":[{"kind":"Clock","position":[40,40],"size":null},{"kind":"Weather","position":[40,220],"size":null},{"kind":"Calendar","position":[1200,40],"size":null}]'
+  Start-Bar ('{"theme":"'+$theme+'","style":"Retro","language":"Czech","took_pins":true,"guide_seen":true,"version":"0.0.7","news":1,"city":{"name":"Praha","latitude":50.08,"longitude":14.42},"shortcuts":['+$keys+'],"tiles":["Bin","Sound"],"bar_pins":[{"name":"Průzkumník","path":"C:\\Windows\\explorer.exe"},{"name":"Edge","path":"C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe"},{"name":"Poznámky","path":"C:\\Windows\\System32\\notepad.exe"}],'+$more+'}')
+  Start-Sleep 7; Shut "Performance Options"; Shut "System Properties"; Click 1100 878 -right; Click 1140 788; Start-Sleep 2; Click $x $y; Start-Sleep 4; Tap 27; Point 1300 400; Start-Sleep 2; [Windows.Forms.SendKeys]::Flush(); Shot "$name-a" }
+Scene 1 1097 419 Light '"autohide":false,"desktop":[{"kind":"Clock","position":[40,40],"size":null},{"kind":"Weather","position":[40,220],"size":null},{"kind":"Calendar","position":[1200,40],"size":null}]'
 Key 81; Shot 1-b; Tap 27; Stop-Bar
-Scene 2 Neon Grid Dark '"autohide":true'
+Scene 2 712 329 Dark '"autohide":false,"edge":"Bottom"'
 Point 800 899; Start-Sleep 1; Tap 91; Start-Sleep 1; [Windows.Forms.SendKeys]::SendWait("100 eur"); Start-Sleep 2; Shot 2-b; Tap 27; Stop-Bar
-Scene 3 Lista Aurora Dark '"autohide":false,"island":"Top"'
+Scene 3 712 237 Dark '"autohide":false,"island":"Top"'
 Key 78; Shot 3-b; Tap 27; Click 1100 878 -right; Click 1140 788; Start-Sleep 2; Shot 3-c; Tap 27; Stop-Bar
-Scene 4 Blocks PixelHills Dark '"autohide":false,"desktop":[{"kind":"Clock","position":[40,40],"size":null}]'
+Scene 4 970 419 Dark '"autohide":false,"desktop":[{"kind":"Clock","position":[40,40],"size":null}]'
 Tap 91; Start-Sleep 2; Shot 4-b; Tap 27; Stop-Bar; State end
