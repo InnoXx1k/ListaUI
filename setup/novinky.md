@@ -1,8 +1,15 @@
-- Jedno tlačítko rychlého nastavení místo Wi-Fi: sítě, Bluetooth, hotspot, hlasitost, jas a další. Špendlíkem si vybereš, co z něj bude i na liště.
-- Stálá lišta už okna nepřekrývá, končí nad ní.
-- Vypnutí ve Startu je malá nabídka.
-- Náhledy oken po najetí na ikonu a vlastní Alt+Tab.
-- Vlastní ukazatel hlasitosti a jasu, přepínání výstupu zvuku.
-- Barvy lišty podle tapety, sedm nových tapet.
-- Widgety mění velikost plynule a jdou zarovnat na devět míst obrazovky.
-- Profily (pravý klik na lištu) a herní režim, který šetří výkon.
+- Ikony na liště přesuneš tažením: aplikace i tlačítka vpravo. Pořadí se pamatuje a je stejné na všech monitorech.
+- Každá lišta ukazuje okna ze všech monitorů.
+- Okna se otevírají hned vedle toho, na co klikneš. Sítě, Bluetooth, zvuk a Promítat se ukážou vedle rychlého nastavení.
+- Nerušit, spořič, noční světlo a letadlo se přepínají rovnou. Tužkou přidáš další dlaždice (mikrofon, neusínat, HDR, kapátko a jiné).
+- Pravý klik na každou část lišty ukáže její vlastní volby a jde ji tam skrýt.
+- Jako na panelu Windows: prostřední klik otevře nové okno, Win+1 až 9, zavření z náhledu, zvýraznění aplikace, která tě volá, jazyk klávesnice, nabídka Win+X a roh pro zobrazení plochy.
+- Průběh stahování a odznaky na ikonách, soubor přetažený na ikonu se v aplikaci otevře.
+- Polička: odlož soubory na lištu a vytáhni je jinde.
+- Hledání počítá, převádí jednotky a měny podle kurzů ČNB.
+- Lišta může být i nahoře, vlevo nebo vpravo.
+- Šest nových tapet, světlo podle denní doby, sníh nebo světlušky na ploše.
+- Widgety: velké hodiny (i slovy), poznámky, fotorámeček, odpočet, vizualizér hudby, baterie zařízení.
+- Start ukazuje jen to, co si připneš. Směšovač hlasitosti u zvuku.
+- Vzhled jde uložit do souboru a poslat, průvodce prvním spuštěním.
+- ListaUI now speaks English too.

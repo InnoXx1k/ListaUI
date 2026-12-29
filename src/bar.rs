@@ -350,12 +350,11 @@ pub fn free_space(screen: &Screen, edge: Edge) -> RECT {
         right: screen.rect.right - margin,
         bottom: screen.rect.bottom - margin,
     };
-    let gap = screen.pixels(6.0);
     match edge {
-        Edge::Bottom => rect.bottom = strip.top - gap,
-        Edge::Top => rect.top = strip.bottom + gap,
-        Edge::Left => rect.left = strip.right + gap,
-        Edge::Right => rect.right = strip.left - gap,
+        Edge::Bottom => rect.bottom = strip.top - margin,
+        Edge::Top => rect.top = strip.bottom + margin,
+        Edge::Left => rect.left = strip.right + margin,
+        Edge::Right => rect.right = strip.left - margin,
     }
     rect
 }
