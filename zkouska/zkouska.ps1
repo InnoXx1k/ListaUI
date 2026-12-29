@@ -46,13 +46,11 @@ Start-Sleep 2; Shot 01-zaklad; Say "start"
 
 
 function About { Click 400 744 -right; Click 440 654; Start-Sleep 1; Click 243 496; Start-Sleep 1 }
-About; Click 481 349; Start-Sleep 3; Shot 02-ulozit
-Keys "C:\t\vse.listazaloha{ENTER}"; Start-Sleep 2; Shot 03-ulozeno; Tap 27; Start-Sleep 1; Shot 04-zavreno
-Write-Host "saved $(Test-Path C:\t\vse.listazaloha)"
-Click 400 744 -right; Click 330 484; Start-Sleep 2; Say "other profile"
-Click 400 744 -right; Click 440 520; Start-Sleep 1; Tap 27; Start-Sleep 1; Shot 05-po-upravach
-About; Shot 06-aplikace; Click 744 349; Start-Sleep 3; Keys "C:\t\vse.listazaloha{ENTER}"; Start-Sleep 3; Shot 08-nacteno; Say "loaded"; Tap 27
-Start-Sleep 1; Stop-Bar; State "end"
-Start-Bar '{"theme":"Dark","style":"Neon","language":"English","took_pins":false,"guide_seen":false,"version":"0.0.7","news":1,"autohide":true,"island":"Top"}'
-Start-Sleep 8; Shot 09-pruvodce; Say "english"
+
+Start-Process notepad; Start-Sleep 3; $f=[U]::GetForegroundWindow(); [U]::MoveWindow($f,220,120,460,280,$true)|Out-Null; Start-Sleep 1
+for ($i=0;$i -lt 5;$i++) {
+Click 400 744 -right; Click 440 520; Start-Sleep 1; Tap 27; Start-Sleep 1; Shot "$i-a"
+About; Shot "$i-b"; Click 481 349; Start-Sleep 3; Shot "$i-c"
+Keys "C:\t\vse$i.listazaloha{ENTER}"; Start-Sleep 2; Tap 27; Start-Sleep 1
+Write-Host "saved $i $(Test-Path C:\t\vse$i.listazaloha)" }
 Stop-Bar; State "end"
