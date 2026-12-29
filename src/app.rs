@@ -16,7 +16,6 @@ use crate::keys::Keys;
 use crate::lang::{fill, t};
 use crate::layouts::{self, Arranger, Layout};
 use crate::live::Snowfall;
-use crate::lyrics::Lyrics;
 use crate::media::{Command, Media};
 use crate::model::Model;
 use crate::notifications::{Center, Notification};
@@ -185,7 +184,6 @@ pub struct App {
     menu_place: Option<Place>,
     /// The battery feeds the computer and the user wants to save it.
     saving: bool,
-    lyrics: Lyrics,
     downloads: Downloads,
     watch: Watch,
     /// Numbers in the corner of a game.
@@ -282,7 +280,6 @@ impl App {
                 editing: false,
                 temperature: None,
                 time: ScreenTime::load()?,
-                lyrics: None,
                 downloads: None,
             },
             clipboard,
@@ -342,7 +339,6 @@ impl App {
             held: None,
             menu_place: None,
             saving: false,
-            lyrics: Lyrics::default(),
             downloads: Downloads::default(),
             watch: Watch::start(),
             overlay: None,
@@ -456,7 +452,6 @@ impl App {
         self.follow_time()?;
         self.follow_updates()?;
         self.follow_layout()?;
-        self.model.lyrics = self.lyrics.follow(self.model.status.track.as_ref());
         self.model.downloads = self.downloads.get();
         self.follow_overlay()?;
         self.follow_peek()?;
@@ -507,8 +502,8 @@ impl App {
         let track = self
             .model
             .status
-            .track
-            .clone()
+            .track()
+            .cloned()
             .filter(|track| track.playing);
         if let Some(track) = &track {
             self.model.time.listen(track, seconds);
@@ -876,9 +871,10 @@ impl App {
                 }
                 self.follow_island()?;
             }
-            WM_MBUTTONUP => self.perform(Action::Media(Command::PlayPause))?,
+            WM_MBUTTONUP => self.toggle_music(),
             WM_MOUSEWHEEL => {
                 self.change_volume((msg.wParam.0 >> 16) as i16);
+                self.model.status.volume = sound::volume().ok();
                 self.show_volume()?;
             }
             WM_RBUTTONUP => {
@@ -1070,19 +1066,45 @@ impl App {
         if self.show_in_island(Topic::Volume, shown, INDICATOR_POLLS)? {
             return Ok(());
         }
-        if let Some((panel, polls)) = &mut self.indicator {
+        match self.bar_with_pointer() {
+            Some(index) => {
+                let place = self.bars[index].middle();
+                self.open_indicator(details, index, place)
+            }
+            None => Ok(()),
+        }
+    }
+
+    /// The volume changed over its button shows right there.
+    fn show_volume_at_button(&mut self, index: usize) -> Result<()> {
+        self.model.status.volume = sound::volume().ok();
+        // An open panel is at the same place and has its own slider.
+        if self.panel.is_some() {
+            return self.rebuild_panel();
+        }
+        let button = self.bars[index].place_of(Kind::Widget(Widget::Sound));
+        let (Some(volume), Some(button)) = (self.model.status.volume, button) else {
+            return Ok(());
+        };
+        let symbol = if volume.muted { "\u{E74F}" } else { "\u{E767}" };
+        let value = volume.level;
+        self.open_indicator(Details::Level { symbol, value }, index, button)
+    }
+
+    fn open_indicator(&mut self, details: Details, index: usize, place: RECT) -> Result<()> {
+        let place = Place::Bar(place);
+        if let Some((panel, polls)) = &mut self.indicator
+            && panel.place == place
+        {
             *polls = INDICATOR_POLLS;
             panel.state.details = details;
             return panel.rebuild(&self.model);
         }
-        if let Some(index) = self.bar_with_pointer() {
-            let graphics = self.graphics.clone();
-            let widget = Widget::Indicator;
-            let bar = &self.bars[index];
-            let (screen, place) = (bar.screen, Place::Bar(bar.middle()));
-            let panel = Panel::open(graphics, screen, widget, place, details, &self.model)?;
-            self.indicator = Some((panel, INDICATOR_POLLS));
-        }
+        let graphics = self.graphics.clone();
+        let screen = self.bars[index].screen;
+        let widget = Widget::Indicator;
+        let panel = Panel::open(graphics, screen, widget, place, details, &self.model)?;
+        self.indicator = Some((panel, INDICATOR_POLLS));
         Ok(())
     }
 
@@ -1543,7 +1565,7 @@ impl App {
     fn follow_colors(&mut self) -> Result<()> {
         let settings = &self.model.settings;
         let hue = settings.wallpaper_colors.then(|| self.tint.hue()).flatten();
-        let track = self.model.status.track.as_ref();
+        let track = self.model.status.track();
         let cover = track.filter(|track| track.playing && settings.cover_colors);
         let cover = cover.and_then(|track| track.cover.as_ref());
         let cover = cover.and_then(|cover| self.cover_tint.hue(cover));
@@ -1604,6 +1626,13 @@ impl App {
             bar.forget_press();
         }
         self.start_editing(None)
+    }
+
+    /// The middle button stops the first of the players.
+    fn toggle_music(&self) {
+        if let Some(track) = self.model.status.track() {
+            self.media.send(track.player.clone(), Command::PlayPause);
+        }
     }
 
     /// Without a place the panel opens in the middle of the bar.
@@ -1991,9 +2020,12 @@ impl App {
             WM_MBUTTONUP => match kind {
                 Some(Kind::App(window)) => self.open_again(index, window),
                 Some(Kind::Pinned(number)) => self.open_pinned(number),
-                Some(Kind::Widget(Widget::Sound)) => self.perform(Action::ToggleMute)?,
+                Some(Kind::Widget(Widget::Sound)) => {
+                    self.perform(Action::ToggleMute)?;
+                    self.show_volume_at_button(index)?;
+                }
                 Some(Kind::Widget(Widget::Music)) => {
-                    self.perform(Action::Media(Command::PlayPause))?;
+                    self.toggle_music();
                 }
                 _ => {}
             },
@@ -2003,6 +2035,7 @@ impl App {
                 let point = (point.0 - origin.left, point.1 - origin.top);
                 if bar.kind_at(point) == Some(Kind::Widget(Widget::Sound)) {
                     self.change_volume((msg.wParam.0 >> 16) as i16);
+                    self.show_volume_at_button(index)?;
                 }
             }
             WM_RBUTTONUP => self.show_menu(index, kind)?,
@@ -2563,7 +2596,7 @@ impl App {
             Action::ShowOutputs(app) => self.show_outputs(app)?,
             Action::Connect(profile) => network::connect(&profile),
             Action::Open(target) => system::open(&target),
-            Action::Media(command) => self.media.send(command),
+            Action::Media(player, command) => self.media.send(player, command),
             Action::Tray(key) => self.click_in_panel(key, Click::Left)?,
             Action::PinTray(program) => {
                 let pins = &mut self.model.settings.tray_pins;
@@ -3734,7 +3767,6 @@ impl App {
         if let Some(volume) = self.model.status.volume {
             // Fails only if the device was unplugged just now.
             let _ = sound::set_volume(volume.level + wheel as f32 / 120.0 * 0.02);
-            self.model.status.volume = sound::volume().ok();
         }
     }
 }

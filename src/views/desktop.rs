@@ -1,11 +1,11 @@
 //! Contents of the desktop widgets. What they show depends on their size.
 
 use super::menu::{Choice, Row};
-use super::{Action, EDGE, Look, View, lyrics, minutes};
+use super::{Action, EDGE, Look, View, duration};
 use crate::calendar;
 use crate::graphics::{Align, Area, Font, area};
 use crate::lang::{fill, is_english, t};
-use crate::media::Command;
+use crate::media::{Command, Track};
 use crate::model::Model;
 use crate::planner::Planner;
 use crate::settings::{DesktopWidget, Settings, Side};
@@ -542,7 +542,7 @@ fn days(view: &mut View, report: &Report, top: f32) {
 
 fn music(view: &mut View, model: &Model) {
     let (width, height) = (view.width, view.height);
-    let Some(track) = &model.status.track else {
+    let Some(track) = model.status.track() else {
         let place = area(0.0, 0.0, width, height);
         return view.text(place, t("Nic nehraje"), (Font::Normal, Align::Center), 0.7);
     };
@@ -573,50 +573,51 @@ fn music(view: &mut View, model: &Model) {
         let left = 10.0 + cover + 10.0;
         let place = area(left, height / 2.0 - 20.0, end - left, 40.0);
         names(place, Align::Left);
-        view.add(area(10.0, 10.0, cover, cover), Look::Cover, None);
-        return controls(view, buttons, end + 6.0, height / 2.0 - 17.0);
+        view.add(
+            area(10.0, 10.0, cover, cover),
+            Look::Cover(track.cover.clone()),
+            None,
+        );
+        return controls(view, track, buttons, end + 6.0, height / 2.0 - 17.0);
     }
 
     // The rest is measured from the bottom, the picture takes what is left.
     let line_top = height - 50.0;
-    let words = model.lyrics.as_deref().filter(|_| height >= 240.0);
-    if height < 240.0 || words.is_some() {
-        let most = if words.is_some() { 60.0 } else { width / 3.0 };
-        let cover = (line_top - 22.0).min(most);
+    if height < 240.0 {
+        let cover = (line_top - 22.0).min(width / 3.0);
         let left = EDGE + cover + 14.0;
         let top = EDGE + cover / 2.0 - 20.0;
         names(area(left, top, width - left - EDGE, 40.0), Align::Left);
-        view.add(area(EDGE, EDGE, cover, cover), Look::Cover, None);
-        if let Some(words) = words {
-            let top = EDGE + cover + 10.0;
-            let place = area(EDGE, top, width - 2.0 * EDGE, line_top - 8.0 - top);
-            lyrics(view, words, track.position, place);
-        }
+        view.add(
+            area(EDGE, EDGE, cover, cover),
+            Look::Cover(track.cover.clone()),
+            None,
+        );
     } else {
         let cover = (line_top - 70.0).min(width - 2.0 * EDGE);
         let top = (line_top - 54.0 - cover) / 2.0 + 4.0;
         let place = area(EDGE, top + cover + 6.0, width - 2.0 * EDGE, 40.0);
         names(place, Align::Center);
         let place = area((width - cover) / 2.0, top, cover, cover);
-        view.add(place, Look::Cover, None);
+        view.add(place, Look::Cover(track.cover.clone()), None);
     }
     if track.length > 0 {
         let value = track.position as f32 / track.length as f32;
         view.add(line(view, line_top, 4.0), Look::Progress(value), None);
         let row = line(view, line_top + 8.0, 16.0);
-        let position = minutes(track.position);
+        let position = duration(track.position);
         view.text(row, &position, (Font::Small, Align::Left), 0.6);
-        let length = minutes(track.length);
+        let length = duration(track.length);
         view.text(row, &length, (Font::Small, Align::Right), 0.6);
     }
-    controls(view, &all, width / 2.0 - 57.0, height - 40.0);
+    controls(view, track, &all, width / 2.0 - 57.0, height - 40.0);
 }
 
-fn controls(view: &mut View, buttons: &[(&str, Command)], left: f32, top: f32) {
+fn controls(view: &mut View, track: &Track, buttons: &[(&str, Command)], left: f32, top: f32) {
     for (index, &(symbol, command)) in buttons.iter().enumerate() {
         let place = area(left + index as f32 * 40.0, top, 34.0, 34.0);
         let selected = command == Command::PlayPause;
-        let action = Action::Media(command);
+        let action = Action::Media(track.player.clone(), command);
         view.button(place, symbol, Font::Symbol, selected, action);
     }
 }

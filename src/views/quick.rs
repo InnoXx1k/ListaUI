@@ -10,7 +10,7 @@ use crate::network::{Connection, Network, Networks};
 use crate::quick::Part;
 use crate::settings::Tile;
 use crate::system::Leave;
-use crate::views::{PERCENT, minutes, notifications};
+use crate::views::{PERCENT, duration, notifications};
 
 /// What clicks on the tiles do.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -173,7 +173,10 @@ pub fn look(tile: Tile, model: &Model) -> Look {
             plain("\u{E8B1}", t("Jiná tapeta"), false, shuffle)
         }
         Tile::Timer => {
-            let left = model.timer.as_ref().map(|timer| minutes(timer.left as u32));
+            let left = model
+                .timer
+                .as_ref()
+                .map(|timer| duration(timer.left as u32));
             let show = Action::ShowPanel(Widget::Timer);
             let name = left.as_deref().unwrap_or(t("Časovač"));
             plain("\u{E916}", name, left.is_some(), show)
