@@ -16,7 +16,6 @@ use crate::keys::Keys;
 use crate::lang::{fill, t};
 use crate::layouts::{self, Arranger, Layout};
 use crate::live::Snowfall;
-use crate::lyrics::Lyrics;
 use crate::media::{Command, Media};
 use crate::model::Model;
 use crate::notifications::{Center, Notification};
@@ -185,7 +184,6 @@ pub struct App {
     menu_place: Option<Place>,
     /// The battery feeds the computer and the user wants to save it.
     saving: bool,
-    lyrics: Lyrics,
     downloads: Downloads,
     watch: Watch,
     /// Numbers in the corner of a game.
@@ -282,7 +280,6 @@ impl App {
                 editing: false,
                 temperature: None,
                 time: ScreenTime::load()?,
-                lyrics: None,
                 downloads: None,
             },
             clipboard,
@@ -342,7 +339,6 @@ impl App {
             held: None,
             menu_place: None,
             saving: false,
-            lyrics: Lyrics::default(),
             downloads: Downloads::default(),
             watch: Watch::start(),
             overlay: None,
@@ -456,7 +452,6 @@ impl App {
         self.follow_time()?;
         self.follow_updates()?;
         self.follow_layout()?;
-        self.model.lyrics = self.lyrics.follow(self.model.status.track.as_ref());
         self.model.downloads = self.downloads.get();
         self.follow_overlay()?;
         self.follow_peek()?;

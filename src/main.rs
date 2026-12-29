@@ -32,7 +32,6 @@ mod keys;
 mod lang;
 mod layouts;
 mod live;
-mod lyrics;
 mod media;
 mod model;
 mod network;

@@ -62,9 +62,6 @@ It speaks Czech and English. Get `ListaUI-setup.exe` from the
 - ve hře se widgety a animace zastaví, vytížení a teplota grafiky můžou být v rohu
 - výdrž, zdraví a nabití baterie, bez nabíječky se šetří
 
-**Texty písniček** ukáže z vlastních souborů `.lrc` ve složce Hudba, pojmenovaných
-`Interpret - Název.lrc`.
-
 ## Co je dobré vědět
 
 Co nahrazuje části Windows, jde v nastavení vypnout a po ukončení se vrátí původní.
@@ -134,7 +131,7 @@ GitHub Actions projdou testy na Windows a vydají novou verzi samy.
 | `style.rs`, `share.rs`, `backup.rs`, `dialogs.rs`, `theme.rs` | motivy, vzhled a celé nastavení v souboru, okna pro výběr souborů, tmavý režim |
 | `island.rs`, `fox.rs`, `fox/` | dynamický ostrůvek, liška |
 | `layouts.rs`, `custom.rs`, `peek.rs` | rozložení oken, vlastní názvy a ikony, náhled mezerníkem |
-| `bin.rs`, `downloads.rs`, `screen_time.rs`, `lyrics.rs` | koš, úklid Stažených, čas u obrazovky, texty písniček |
+| `bin.rs`, `downloads.rs`, `screen_time.rs` | koš, úklid Stažených, čas u obrazovky |
 | `privacy.rs`, `routes.rs`, `temperature.rs`, `crash.rs` | mikrofon a kamera, výstup zvuku aplikací, teplota grafiky, návrat po pádu |
 | `lang.rs`, `english.txt` | jazyky |
 | `canvas.rs`, `graphics.rs` | kreslení přes Direct2D |

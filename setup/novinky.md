@@ -8,7 +8,7 @@
 - Rozložení oken a profily, které se přepnou samy.
 - Velikost lišty, úpravy na jednom místě, přesouvání dlaždic, popisky po najetí.
 - Náhled souboru mezerníkem, vlastní zkratky, okno vždy navrchu, vypnutí mikrofonu, zvuk podle aplikace.
-- Ukazatel ve hře, čas u obrazovky, úklid Stažených, texty písniček z vlastních souborů, šetření na baterii.
+- Ukazatel ve hře, čas u obrazovky, úklid Stažených, šetření na baterii.
 - Celé nastavení jde uložit do jednoho souboru. Po pádu se lišta spustí sama.
 - Opravy: dlaždice spořiče už nezešedne, Nedávné jde sbalit.
 - New: dynamic island, 13 styles, 31 wallpapers, a fox on the bar, window layouts, file preview with Space and more.

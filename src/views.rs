@@ -30,7 +30,6 @@ use crate::displays::Projection;
 use crate::fox::Pose;
 use crate::graphics::{Align, Area, Color, Font, area};
 use crate::lang::{fill, t};
-use crate::lyrics::Line;
 use crate::media::Command;
 use crate::model::Model;
 use crate::network::Networks;
@@ -764,7 +763,7 @@ pub fn build(widget: Widget, model: &Model, state: &State) -> View {
             home::home(&mut view, model, state)
         }
         (Widget::Weather, _) => weather::weather(&mut view, model, &state.input),
-        (Widget::Music, _) => music(&mut view, status, model.lyrics.as_deref()),
+        (Widget::Music, _) => music(&mut view, status),
         (Widget::Tray, Details::Tray { choosing }) => tray_icons(&mut view, model, *choosing),
         (Widget::Bin, Details::Bin { sure }) => bin::bin(&mut view, model, *sure),
         (Widget::Notice, Details::Leaving) => leaving(&mut view, model),
@@ -997,7 +996,7 @@ fn said(symbol: &str, text: &str) -> View {
     view
 }
 
-fn music(view: &mut View, status: &Status, words: Option<&Vec<Line>>) {
+fn music(view: &mut View, status: &Status) {
     let Some(track) = &status.track else {
         return view.message(t("Nic nehraje"));
     };
@@ -1060,33 +1059,6 @@ fn music(view: &mut View, status: &Status, words: Option<&Vec<Line>>) {
             (Font::Small, Align::Right),
             0.6,
         );
-    }
-    if let Some(words) = words {
-        let top = view.card(140.0);
-        let place = area(EDGE + 10.0, top + 10.0, INNER - 20.0, 120.0);
-        lyrics(view, words, track.position, place);
-    }
-}
-
-/// As many lines as fit, the sung one in the middle.
-fn lyrics(view: &mut View, words: &[Line], position: u32, place: Area) {
-    const LINE: f32 = 24.0;
-    let rows = ((place.bottom - place.top) / LINE) as usize;
-    let sung = crate::lyrics::current(words, position);
-    let first = sung.unwrap_or(0) as isize - (rows / 2) as isize;
-    for row in 0..rows {
-        let index = usize::try_from(first + row as isize);
-        let Some((index, (_, text))) = index.ok().and_then(|i| Some((i, words.get(i)?))) else {
-            continue;
-        };
-        let top = place.top + row as f32 * LINE;
-        let line = area(place.left, top, place.right - place.left, LINE);
-        let (font, opacity) = if Some(index) == sung {
-            (Font::Strong, 1.0)
-        } else {
-            (Font::Normal, 0.5)
-        };
-        view.text(line, text, (font, Align::Center), opacity);
     }
 }
 
