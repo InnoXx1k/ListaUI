@@ -13,44 +13,30 @@ function Shut($title) { $d=[U]::FindWindowExW([IntPtr]::Zero,[IntPtr]::Zero,"#32
 Shut "Performance Options"; Shut "System Properties"
 
 
-New-Item -ItemType Directory -Force C:\t | Out-Null
-$b=New-Object Drawing.Bitmap 600,400; $g=[Drawing.Graphics]::FromImage($b); $g.Clear([Drawing.Color]::Coral); $g.FillEllipse([Drawing.Brushes]::White,200,100,200,200); $b.Save("C:\t\a-obrazek.png"); $g.Dispose(); $b.Dispose()
-"Prvni radek`nDruhy radek" | Set-Content C:\t\b-text.txt
-"kos" | Set-Content C:\t\kos.txt
-Add-Type -AssemblyName Microsoft.VisualBasic
-[Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile("C:\t\kos.txt",'OnlyErrorDialogs','SendToRecycleBin')
-$old="$env:USERPROFILE\Downloads\stary.txt"; "x" | Set-Content $old; (Get-Item $old).LastWriteTime=(Get-Date).AddDays(-90)
-function Front($title) { $f=[U]::FindWindowExW([IntPtr]::Zero,[IntPtr]::Zero,[NullString]::Value,$title); [U]::ShowWindow($f,9)|Out-Null; Tap 18; [U]::SetForegroundWindow($f)|Out-Null; Start-Sleep 1; $f }
-function Keys($k) { [Windows.Forms.SendKeys]::SendWait($k); Start-Sleep -m 700 }
-function Say($t) { $s=Settings; Write-Host "$t profile=$($s.profile) theme=$($s.theme) layouts=$($s.layouts.Count) alive=$(-not $script:p.HasExited)" }
-@'
-[Windows.UI.Notifications.ToastNotificationManager,Windows.UI.Notifications,ContentType=WindowsRuntime]|Out-Null
-[Windows.Data.Xml.Dom.XmlDocument,Windows.Data.Xml.Dom.XmlDocument,ContentType=WindowsRuntime]|Out-Null
-$x=New-Object Windows.Data.Xml.Dom.XmlDocument
-$x.LoadXml("<toast><visual><binding template='ToastGeneric'><text>Jana</text><text>Prijdes dnes na obed?</text></binding></visual></toast>")
-$t=New-Object Windows.UI.Notifications.ToastNotification $x
-[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe').Show($t)
-'@ | Set-Content C:\toast.ps1
-function Toast { powershell.exe -NoProfile -File C:\toast.ps1 }
 
-$k='HKCU:\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\userNotificationListener'
-New-Item -Force $k | Out-Null; Set-ItemProperty $k Value Allow
-$adv='HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
-Write-Host "icons only $((Get-ItemProperty $adv).IconsOnly)"; Set-ItemProperty $adv IconsOnly 0
-Start-Bar '{"theme":"Light","language":"Czech","took_pins":true,"guide_seen":true,"version":"0.0.7","news":1,"autohide":false,"overlay":true,"tiles":["ScreenTime","Bin","Battery"],"bar_pins":[{"name":"Poznamky","path":"C:\\Windows\\System32\\notepad.exe"}],"profiles":[{"name":"Work","content":null},{"name":"Gaming","content":null,"full_screen":true}]}'
-Start-Sleep 8; Shut "Performance Options"; Shut "System Properties"
-Get-Process | ? { $_.MainWindowHandle -ne 0 -and $_.Id -ne $p.Id } | % { [U]::ShowWindow($_.MainWindowHandle, 6)|Out-Null }
-Start-Sleep 2; Shot 01-zaklad; Say "start"
-
-
-
-
-function About { Click 400 744 -right; Click 440 654; Start-Sleep 1; Click 243 496; Start-Sleep 1 }
-
-Start-Process notepad; Start-Sleep 3; $f=[U]::GetForegroundWindow(); [U]::MoveWindow($f,220,120,460,280,$true)|Out-Null; Start-Sleep 1
-for ($i=0;$i -lt 5;$i++) {
-Click 400 744 -right; Click 440 520; Start-Sleep 1; Tap 27; Start-Sleep 1; Shot "$i-a"
-About; Shot "$i-b"; Click 481 349; Start-Sleep 3; Shot "$i-c"
-Keys "C:\t\vse$i.listazaloha{ENTER}"; Start-Sleep 2; Tap 27; Start-Sleep 1
-Write-Host "saved $i $(Test-Path C:\t\vse$i.listazaloha)" }
-Stop-Bar; State "end"
+Add-Type @"
+using System; using System.Runtime.InteropServices;
+public static class D {
+  [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)] public struct DM { [MarshalAs(UnmanagedType.ByValTStr, SizeConst=32)] public string n; public ushort sv, dv, size, extra; public uint fields; public int x, y; public uint o, fo; public short c, du, yr, tt, co; [MarshalAs(UnmanagedType.ByValTStr, SizeConst=32)] public string f; public ushort lp; public uint bpp, w, h, fl, hz; public uint a1,a2,a3,a4,a5,a6,a7,a8; }
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int ChangeDisplaySettingsW(ref DM d, uint f);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern bool EnumDisplaySettingsW(string n, int i, ref DM d);
+  public static int Set(uint w, uint h) { DM d = new DM(); d.size = (ushort)Marshal.SizeOf(d); EnumDisplaySettingsW(null, -1, ref d); d.w = w; d.h = h; d.fields = 0x180000; return ChangeDisplaySettingsW(ref d, 0); }
+}
+"@
+Write-Host "display $([D]::Set(1600,900))"; Start-Sleep 3
+$desk=[U]::FindWindowExW([IntPtr]::Zero,[IntPtr]::Zero,"Progman",[NullString]::Value); $view=[U]::FindWindowExW($desk,[IntPtr]::Zero,"SHELLDLL_DefView",[NullString]::Value); [U]::ShowWindow($view,0)|Out-Null
+Get-Process | ? { $_.MainWindowHandle -ne 0 } | % { [U]::ShowWindow($_.MainWindowHandle, 6)|Out-Null }
+$b=[Windows.Forms.SystemInformation]::VirtualScreen; Write-Host "$($b.Width)x$($b.Height) view $view"
+function Key($c) { Down 17; Down 18; Tap $c; Up 18; Up 17; Start-Sleep 2 }
+function Scene($name,$style,$motif,$theme,$more) {
+  $keys='{"keys":{"control":true,"alt":true,"shift":false,"windows":false,"key":81},"does":"Quick"},{"keys":{"control":true,"alt":true,"shift":false,"windows":false,"key":78},"does":"Notifications"}'
+  Start-Bar ('{"theme":"'+$theme+'","style":"'+$style+'","motif":"'+$motif+'","language":"Czech","took_pins":true,"guide_seen":true,"version":"0.0.7","news":1,"city":{"name":"Praha","latitude":50.08,"longitude":14.42},"shortcuts":['+$keys+'],"tiles":["Bin","Sound"],"bar_pins":[{"name":"Průzkumník","path":"C:\\Windows\\explorer.exe"},{"name":"Edge","path":"C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe"},{"name":"Poznámky","path":"C:\\Windows\\System32\\notepad.exe"}],'+$more+'}')
+  Start-Sleep 12; [Windows.Forms.SendKeys]::Flush(); Shot "$name-a" }
+Scene 1 Fox Autumn System '"autohide":false,"desktop":[{"kind":"Clock","position":[40,40],"size":null},{"kind":"Weather","position":[40,220],"size":null},{"kind":"Calendar","position":[1200,40],"size":null}]'
+Key 81; Shot 1-b; Tap 27; Stop-Bar
+Scene 2 Neon Grid Dark '"autohide":true'
+Point 800 899; Start-Sleep 1; Tap 91; Start-Sleep 1; [Windows.Forms.SendKeys]::SendWait("100 eur"); Start-Sleep 2; Shot 2-b; Tap 27; Stop-Bar
+Scene 3 Lista Aurora Dark '"autohide":false,"island":"Top"'
+Key 78; Shot 3-b; Tap 27; Click 1100 878 -right; Shot 3-c; Tap 27; Stop-Bar
+Scene 4 Blocks PixelHills Dark '"autohide":false,"desktop":[{"kind":"Clock","position":[40,40],"size":null}]'
+Key 81; Shot 4-b; Tap 27; Stop-Bar; State end
