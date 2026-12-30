@@ -52,7 +52,7 @@ use crate::weather::Forecast;
 use crate::windows_list::Window;
 use crate::{
     autostart, backup, calc, crash, custom, focus, jump_list, keyboard, keys, lang, network, peek,
-    privacy, share, sound, system, temperature, views, window, windows_list,
+    privacy, share, sound, system, temperature, trace, views, window, windows_list,
 };
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -1193,12 +1193,6 @@ impl App {
                 };
                 let result = sound::set_microphone(!before);
                 self.quick.refresh();
-                // Only for the test version.
-                let text = format!(
-                    "{result:?}\n{}",
-                    sound::describe_microphones().unwrap_or_else(|error| error.to_string())
-                );
-                std::fs::write(crate::settings::file("mikrofony.txt")?, text)?;
                 if let Err(error) = result {
                     return self.notify_failure(&error);
                 }
@@ -1374,10 +1368,7 @@ impl App {
             return Ok(());
         }
         // Asked just now: when Windows is not silent, it shows them itself.
-        let silent = focus::is_on();
-        // Only for the test version.
-        focus::write_down(&new, &silent)?;
-        if !matches!(silent, Ok(true)) {
+        if !matches!(focus::is_on(), Ok(true)) {
             // It should be silent again, that is up to `follow_focus`.
             self.quick.refresh();
             return Ok(());
@@ -1639,6 +1630,7 @@ impl App {
         if let Some(panel) = self.close_switcher()
             && let Details::Switcher { windows, .. } = &panel.state.details
         {
+            trace::switching(windows[panel.state.selected].hwnd);
             windows_list::activate(windows[panel.state.selected].hwnd);
         }
     }
@@ -1797,6 +1789,7 @@ impl App {
         }
         let in_ours = self.panels().any(|panel| panel.hwnd == active);
         if self.menu.is_none() && !in_ours && self.panel.as_mut().is_some_and(Panel::is_abandoned) {
+            trace::write(&format!("panel closed by {}", trace::front()));
             self.close_panels();
         }
     }
@@ -2545,6 +2538,9 @@ impl App {
             WM_CHAR => {
                 if let Some(letter) = char::from_u32(msg.wParam.0 as u32) {
                     panel.type_letter(letter);
+                    if matches!(panel.widget, Widget::Start | Widget::Search) {
+                        trace::searched(panel, &self.model.installed);
+                    }
                     if calc::needs_rates(&panel.state.input) {
                         self.exchange.refresh();
                         self.model.rates = self.exchange.get();

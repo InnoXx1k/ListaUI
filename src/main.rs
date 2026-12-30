@@ -67,6 +67,7 @@ mod temperature;
 mod theme;
 mod thumbnail;
 mod tint;
+mod trace;
 mod tray;
 mod update;
 mod views;
