@@ -435,6 +435,7 @@ impl App {
         self.polls += 1;
         if reading {
             self.model.status = Status::read(&mut self.loads, &self.media)?;
+            trace::follow_profile();
             self.model.sensors = self.privacy.read(&self.model.installed.apps);
             // Fails on a computer without a microphone.
             self.model.microphone_muted = matches!(sound::is_microphone_on(), Ok(false));
@@ -1355,10 +1356,16 @@ impl App {
             *polls = BANNER_POLLS;
         }
         let settings = &self.model.settings;
+        let now = clipboard::now();
+        for one in &self.model.notifications.list {
+            if !known.contains(&one.id) && one.time + BANNER_AGE > now {
+                let states = (settings.windows_quiet, settings.is_quiet());
+                trace::notified(one, &format!("{states:?} {} {reads}", self.gaming));
+            }
+        }
         if settings.windows_quiet.is_none() || settings.is_quiet() || self.gaming || reads {
             return Ok(());
         }
-        let now = clipboard::now();
         let new: Vec<Notification> = list
             .iter()
             .filter(|one| !known.contains(&one.id) && one.time + BANNER_AGE > now)
@@ -1372,6 +1379,7 @@ impl App {
         }
         // Asked just now: when Windows is not silent, it shows them itself.
         if !matches!(focus::is_on(), Ok(true)) {
+            trace::write("ours left out, Windows is not silent");
             // It should be silent again, that is up to `follow_focus`.
             self.quick.refresh();
             return Ok(());
@@ -1379,6 +1387,7 @@ impl App {
         if settings.banner_sound {
             system::sound_notification();
         }
+        trace::write("ours shown");
         self.show_banners(new)
     }
 

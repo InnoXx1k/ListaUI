@@ -42,7 +42,7 @@ pub fn belongs_on_bar(window: HWND) -> bool {
     }
 }
 
-fn is_cloaked(window: HWND) -> bool {
+pub fn is_cloaked(window: HWND) -> bool {
     let mut cloaked = 0u32;
     let result = unsafe {
         DwmGetWindowAttribute(

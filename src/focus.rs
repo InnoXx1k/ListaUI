@@ -16,11 +16,15 @@ const QUIET_HOURS: GUID = GUID::from_u128(0xF53321FA_34F8_4B7F_B9A3_361877CB94CF
 const OFF: &str = "Microsoft.QuietHoursProfile.Unrestricted";
 
 pub fn is_on() -> Result<bool> {
+    Ok(profile()? != OFF)
+}
+
+pub fn profile() -> Result<String> {
     unsafe {
         let settings: IQuietHoursSettings = CoCreateInstance(&QUIET_HOURS, None, CLSCTX_ALL)?;
         let mut profile = PWSTR::null();
         settings.profile(&mut profile).ok()?;
-        Ok(text(profile)? != OFF)
+        text(profile)
     }
 }
 
