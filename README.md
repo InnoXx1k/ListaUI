@@ -39,7 +39,7 @@ It speaks Czech and English. Get `ListaUI-setup.exe` from the
 - Wi-Fi, Bluetooth, hotspot, letadlo, nerušit, spořič, noční světlo, promítání, hlasitost, jas
   a další dlaždice, které si přidáš a přeskládáš
 - hlasitost, ztlumení i výstup zvuku pro každou aplikaci, výstupy jdou pojmenovat a skrýt
-- kdo právě používá mikrofon nebo kameru, vypnutí mikrofonu zkratkou
+- kdo právě používá mikrofon nebo kameru, vypnutí mikrofonu zkratkou (lišta pak ukazuje přeškrtnutý mikrofon)
 - oznámení v našem vzhledu, seskupená podle aplikace, jdou pozastavit
 
 **Vzhled**

@@ -14,6 +14,22 @@ pub fn symbol(sensor: Sensor) -> &'static str {
     }
 }
 
+/// What the bar shows, and whether something uses it. A muted microphone is
+/// there all the time, so that nobody forgets about it.
+pub fn on_bar(model: &Model) -> Vec<(&'static str, bool)> {
+    let uses = |sensor| model.sensors.iter().any(|one| one.sensor == sensor);
+    let mut shown = Vec::new();
+    if model.microphone_muted {
+        shown.push(("\u{EC54}", false));
+    } else if uses(Sensor::Microphone) {
+        shown.push((symbol(Sensor::Microphone), true));
+    }
+    if uses(Sensor::Camera) {
+        shown.push((symbol(Sensor::Camera), true));
+    }
+    shown
+}
+
 pub fn privacy(view: &mut View, model: &Model) {
     view.title(t("Mikrofon a kamera"), "");
     if model.sensors.is_empty() {

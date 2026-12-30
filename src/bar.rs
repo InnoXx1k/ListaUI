@@ -6,7 +6,6 @@ use crate::apps::{App, Owner};
 use crate::calendar;
 use crate::graphics::{Align, Area, Bitmap, Color, Font, Graphics, Surface, area, rgba};
 use crate::model::Model;
-use crate::privacy::Sensor;
 use crate::screens::Screen;
 use crate::settings::{
     DesktopWidget, Dock, Edge, IslandPlace, Meter, Settings, Speed, Tile, Topic,
@@ -189,6 +188,7 @@ impl Kind {
                 (Widget::System, true) => meters as f32 * SIDE_METER,
                 (Widget::Weather | Widget::Battery, true) => 46.0,
                 (Widget::Timer, false) => 58.0,
+                (Widget::Privacy, _) => views::privacy::on_bar(model).len() as f32 * 34.0,
                 (Widget::Bin, true) if model.bin.files > 0 => 46.0,
                 (Widget::Music, false) => 180.0,
                 (Widget::Music, true) => 40.0,
@@ -199,7 +199,6 @@ impl Kind {
                     | Widget::Bin
                     | Widget::Weather
                     | Widget::Battery
-                    | Widget::Privacy
                     | Widget::Sound
                     | Widget::Clipboard
                     | Widget::Shelf
@@ -1443,14 +1442,22 @@ impl Bar {
                 self.text(code, centered(Font::Strong), place, opacity)?;
             }
             Kind::Widget(Widget::Privacy) => {
-                // Being watched matters more.
-                let camera = model
-                    .sensors
-                    .iter()
-                    .find(|one| one.sensor == Sensor::Camera);
-                if let Some(one) = camera.or(model.sensors.first()) {
-                    self.symbol(views::privacy::symbol(one.sensor), place, opacity)?;
-                    self.underline(middle, 10.0, rgba(0xF2913D, 1.0), opacity);
+                for (index, (symbol, used)) in views::privacy::on_bar(model).into_iter().enumerate()
+                {
+                    let skipped = index as f32 * 34.0;
+                    let place = if upright {
+                        area(x, y + skipped, width, 34.0)
+                    } else {
+                        area(x + skipped, y, 34.0, height)
+                    };
+                    self.symbol(symbol, place, opacity)?;
+                    if used {
+                        let middle = (
+                            (place.left + place.right) / 2.0,
+                            (place.top + place.bottom) / 2.0,
+                        );
+                        self.underline(middle, 10.0, rgba(0xF2913D, 1.0), opacity);
+                    }
                 }
             }
             Kind::Widget(Widget::Shelf) => self.symbol("\u{E7B8}", place, opacity)?,
@@ -1693,7 +1700,7 @@ fn without_windows(kind: Kind) -> Wanted {
 fn last_island(model: &Model) -> Vec<Kind> {
     let settings = &model.settings;
     let mut last = Vec::new();
-    if settings.show_privacy && !model.sensors.is_empty() {
+    if settings.show_privacy && !views::privacy::on_bar(model).is_empty() {
         last.push(Kind::Widget(Widget::Privacy));
     }
     if model.shelf.is_shown() {

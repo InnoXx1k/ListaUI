@@ -275,6 +275,7 @@ impl App {
                 timer: None,
                 planned: None,
                 sensors: Vec::new(),
+                microphone_muted: false,
                 recording: None,
                 bin: Default::default(),
                 windows: Vec::new(),
@@ -435,6 +436,8 @@ impl App {
         if reading {
             self.model.status = Status::read(&mut self.loads, &self.media)?;
             self.model.sensors = self.privacy.read(&self.model.installed.apps);
+            // Fails on a computer without a microphone.
+            self.model.microphone_muted = matches!(sound::is_microphone_on(), Ok(false));
             self.read_usage()?;
             self.follow_time_spent()?;
             self.follow_power();

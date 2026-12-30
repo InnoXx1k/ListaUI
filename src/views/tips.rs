@@ -110,6 +110,7 @@ pub fn of_button(kind: Kind, model: &Model) -> Option<String> {
             Widget::Weather => t("Počasí a předpověď"),
             Widget::Quick => t("Rychlé nastavení"),
             Widget::Clipboard => t("Schránka"),
+            Widget::Privacy if model.microphone_muted => t("Mikrofon je ztlumený"),
             Widget::Privacy => t("Něco používá mikrofon nebo kameru"),
             Widget::Bin => return Some(format!("{}: {}", t("Koš"), super::bin::note(model))),
             Widget::Shelf => t("Polička na soubory"),

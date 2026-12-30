@@ -35,6 +35,8 @@ pub struct Model {
     pub planned: Option<Planned>,
     /// Programs that listen or watch.
     pub sensors: Vec<Use>,
+    /// Every microphone is muted.
+    pub microphone_muted: bool,
     /// The shortcut that waits for its keys.
     pub recording: Option<Does>,
     /// How much is in the recycle bin.
