@@ -21,7 +21,7 @@ It speaks Czech and English. Get `ListaUI-setup.exe` from the
 - běží na každém monitoru, dole, nahoře i na boku, v libovolné velikosti
 - buď plovoucí ostrůvky, které se schovají, nebo pás přes celou šířku
 - ikony přesuneš tažením, pravý klik na kteroukoli část ukáže její volby
-- víc oken jedné aplikace za sebou, náhledy oken, vlastní Alt+Tab
+- víc oken jedné aplikace za sebou, náhledy oken, vlastní Alt+Tab, ve kterém jdou okna i zavírat
 - skupiny aplikací, vlastní názvy a ikony
 - průběh stahování a odznaky na ikonách, polička na soubory, koš s velikostí a vysypáním
 - programy na pozadí pod šipkou, připnout jde i jejich živé ikony

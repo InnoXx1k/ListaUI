@@ -14,14 +14,7 @@ pub fn preview(windows: &[Window], space: (f32, f32)) -> View {
         1 => (1, ALONE),
         count => grid(count, space),
     };
-    let mut view = tiles(windows, columns, width);
-    for (index, window) in windows.iter().enumerate() {
-        let tile = tile(index, columns, width);
-        let place = area(tile.right - 31.0, tile.top + 3.0, 26.0, 26.0);
-        let close = Action::CloseWindow(window.hwnd);
-        view.button(place, "\u{E711}", Font::SmallSymbol, false, close);
-    }
-    view
+    tiles(windows, columns, width)
 }
 
 fn tile(index: usize, columns: usize, width: f32) -> Area {
@@ -48,6 +41,9 @@ fn tiles(windows: &[Window], columns: usize, width: f32) -> View {
         let inner = width - 20.0;
         let place = area(tile.left + 7.0, tile.top + 2.0, inner - 28.0, 26.0);
         heading(&mut view, window, place);
+        let place = area(tile.right - 31.0, tile.top + 3.0, 26.0, 26.0);
+        let close = Action::CloseWindow(window.hwnd);
+        view.button(place, "\u{E711}", Font::SmallSymbol, false, close);
         let top = tile.top + HEADER;
         let place = area(tile.left + 7.0, top, inner, picture_height(width));
         picture(&mut view, window, place);

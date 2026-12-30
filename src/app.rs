@@ -1465,8 +1465,8 @@ impl App {
         let stays =
             hovered.is_some_and(|window| preview.shows(window)) || preview.panel.is_pointed_at();
         preview.left = if stays { 0 } else { preview.left + 1 };
-        let is_open = |window: &Window| unsafe { IsWindow(Some(window.hwnd)) }.as_bool();
-        let open = preview.windows().iter().filter(|one| is_open(one));
+        let open = preview.windows().iter();
+        let open = open.filter(|one| windows_list::belongs_on_bar(one.hwnd));
         let open: Vec<Window> = open.cloned().collect();
         if preview.left > FRAMES_TO_LEAVE || open.is_empty() {
             self.preview = None;
@@ -1635,6 +1635,38 @@ impl App {
         }
     }
 
+    /// Windows that have closed leave it, the one after them is then chosen.
+    fn follow_switcher(&mut self) -> Result<()> {
+        let Some(panel) = &mut self.switcher else {
+            return Ok(());
+        };
+        let Details::Switcher { windows, .. } = &mut panel.state.details else {
+            return Ok(());
+        };
+        let count = windows.len();
+        let is_open = |window: &Window| windows_list::belongs_on_bar(window.hwnd);
+        let before = &windows[..panel.state.selected];
+        let before = before.iter().filter(|one| is_open(one)).count();
+        windows.retain(is_open);
+        if windows.is_empty() {
+            self.close_switcher();
+        } else if windows.len() < count {
+            panel.state.selected = before.min(windows.len() - 1);
+            panel.rebuild(&self.model)?;
+        }
+        Ok(())
+    }
+
+    /// Delete closes the chosen window. Its program can still ask about
+    /// unsaved work.
+    fn close_chosen(&self) {
+        if let Some(panel) = &self.switcher
+            && let Details::Switcher { windows, .. } = &panel.state.details
+        {
+            windows_list::close(windows[panel.state.selected].hwnd);
+        }
+    }
+
     fn close_switcher(&mut self) -> Option<Panel> {
         keys::set_switching(false);
         self.switcher.take()
@@ -1741,6 +1773,7 @@ impl App {
     }
 
     fn animate(&mut self) -> Result<()> {
+        self.follow_switcher()?;
         if self.switcher.is_some() && !keys::is_held(VK_MENU) {
             self.finish_switching();
         }
@@ -1904,6 +1937,10 @@ impl App {
                 keys::OPEN_NUMBER => self.open_number(msg.wParam.0),
                 keys::SWITCH_NEXT => self.switch(1),
                 keys::SWITCH_BACK => self.switch(-1),
+                keys::SWITCH_CLOSE => {
+                    self.close_chosen();
+                    Ok(())
+                }
                 keys::SWITCH_CANCEL => {
                     self.close_switcher();
                     Ok(())

@@ -21,6 +21,8 @@ pub const OPEN_CLIPBOARD: u32 = WM_APP + 2;
 pub const SWITCH_NEXT: u32 = WM_APP + 3;
 pub const SWITCH_BACK: u32 = WM_APP + 4;
 pub const SWITCH_CANCEL: u32 = WM_APP + 5;
+/// Delete closes the chosen window.
+pub const SWITCH_CLOSE: u32 = WM_APP + 15;
 pub const VOLUME_UP: u32 = WM_APP + 6;
 pub const VOLUME_DOWN: u32 = WM_APP + 7;
 pub const MUTE: u32 = WM_APP + 8;
@@ -42,6 +44,8 @@ static SWITCHER: AtomicBool = AtomicBool::new(false);
 static VOLUME: AtomicBool = AtomicBool::new(false);
 /// The windows to switch between are on the screen.
 static SWITCHING: AtomicBool = AtomicBool::new(false);
+/// Delete was already handled; holding it repeats it.
+static DELETE_HELD: AtomicBool = AtomicBool::new(false);
 static PEEK_ON: AtomicBool = AtomicBool::new(false);
 /// The preview of a file is on the screen.
 static PEEKING: AtomicBool = AtomicBool::new(false);
@@ -205,6 +209,9 @@ fn takes(key: VIRTUAL_KEY, is_down: bool) -> bool {
     if takes_shortcut(key, is_down) {
         return true;
     }
+    if key == VK_DELETE && !is_down {
+        DELETE_HELD.store(false, Relaxed);
+    }
     if is_down && (takes_volume(key) || takes_switching(key) || takes_peek(key)) {
         return true;
     }
@@ -276,6 +283,12 @@ fn takes_volume(key: VIRTUAL_KEY) -> bool {
 fn takes_switching(key: VIRTUAL_KEY) -> bool {
     if key == VK_ESCAPE && SWITCHING.load(Relaxed) {
         tell(SWITCH_CANCEL, 0);
+        return true;
+    }
+    if key == VK_DELETE && SWITCHING.load(Relaxed) {
+        if !DELETE_HELD.swap(true, Relaxed) {
+            tell(SWITCH_CLOSE, 0);
+        }
         return true;
     }
     let others = [VK_CONTROL, VK_LWIN, VK_RWIN];
