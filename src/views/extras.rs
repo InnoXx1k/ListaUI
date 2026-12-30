@@ -173,7 +173,7 @@ pub fn guide(model: &Model, step: usize) -> View {
                 |name, place| choice(name, Action::SetIsland(place), settings.island == place);
             let tabs = [
                 place(t("V liště"), IslandPlace::Bar),
-                place(t("Nahoře na ploše"), IslandPlace::Top),
+                place(t("Na ploše"), IslandPlace::Top),
                 place(t("Vypnutý"), IslandPlace::Off),
             ];
             view.tabs(row(240.0), &tabs);

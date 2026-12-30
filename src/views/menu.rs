@@ -9,7 +9,9 @@ use crate::graphics::{Align, FOX, Font, area};
 use crate::jump_list::Entry;
 use crate::lang::t;
 use crate::model::Model;
-use crate::settings::{DesktopWidget, IslandPlace, Meter, Settings, Side, Tile, Topic};
+use crate::settings::{
+    BarSpot, DesktopWidget, ISLAND_AT, IslandPlace, Meter, Settings, Side, Tile, Topic,
+};
 use crate::sound::Output;
 use crate::system::Leave;
 use windows::Win32::Foundation::HWND;
@@ -82,6 +84,8 @@ pub enum Choice {
     /// Whether the island shows it.
     Topic(Topic, bool),
     Island(IslandPlace),
+    /// Back to its usual place, the same as choosing it again.
+    IslandBack(IslandPlace),
     /// Takes a tile off the bar.
     RemoveTile(Tile),
     /// Takes the icon of a background program off the bar.
@@ -206,6 +210,7 @@ impl Choice {
             Choice::Topic(topic, on) => (if *on { "\u{E73E}" } else { "" }, topic_name(*topic)),
             Choice::Island(IslandPlace::Bar) => ("\u{E74B}", t("Dynamický ostrůvek v liště")),
             Choice::Island(IslandPlace::Top) => ("\u{E74A}", t("Přesunout nahoru na plochu")),
+            Choice::IslandBack(_) => ("\u{E7A7}", t("Vrátit ostrůvek na původní místo")),
             Choice::Island(IslandPlace::Off) => ("\u{ED1A}", t("Vypnout ostrůvek")),
             Choice::RemoveTile(_) | Choice::UnpinTray(_) => ("\u{E77A}", t("Odebrat z lišty")),
             Choice::Page { symbol, name, .. } => (symbol, t(name)),
@@ -255,6 +260,9 @@ pub fn island_rows(settings: &Settings) -> Vec<Row> {
         IslandPlace::Top => IslandPlace::Bar,
         _ => IslandPlace::Top,
     };
+    if (settings.island_spot, settings.island_at) != (BarSpot::USUAL, ISLAND_AT) {
+        rows.push(Row::Choice(Choice::IslandBack(settings.island)));
+    }
     rows.extend([other, IslandPlace::Off].map(|place| Row::Choice(Choice::Island(place))));
     rows
 }

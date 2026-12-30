@@ -1,4 +1,4 @@
-- Dynamický ostrůvek: hudba, časovač, stahování, oznámení a hlasitost na jednom místě. Ukáže každý přehrávač zvlášť. Nahoře na ploše se sám schovává.
+- Dynamický ostrůvek: hudba, časovač, stahování, oznámení a hlasitost na jednom místě. Ukáže každý přehrávač zvlášť. Přetáhneš ho kamkoli po liště i po ploše, tam se sám schovává.
 - Oznámení vyskakují v našem vzhledu a jdou pozastavit.
 - 13 motivů pro lištu, okna i widgety a 31 tapet. Barvy můžou jít podle obalu písničky, tapeta podle počasí.
 - Na liště bydlí liška. Chodí i po widgetech, hýbe se do hudby, jde přenést myší, provede tě nastavením a jde schovat.

@@ -1218,8 +1218,12 @@ Dynamický ostrůvek
 Dynamic island
 V liště
 On the bar
-Nahoře na ploše
-At the top of the desktop
+Na ploše
+On the desktop
+Ostrůvek přetáhneš myší kamkoli po liště i po ploše.
+Drag the island with the mouse anywhere on the bar or the desktop.
+Vrátit ostrůvek na původní místo
+Return the island to its usual place
 Vypnutý
 Off
 Pusť okno, půjde do rohu

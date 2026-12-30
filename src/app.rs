@@ -30,8 +30,8 @@ use crate::rates::Exchange;
 use crate::screen_time::{self, ScreenTime, Watch};
 use crate::screens::{self, Screen};
 use crate::settings::{
-    Countdown, DesktopWidget, Does, IslandPlace, Meter, Placed, Profile, Settings, Side, Speed,
-    Topic, WidgetLook,
+    BarSpot, Countdown, DesktopWidget, Does, ISLAND_AT, IslandPlace, Meter, Placed, Profile,
+    Settings, Side, Speed, Topic, WidgetLook,
 };
 use crate::shelf::Shelf;
 use crate::sound::Output;
@@ -903,6 +903,12 @@ impl App {
                 return Ok(());
             }
         }
+        if msg.message == WM_MOUSEMOVE && island.is_carried() {
+            return self.carry_island(index);
+        }
+        if msg.message == WM_LBUTTONUP && island.release() {
+            return self.model.settings.save();
+        }
         let volume = match msg.message {
             WM_MOUSEMOVE => island.mouse_move(point),
             WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => island.mouse_down(point),
@@ -963,6 +969,35 @@ impl App {
                 }
             }
             _ => {}
+        }
+        Ok(())
+    }
+
+    /// The held island goes along the bar, or over the desktop when it is
+    /// pulled away.
+    fn carry_island(&mut self, index: usize) -> Result<()> {
+        let Some(cursor) = system::cursor() else {
+            return Ok(());
+        };
+        let is_there = self.model.settings.island == IslandPlace::Bar;
+        let on_bar = self.bars[index].takes_island(cursor, is_there);
+        if on_bar != is_there {
+            self.model.settings.island = if on_bar {
+                IslandPlace::Bar
+            } else {
+                IslandPlace::Top
+            };
+            self.update_islands()?;
+        }
+        let (island, bar) = (&mut self.islands[index], &mut self.bars[index]);
+        let settings = &mut self.model.settings;
+        if on_bar {
+            settings.island_spot = bar.move_island(island.carry_on_bar(cursor));
+            if settings.island_spot == BarSpot::Among {
+                self.model.settings.bar_order = bar.names(&self.model);
+            }
+        } else {
+            settings.island_at = island.carry_on_desktop(cursor);
         }
         Ok(())
     }
@@ -2898,8 +2933,10 @@ impl App {
                 self.follow_island()?;
             }
             Action::SetIsland(place) => {
-                self.model.settings.island = place;
-                self.model.settings.save()?;
+                let settings = &mut self.model.settings;
+                settings.island = place;
+                (settings.island_spot, settings.island_at) = (BarSpot::USUAL, ISLAND_AT);
+                settings.save()?;
                 self.topics.end_flash();
                 self.rebuild_bars()?;
             }
@@ -3959,7 +3996,9 @@ impl App {
             Choice::Profile { index, .. } => return self.use_profile(index),
             Choice::Part { switch, .. } => return self.try_to_perform(Action::Toggle(switch)),
             Choice::Topic(topic, _) => return self.try_to_perform(Action::ShowTopic(topic)),
-            Choice::Island(place) => return self.try_to_perform(Action::SetIsland(place)),
+            Choice::Island(place) | Choice::IslandBack(place) => {
+                return self.try_to_perform(Action::SetIsland(place));
+            }
             Choice::Meter(meter, _) => return self.try_to_perform(Action::ToggleMeter(meter)),
             Choice::RemoveTile(tile) => settings.tiles.retain(|pinned| *pinned != tile),
             Choice::Page { target, .. } => system::open(target),

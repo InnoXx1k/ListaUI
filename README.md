@@ -28,6 +28,7 @@ It speaks Czech and English. Get `ListaUI-setup.exe` from the
 
 **Dynamický ostrůvek**
 - hudba, časovač, stahování, oznámení, hlasitost a nabíječka na jednom místě
+- přetáhneš ho myší kamkoli po liště i po ploše
 - ukáže každý přehrávač zvlášť, okno na něj přetažené se zmenší do rohu
 
 **Start a hledání**

@@ -18,7 +18,7 @@ use std::mem::discriminant;
 use std::rc::Rc;
 use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, ReleaseCapture, SetCapture, VK_LBUTTON,
+    GetAsyncKeyState, GetCapture, ReleaseCapture, SetCapture, VK_LBUTTON,
 };
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::Result;
@@ -311,12 +311,22 @@ impl Drop for Bubble {
     }
 }
 
+/// The user holds the island to take it elsewhere.
+struct Carried {
+    start: POINT,
+    /// Where on it the pointer is, as parts of its size.
+    inside: (f32, f32),
+    moved: bool,
+}
+
 /// The island on one screen.
 pub struct Island {
     /// Its scale is that of the bar.
     pub screen: Screen,
     dock: Dock,
     place: IslandPlace,
+    /// Where on the desktop it is, see the settings.
+    at: (f32, f32),
     main: Bubble,
     second: Bubble,
     open: bool,
@@ -335,7 +345,9 @@ pub struct Island {
     /// pointer spent on its place while it was hidden.
     unused: u32,
     touched: u32,
+    /// The user holds the slider of the volume.
     dragged: bool,
+    carried: Option<Carried>,
     pressed: Option<Option<Action>>,
     beat: u32,
     last: Option<(POINT, POINT, f32, f32)>,
@@ -352,6 +364,7 @@ impl Island {
             screen,
             dock,
             place: model.settings.island,
+            at: model.settings.island_at,
             main: Bubble::new(graphics.clone(), screen, bar.hwnd)?,
             second: Bubble::new(graphics.clone(), screen, bar.hwnd)?,
             open: false,
@@ -365,6 +378,7 @@ impl Island {
             unused: 0,
             touched: 0,
             dragged: false,
+            carried: None,
             pressed: None,
             beat: 0,
             last: None,
@@ -414,30 +428,25 @@ impl Island {
         }
     }
 
-    /// At the top it hides until something changes or the pointer comes to
-    /// its place at the edge.
+    /// On the desktop it hides until something changes or the pointer comes
+    /// for it: to the edge of the screen next to it, or for longer to its place.
     fn rests(&mut self, comes: bool) -> bool {
         /// Frames before it hides.
         const WAIT: u32 = 45;
         /// Just passing the edge does not count: 0.1 seconds.
         const TOUCH: u32 = 6;
-        const EDGE_PIXELS: i32 = 3;
+        /// 0.6 seconds, the user works in the windows there.
+        const LONG_TOUCH: u32 = 36;
         let hidden = self.hidden.target != 0.0;
         let place = self.own_place();
-        let top = match self.dock.edge {
-            Edge::Top => place.top,
-            _ => self.screen.rect.top,
-        };
-        let edge = RECT {
-            top,
-            bottom: top + EDGE_PIXELS,
-            ..place
-        };
+        let edge = self.nearest_edge();
+        let zone = edge.unwrap_or(place);
         let touches = system::cursor().is_some_and(|cursor| {
-            system::contains(&edge, cursor) || (!hidden && system::contains(&place, cursor))
+            system::contains(&zone, cursor) || (!hidden && system::contains(&place, cursor))
         });
+        let enough = if edge.is_some() { TOUCH } else { LONG_TOUCH };
         self.touched = if touches { self.touched + 1 } else { 0 };
-        if comes || (touches && !hidden) || self.touched >= TOUCH {
+        if comes || (touches && !hidden) || self.touched >= enough {
             self.unused = 0;
         } else {
             self.unused = self.unused.saturating_add(1);
@@ -445,9 +454,48 @@ impl Island {
         self.unused >= WAIT
     }
 
+    /// The edge of the screen next to the island, None when it lies elsewhere
+    /// or when the bar is there.
+    fn nearest_edge(&self) -> Option<RECT> {
+        const PIXELS: i32 = 3;
+        let (place, rect) = (self.own_place(), self.screen.rect);
+        let edges = [
+            (Edge::Top, self.at.1 == 0.0),
+            (Edge::Bottom, self.at.1 == 1.0),
+            (Edge::Left, self.at.0 == 0.0),
+            (Edge::Right, self.at.0 == 1.0),
+        ];
+        let mut edges = edges.into_iter();
+        let (edge, _) = edges.find(|(edge, near)| *near && *edge != self.dock.edge)?;
+        Some(match edge {
+            Edge::Top => RECT {
+                top: rect.top,
+                bottom: rect.top + PIXELS,
+                ..place
+            },
+            Edge::Bottom => RECT {
+                top: rect.bottom - PIXELS,
+                bottom: rect.bottom,
+                ..place
+            },
+            Edge::Left => RECT {
+                left: rect.left,
+                right: rect.left + PIXELS,
+                ..place
+            },
+            Edge::Right => RECT {
+                left: rect.right - PIXELS,
+                right: rect.right,
+                ..place
+            },
+        })
+    }
+
     /// The bar must not hide under it.
     pub fn holds_bar(&self) -> bool {
-        self.place == IslandPlace::Bar && self.present && (self.open || self.is_pointed_at())
+        self.place == IslandPlace::Bar
+            && self.present
+            && (self.open || self.carried.is_some() || self.is_pointed_at())
     }
 
     /// Whether the bar on the side leaves space only for a circle.
@@ -485,6 +533,10 @@ impl Island {
 
     /// Returns how long it should be on the bar, 0 when it is not there.
     pub fn update(&mut self, topics: &Topics, model: &Model, covered: bool) -> Result<f32> {
+        self.place = model.settings.island;
+        if self.carried.is_none() {
+            self.at = model.settings.island_at;
+        }
         let shown = self.build(topics, model)?;
         self.present = shown && !covered;
         if self.place != IslandPlace::Bar || !shown {
@@ -524,8 +576,12 @@ impl Island {
                 self.middle.value = self.middle.target;
             }
         }
+        // Another window has taken the pointer, the button may be up by now.
+        if unsafe { GetCapture() } != self.main.hwnd {
+            self.carried = None;
+        }
         // What has just come is seen even when the bar is hidden.
-        let comes = self.open || topics.flash.is_some() || topics.catches;
+        let comes = self.open || self.carried.is_some() || topics.flash.is_some() || topics.catches;
         let at_top = self.place == IslandPlace::Top;
         let hidden = if at_top {
             f32::from(u8::from(self.rests(comes || topics.fresh > 0)))
@@ -542,7 +598,9 @@ impl Island {
             self.main.canvas.radius = (size.1 / 2.0).min(26.0);
             self.main.canvas.set_size(Some(size))?;
         }
-        self.middle.step();
+        if !self.carried.as_ref().is_some_and(|one| one.moved) {
+            self.middle.step();
+        }
         self.beside.step();
         self.hidden.step();
         self.main.canvas.step();
@@ -601,17 +659,14 @@ impl Island {
         let hidden = pixels((SMALL + 2.0 * MARGIN) * self.hidden.value);
         let margin = pixels(MARGIN);
         if self.place == IslandPlace::Top {
-            let free = bar::free_space(
-                screen,
-                Dock {
-                    size: 1.0,
-                    ..self.dock
-                },
-            );
-            let x = (rect.left + rect.right - width - way) / 2;
-            // It fades away going a little up.
+            let free = self.free_space();
+            let part = |from, to, share: f32| from + ((to - from) as f32 * share).round() as i32;
+            let x = part(free.left, free.right - width - way, self.at.0);
+            let y = part(free.top, free.bottom - height, self.at.1);
+            // It fades away going a little to its edge.
             const RISE: f32 = 14.0;
-            let y = free.top - pixels(RISE * self.hidden.value);
+            let rise = pixels(RISE * self.hidden.value);
+            let y = if self.at.1 > 0.5 { y + rise } else { y - rise };
             let second = x + width - small + way;
             return (POINT { x, y }, POINT { x: second, y });
         }
@@ -652,6 +707,84 @@ impl Island {
                 },
             )
         }
+    }
+
+    /// Where it can be on the desktop. Its scale already has the size of the bar.
+    fn free_space(&self) -> RECT {
+        let dock = Dock {
+            size: 1.0,
+            ..self.dock
+        };
+        bar::free_space(&self.screen, dock)
+    }
+
+    /// Returns true when the user takes the island elsewhere.
+    pub fn is_carried(&mut self) -> bool {
+        const FIRST_STEP: f32 = 6.0;
+        let step = self.screen.pixels(FIRST_STEP);
+        let (Some(carried), Some(cursor)) = (&mut self.carried, system::cursor()) else {
+            return false;
+        };
+        let (x, y) = (cursor.x - carried.start.x, cursor.y - carried.start.y);
+        carried.moved |= x.abs().max(y.abs()) >= step;
+        carried.moved
+    }
+
+    /// The corner of the held island and its size together with the circle.
+    fn carried_to(&self, cursor: POINT) -> (POINT, (i32, i32)) {
+        let inside = self.carried.as_ref().map_or((0.5, 0.5), |one| one.inside);
+        let length = |spring: &Spring| self.screen.pixels(spring.value.max(SMALL));
+        let (width, height) = (length(&self.width), length(&self.height));
+        let corner = POINT {
+            x: cursor.x - (width as f32 * inside.0) as i32,
+            y: cursor.y - (height as f32 * inside.1) as i32,
+        };
+        let way = self
+            .screen
+            .pixels((SMALL + GAP) * self.beside.value.max(0.0));
+        let size = if self.place == IslandPlace::Bar && self.dock.edge.is_upright() {
+            (width, height + way)
+        } else {
+            (width + way, height)
+        };
+        (corner, size)
+    }
+
+    /// Follows the pointer over the desktop. Edges and the middle attract it.
+    pub fn carry_on_desktop(&mut self, cursor: POINT) -> (f32, f32) {
+        const NEAR: f32 = 12.0;
+        let near = self.screen.pixels(NEAR);
+        let (corner, (width, height)) = self.carried_to(cursor);
+        let free = self.free_space();
+        let share = |at: i32, room: i32, middle: bool| {
+            if at < near || room <= 0 {
+                0.0
+            } else if at > room - near {
+                1.0
+            } else if middle && (at - room / 2).abs() < near {
+                0.5
+            } else {
+                at as f32 / room as f32
+            }
+        };
+        self.at = (
+            share(corner.x - free.left, free.right - free.left - width, true),
+            share(corner.y - free.top, free.bottom - free.top - height, false),
+        );
+        self.at
+    }
+
+    /// Follows the pointer along the bar. Returns the middle of the island.
+    pub fn carry_on_bar(&mut self, cursor: POINT) -> i32 {
+        let (corner, (width, height)) = self.carried_to(cursor);
+        let middle = if self.dock.edge.is_upright() {
+            corner.y + height / 2
+        } else {
+            corner.x + width / 2
+        };
+        (self.middle.value, self.middle.speed) = (middle as f32, 0.0);
+        self.placed = true;
+        middle
     }
 
     pub fn refresh(&mut self) {
@@ -697,18 +830,33 @@ impl Island {
         let action = self.main.canvas.action_at(point);
         self.dragged = action == Some(Action::Volume);
         self.pressed = Some(action);
+        unsafe { SetCapture(self.main.hwnd) };
         if !self.dragged {
+            let rect = self.main.rect();
+            let part = |at: i32, from: i32, to: i32| (at - from) as f32 / (to - from).max(1) as f32;
+            self.carried = system::cursor().map(|start| Carried {
+                start,
+                inside: (
+                    part(start.x, rect.left, rect.right),
+                    part(start.y, rect.top, rect.bottom),
+                ),
+                moved: false,
+            });
             return None;
         }
-        unsafe { SetCapture(self.main.hwnd) };
         self.main.canvas.slide_to(&Action::Volume, point.0)
+    }
+
+    /// Lets the island go. Returns true if it was moved and not clicked.
+    pub fn release(&mut self) -> bool {
+        // Fails only if Windows has already taken the pointer back.
+        let _ = unsafe { ReleaseCapture() };
+        self.carried.take().is_some_and(|carried| carried.moved)
     }
 
     /// Returns what the user clicked; a click elsewhere opens or closes it.
     pub fn mouse_up(&mut self, point: (i32, i32)) -> Option<Action> {
         if std::mem::take(&mut self.dragged) {
-            // Fails only if Windows has already taken the pointer back.
-            let _ = unsafe { ReleaseCapture() };
             return None;
         }
         let action = self.main.canvas.action_at(point);

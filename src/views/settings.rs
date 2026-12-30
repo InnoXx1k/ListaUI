@@ -377,7 +377,7 @@ fn rows(page: Page, model: &Model) -> Vec<Row> {
                     t("Dynamický ostrůvek"),
                     vec![
                         island(t("V liště"), IslandPlace::Bar),
-                        island(t("Nahoře na ploše"), IslandPlace::Top),
+                        island(t("Na ploše"), IslandPlace::Top),
                         island(t("Vypnutý"), IslandPlace::Off),
                     ],
                 ),
@@ -415,6 +415,8 @@ fn rows(page: Page, model: &Model) -> Vec<Row> {
                     choice(menu::topic_name(topic), on, Action::ShowTopic(topic))
                 });
                 rows.insert(index, Row::Small(topics.into()));
+                let note = t("Ostrůvek přetáhneš myší kamkoli po liště i po ploše.");
+                rows.insert(index + 1, Row::Note(note.into()));
             }
             rows
         }

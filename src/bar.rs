@@ -8,7 +8,7 @@ use crate::graphics::{Align, Area, Bitmap, Color, Font, Graphics, Surface, area,
 use crate::model::Model;
 use crate::screens::Screen;
 use crate::settings::{
-    DesktopWidget, Dock, Edge, IslandPlace, Meter, Settings, Speed, Tile, Topic,
+    BarSpot, DesktopWidget, Dock, Edge, IslandPlace, Meter, Settings, Speed, Tile, Topic,
 };
 use crate::status::Status;
 use crate::taskband::{self, Progress};
@@ -267,27 +267,53 @@ fn floating(islands: &[(u8, f32)]) -> Vec<f32> {
     starts
 }
 
+/// Number of the dynamic island: in a free space, or a fixed part of a side.
+const LOOSE: u8 = 1;
+const FIXED: u8 = 4;
+
 /// The same for a strip across the screen that reaches `half` of its width to
-/// both sides: programs in the middle, the clock at the right end.
-fn docked(islands: &[(u8, f32)], half: f32) -> Vec<f32> {
-    let end = islands
-        .iter()
-        .find(|(island, _)| *island == 3)
-        .map_or(half, |(_, width)| half - GAP - width);
-    let mut x = GAP - half;
+/// both sides: programs in the middle, the clock at the right end. The dynamic
+/// island can lie anywhere between them, `share` tells how far to the right.
+fn docked(islands: &[(u8, f32)], half: f32, share: f32) -> Vec<f32> {
+    let place = |wanted: &[u8]| islands.iter().position(|(one, _)| wanted.contains(one));
+    let programs = place(&[2]).expect("Start is always there");
+    let after = &islands[programs + 1..];
+    let loose_after = after.first().is_some_and(|(one, _)| *one == LOOSE);
+    let right = programs + 1 + usize::from(loose_after);
+    let length = |islands: &[(u8, f32)]| -> f32 {
+        let lengths = islands.iter().map(|(_, width)| width + BETWEEN_ISLANDS);
+        lengths.sum()
+    };
+    // Every island comes with the space in front of it.
+    let end = match &islands[right..] {
+        [] => half,
+        last => half - GAP + BETWEEN_ISLANDS - length(last),
+    };
     let mut starts = Vec::new();
-    for (island, width) in islands {
-        let start = match island {
-            // Many programs push it out of the middle.
-            2 => (-width / 2.0)
-                .round()
-                .min(end - BETWEEN_ISLANDS - width)
-                .max(x),
-            3 => end,
-            _ => x,
-        };
-        starts.push(start);
-        x = start + width + BETWEEN_ISLANDS;
+    let mut x = GAP - half;
+    for (_, width) in &islands[..programs] {
+        starts.push(x);
+        x += width + BETWEEN_ISLANDS;
+    }
+    let width = islands[programs].1;
+    // Many programs push it out of the middle.
+    let start = (-width / 2.0)
+        .round()
+        .min(end - BETWEEN_ISLANDS - width - length(&islands[programs + 1..right]))
+        .max(x);
+    if let Some(index) = place(&[LOOSE]).filter(|index| *index < programs) {
+        starts[index] += ((start - x).max(0.0) * share).round();
+    }
+    starts.push(start);
+    x = start + width + BETWEEN_ISLANDS;
+    if loose_after {
+        let room = end - BETWEEN_ISLANDS - x - islands[programs + 1].1;
+        starts.push(x + (room.max(0.0) * share).round());
+    }
+    x = end;
+    for (_, width) in &islands[right..] {
+        starts.push(x);
+        x += width + BETWEEN_ISLANDS;
     }
     starts
 }
@@ -474,6 +500,7 @@ pub struct Bar {
     buttons: Vec<Button>,
     /// How much space the dynamic island needs, 0 when it is elsewhere.
     island: f32,
+    spot: BarSpot,
     held: Option<Held>,
     /// What the user pressed, a click ends on the same thing.
     pressed: Option<Kind>,
@@ -553,6 +580,7 @@ impl Bar {
             surface,
             buttons: Vec::new(),
             island: 0.0,
+            spot: settings.island_spot,
             held: None,
             pressed: None,
             corner: settings.show_corner.then(|| Animated::new(0.0)),
@@ -575,10 +603,109 @@ impl Bar {
     /// The others move away from the island as it grows.
     pub fn make_room(&mut self, length: f32) {
         self.island = length;
-        let mut buttons = self.buttons.iter_mut();
-        if let Some(button) = buttons.find(|one| one.kind == Kind::Widget(Widget::Island)) {
-            button.length = (length - 2.0 * PADDING).max(0.0);
-            self.layout();
+        let Some(index) = self.island_index() else {
+            return;
+        };
+        if length == 0.0 {
+            self.buttons.remove(index);
+            self.dirty = true;
+        } else {
+            self.buttons[index].length = length - 2.0 * PADDING;
+        }
+        self.layout();
+    }
+
+    fn island_index(&self) -> Option<usize> {
+        let mut buttons = self.buttons.iter();
+        buttons.position(|one| one.kind == Kind::Widget(Widget::Island))
+    }
+
+    /// Whether the island held at this point of the screen belongs to the bar.
+    /// One that is already there leaves it only when it is pulled away.
+    pub fn takes_island(&self, cursor: POINT, is_there: bool) -> bool {
+        const PULL: f32 = 24.0;
+        let pull = if is_there { self.pixels(PULL) } else { 0 };
+        let rect = self.rect();
+        let reach = RECT {
+            left: rect.left - pull,
+            top: rect.top - pull,
+            right: rect.right + pull,
+            bottom: rect.bottom + pull,
+        };
+        self.hiding.target == 0.0 && system::contains(&reach, cursor)
+    }
+
+    /// Finds the spot for the island whose middle is held at this place, in
+    /// pixels of the screen, and lets the others make room for it.
+    pub fn move_island(&mut self, middle: i32) -> BarSpot {
+        let rect = self.rect();
+        let at = self.along((middle - rect.left, middle - rect.top));
+        // Without the island the others do not move under the pointer.
+        let button = match self.island_index() {
+            Some(index) => self.buttons.remove(index),
+            None => Button {
+                length: self.island - 2.0 * PADDING,
+                ..Button::new(Kind::Widget(Widget::Island))
+            },
+        };
+        self.layout();
+        let half = button.length / 2.0;
+        // In a strip the sides hold on to its ends and the island pushes them.
+        let (before, after) = if self.autohide {
+            (at, at)
+        } else {
+            (at - half, at + half)
+        };
+        let middle = |button: &Button| button.x.target + button.length / 2.0;
+        let place = |island| self.buttons.iter().position(|b| b.kind.island() == island);
+        let programs = place(2).expect("Start is always there");
+        let last = place(3).expect("the clock is always there");
+        let start = self.buttons[programs].x.target;
+        let end = self.buttons[last - 1].x.target + self.buttons[last - 1].length;
+        // How far it is between the lowest and the highest place.
+        let share = |from: f32, to: f32| {
+            let room = to - from - button.length;
+            if room > 0.0 {
+                ((at - half - from) / room).clamp(0.0, 1.0)
+            } else {
+                0.0
+            }
+        };
+        let (index, spot) = if after >= self.buttons[last].x.target - PADDING {
+            let passed = self.buttons[last..].iter();
+            let passed = passed.take_while(|one| middle(one) < after).count();
+            (last + passed, BarSpot::Among)
+        } else if at >= (start + end) / 2.0 {
+            let to = self.buttons[last].x.target - BETWEEN_ISLANDS;
+            (last, BarSpot::Right(share(end + BETWEEN_ISLANDS, to)))
+        } else if programs > 0 && before < middle(&self.buttons[0]) {
+            (0, BarSpot::First)
+        } else {
+            let from = match programs {
+                0 => GAP - self.center(),
+                _ => {
+                    let side = &self.buttons[programs - 1];
+                    side.x.target + side.length + BETWEEN_ISLANDS
+                }
+            };
+            (
+                programs,
+                BarSpot::Left(share(from, start - BETWEEN_ISLANDS)),
+            )
+        };
+        self.buttons.insert(index, button);
+        self.spot = spot;
+        self.dirty = true;
+        self.layout();
+        spot
+    }
+
+    /// The island in a side of the strip is a part of it.
+    fn part_of(&self, kind: Kind) -> u8 {
+        let fixed = matches!(self.spot, BarSpot::First | BarSpot::Among);
+        match kind {
+            Kind::Widget(Widget::Island) if fixed => FIXED,
+            _ => kind.island(),
         }
     }
 
@@ -611,6 +738,7 @@ impl Bar {
 
     pub fn update(&mut self, windows: &[HWND], model: &Model, changed: bool) -> Result<()> {
         self.dirty |= changed;
+        self.spot = model.settings.island_spot;
         self.update_visibility();
         self.update_buttons(windows, model)?;
         self.layout();
@@ -785,6 +913,8 @@ impl Bar {
         match kind {
             // These two stay in front of the programs.
             Kind::Widget(Widget::Start | Widget::Search) => 4,
+            // Others can go around the island among them.
+            Kind::Widget(Widget::Island) if self.spot == BarSpot::Among => 3,
             _ => kind.island(),
         }
     }
@@ -848,7 +978,7 @@ impl Bar {
     /// Names of the buttons in the last island.
     pub fn names(&self, model: &Model) -> Vec<String> {
         let kinds = self.buttons.iter().map(|button| button.kind);
-        let last = kinds.filter(|kind| kind.island() == 3);
+        let last = kinds.filter(|kind| self.group(*kind) == 3);
         last.map(|kind| kind.name(model)).collect()
     }
 
@@ -1055,12 +1185,15 @@ impl Bar {
     fn wanted(&self, old: &[Button], windows: &[HWND], model: &Model) -> Vec<Wanted> {
         let (settings, status) = (&model.settings, &model.status);
         let mut first = Vec::new();
+        let island = |wanted: bool| {
+            let kind = (wanted && self.island > 0.0).then_some(Kind::Widget(Widget::Island));
+            kind.into_iter()
+        };
+        first.extend(island(self.spot == BarSpot::First));
         if settings.show_meters && !settings.meters.is_empty() {
             first.push(Kind::Widget(Widget::System));
         }
-        if self.island > 0.0 {
-            first.push(Kind::Widget(Widget::Island));
-        }
+        first.extend(island(matches!(self.spot, BarSpot::Left(_))));
         if settings.island == IslandPlace::Off && settings.show_music && status.track().is_some() {
             first.push(Kind::Widget(Widget::Music));
         }
@@ -1071,7 +1204,9 @@ impl Bar {
 
         let mut wanted: Vec<Wanted> = first.into_iter().map(without_windows).collect();
         wanted.extend(self.programs(old, windows, model));
-        wanted.extend(last_island(model).into_iter().map(without_windows));
+        let after = island(matches!(self.spot, BarSpot::Right(_)));
+        let last = last_island(model, island(self.spot == BarSpot::Among));
+        wanted.extend(after.chain(last).map(without_windows));
         wanted
     }
 
@@ -1157,22 +1292,27 @@ impl Bar {
     }
 
     fn layout(&mut self) {
-        let mut islands: Vec<(u8, f32)> = Vec::new();
-        for button in &self.buttons {
-            match islands.last_mut() {
-                Some((island, width)) if *island == button.kind.island() => *width += button.length,
-                _ => islands.push((button.kind.island(), button.length)),
-            }
-        }
+        let islands: Vec<(u8, f32)> = self
+            .buttons
+            .chunk_by(|a, b| self.part_of(a.kind) == self.part_of(b.kind))
+            .map(|island| {
+                let width = island.iter().map(|button| button.length).sum();
+                (self.part_of(island[0].kind), width)
+            })
+            .collect();
+        let share = match self.spot {
+            BarSpot::Left(share) | BarSpot::Right(share) => share,
+            _ => 0.0,
+        };
         let starts = if self.autohide {
             floating(&islands)
         } else {
-            docked(&islands, self.center())
+            docked(&islands, self.center(), share)
         };
         let mut positions = Vec::new();
         let islands = self
             .buttons
-            .chunk_by(|a, b| a.kind.island() == b.kind.island());
+            .chunk_by(|a, b| self.part_of(a.kind) == self.part_of(b.kind));
         for (island, mut x) in islands.zip(starts) {
             for button in island {
                 positions.push(x);
@@ -1213,7 +1353,7 @@ impl Bar {
         }
         for island in self
             .buttons
-            .chunk_by(|a, b| a.kind.island() == b.kind.island())
+            .chunk_by(|a, b| self.part_of(a.kind) == self.part_of(b.kind))
         {
             if island[0].kind == Kind::Widget(Widget::Island) {
                 continue;
@@ -1697,9 +1837,9 @@ fn without_windows(kind: Kind) -> Wanted {
 }
 
 /// Buttons at the end of the bar, as the user arranged them.
-fn last_island(model: &Model) -> Vec<Kind> {
+fn last_island(model: &Model, island: impl Iterator<Item = Kind>) -> Vec<Kind> {
     let settings = &model.settings;
-    let mut last = Vec::new();
+    let mut last: Vec<Kind> = island.collect();
     if settings.show_privacy && !views::privacy::on_bar(model).is_empty() {
         last.push(Kind::Widget(Widget::Privacy));
     }
@@ -1772,9 +1912,22 @@ mod tests {
     #[test]
     fn strip_spreads_the_islands() {
         let islands = [(0, 100.0), (1, 180.0), (2, 200.0), (3, 300.0)];
-        assert_eq!(docked(&islands, 960.0), [-952.0, -836.0, -100.0, 652.0]);
+        let starts = docked(&islands, 960.0, 0.0);
+        assert_eq!(starts, [-952.0, -836.0, -100.0, 652.0]);
         // Too many programs start right after the left side.
         let islands = [(0, 100.0), (2, 1800.0), (3, 300.0)];
-        assert_eq!(docked(&islands, 960.0), [-952.0, -836.0, 652.0]);
+        assert_eq!(docked(&islands, 960.0, 0.0), [-952.0, -836.0, 652.0]);
+    }
+
+    #[test]
+    fn island_lies_anywhere_on_the_strip() {
+        let left = [(0, 100.0), (1, 180.0), (2, 200.0), (3, 300.0)];
+        assert_eq!(docked(&left, 960.0, 1.0)[1], -100.0 - 16.0 - 180.0);
+        let right = [(0, 100.0), (2, 200.0), (1, 180.0), (3, 300.0)];
+        assert_eq!(docked(&right, 960.0, 0.0)[2], 100.0 + 16.0);
+        assert_eq!(docked(&right, 960.0, 1.0)[2], 652.0 - 16.0 - 180.0);
+        let among = [(2, 200.0), (3, 100.0), (4, 180.0), (3, 200.0)];
+        let starts = docked(&among, 960.0, 0.0);
+        assert_eq!(starts, [-100.0, 440.0, 556.0, 752.0]);
     }
 }

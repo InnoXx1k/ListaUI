@@ -307,11 +307,32 @@ pub enum Speed {
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 pub enum IslandPlace {
     Bar,
-    /// At the top of the screen, in the middle.
+    /// On the desktop, at the top until the user moves it.
     Top,
     /// The bar shows only the music.
     Off,
 }
+
+/// Where on the bar the island is. The numbers tell where in the free space it
+/// is, from 0 to 1.
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+pub enum BarSpot {
+    /// In front of the statistics.
+    First,
+    /// Between the statistics and the programs.
+    Left(f32),
+    /// Between the programs and the last buttons.
+    Right(f32),
+    /// Among the last buttons, `bar_order` tells where.
+    Among,
+}
+
+impl BarSpot {
+    pub const USUAL: BarSpot = BarSpot::Left(0.0);
+}
+
+/// The same for the desktop: the middle of the upper edge.
+pub const ISLAND_AT: (f32, f32) = (0.5, 0.0);
 
 /// What the island can show.
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
@@ -406,6 +427,9 @@ pub struct Settings {
     pub bar_size: f32,
     pub meters: Vec<Meter>,
     pub island: IslandPlace,
+    pub island_spot: BarSpot,
+    /// Where in the free space of the desktop, from 0 to 1.
+    pub island_at: (f32, f32),
     pub island_hides: Vec<Topic>,
     /// Only without the island, which shows it as well.
     pub show_music: bool,
@@ -534,6 +558,8 @@ impl Default for Settings {
             bar_size: 1.0,
             meters: vec![Meter::Processor, Meter::Memory],
             island: IslandPlace::Bar,
+            island_spot: BarSpot::USUAL,
+            island_at: ISLAND_AT,
             island_hides: Vec::new(),
             show_music: true,
             show_weather: true,
