@@ -822,9 +822,13 @@ impl Surface {
                 bottom: area.bottom + 1.0,
                 ..area
             };
-            self.write(text, (font, align), below, rgba(0x000000, 1.0), 0.6)?;
+            let plain = D2D1_DRAW_TEXT_OPTIONS_CLIP;
+            let black = rgba(0x000000, 1.0);
+            self.write(text, (font, align), below, (black, 0.6), plain)?;
         }
-        self.write(text, (font, align), area, color, opacity)
+        // Smileys have their own colours, as elsewhere in Windows.
+        let colourful = D2D1_DRAW_TEXT_OPTIONS_CLIP | D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT;
+        self.write(text, (font, align), area, (color, opacity), colourful)
     }
 
     fn write(
@@ -832,8 +836,8 @@ impl Surface {
         text: &str,
         (font, align): (Font, Align),
         area: Area,
-        color: Color,
-        opacity: f32,
+        (color, opacity): (Color, f32),
+        options: D2D1_DRAW_TEXT_OPTIONS,
     ) -> Result<()> {
         self.set_color(color, opacity);
         let text: Vec<u16> = text.encode_utf16().collect();
@@ -845,7 +849,7 @@ impl Surface {
                 format,
                 &area,
                 &self.brush,
-                D2D1_DRAW_TEXT_OPTIONS_CLIP,
+                options,
                 DWRITE_MEASURING_MODE_NATURAL,
             );
         }
