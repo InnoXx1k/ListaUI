@@ -558,6 +558,7 @@ impl Island {
         hidden: f32,
         topics: &Topics,
         model: &Model,
+        gaming: bool,
     ) -> Result<()> {
         if !self.present {
             self.main.show(false);
@@ -565,7 +566,9 @@ impl Island {
             self.last = None;
             return Ok(());
         }
-        self.dance(model);
+        if !gaming {
+            self.dance(model);
+        }
         if let Some(slot) = slot {
             self.middle.target = if self.dock.edge.is_upright() {
                 (slot.top + slot.bottom) as f32 / 2.0

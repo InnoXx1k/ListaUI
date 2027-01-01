@@ -810,7 +810,7 @@ impl App {
 
     fn update_islands(&mut self) -> Result<()> {
         for (island, bar) in self.islands.iter_mut().zip(&mut self.bars) {
-            let covered = self.gaming || system::is_covered(&island.screen);
+            let covered = system::is_covered(&island.screen);
             let length = island.update(&self.topics, &self.model, covered)?;
             bar.make_room(length);
         }
@@ -1833,6 +1833,15 @@ impl App {
             self.animate_bars()?;
             self.follow_preview()?;
         }
+        // In a game all the rest stands still, but the user can still move things.
+        for bar in self
+            .bars
+            .iter_mut()
+            .filter(|bar| self.gaming && bar.is_moving())
+        {
+            bar.animate(&self.model, true)?;
+        }
+        self.animate_islands()?;
         self.follow_tip()?;
         self.follow_files()?;
         self.follow_picker()?;
@@ -1914,19 +1923,6 @@ impl App {
                 || island.is_some_and(Island::holds_bar);
             bar.animate(&self.model, in_use)?;
         }
-        let clicks = self.menu.is_none();
-        let closed = self
-            .islands
-            .iter_mut()
-            .filter(|_| clicks)
-            .fold(false, |closed, island| island.close_when_left() | closed);
-        if closed {
-            self.update_islands()?;
-        }
-        for (island, bar) in self.islands.iter_mut().zip(&self.bars) {
-            let slot = bar.place_of(Kind::Widget(Widget::Island));
-            island.animate(slot, bar.hidden(), &self.topics, &self.model)?;
-        }
         if let Some(fox) = &mut self.fox
             && let Some(bar) = self.bars.iter().find(|bar| bar.screen == fox.screen)
         {
@@ -1954,6 +1950,23 @@ impl App {
         }
         if even {
             self.snowfall.draw()?;
+        }
+        Ok(())
+    }
+
+    fn animate_islands(&mut self) -> Result<()> {
+        let clicks = self.menu.is_none();
+        let closed = self
+            .islands
+            .iter_mut()
+            .filter(|_| clicks)
+            .fold(false, |closed, island| island.close_when_left() | closed);
+        if closed {
+            self.update_islands()?;
+        }
+        for (island, bar) in self.islands.iter_mut().zip(&self.bars) {
+            let slot = bar.place_of(Kind::Widget(Widget::Island));
+            island.animate(slot, bar.hidden(), &self.topics, &self.model, self.gaming)?;
         }
         Ok(())
     }
