@@ -111,10 +111,7 @@ impl Apps {
     pub fn refresh(&self) {
         let list = self.0.clone();
         std::thread::spawn(move || {
-            let start = std::time::Instant::now();
             let result = installed();
-            let found = result.as_ref().map(Vec::len);
-            crate::trace::write(&format!("list of apps {found:?} in {:?}", start.elapsed()));
             let mut list = list.lock().unwrap();
             list.error = result.as_ref().err().map(|error| error.message());
             if let Ok(apps) = result {

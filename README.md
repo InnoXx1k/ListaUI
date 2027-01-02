@@ -111,7 +111,7 @@ Z Linuxu (potřebuje mingw-w64):
 `cargo build --release --target x86_64-pc-windows-gnu`
 
 Instalátor (potřebuje [NSIS](https://nsis.sourceforge.io/)):
-`makensis -DVERSION=0.0.7 -DEXE=<cesta k ListaUI.exe> setup/setup.nsi`
+`makensis -DVERSION=0.0.8 -DEXE=<cesta k ListaUI.exe> setup/setup.nsi`
 
 ## Vydání
 

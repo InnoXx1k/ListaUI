@@ -1,4 +1,4 @@
-- Dynamický ostrůvek: hudba, časovač, stahování, oznámení a hlasitost na jednom místě. Ukáže každý přehrávač zvlášť. Přetáhneš ho kamkoli po liště i po ploše, tam se sám schovává.
+- Dynamický ostrůvek: hudba, časovač, stahování, oznámení a hlasitost na jednom místě. Ukáže každý přehrávač zvlášť. Přetáhneš ho kamkoli po liště i po ploše, tam se sám schovává a pravý klik na plochu ho vrátí.
 - Oznámení vyskakují v našem vzhledu a jdou pozastavit.
 - 13 motivů pro lištu, okna i widgety a 31 tapet. Barvy můžou jít podle obalu písničky, tapeta podle počasí.
 - Na liště bydlí liška. Chodí i po widgetech, hýbe se do hudby, jde přenést myší, provede tě nastavením a jde schovat.
@@ -7,10 +7,11 @@
 - Hledání umí příkazy, připomínky, otevřená okna, schránku a nastavení.
 - Rozložení oken a profily, které se přepnou samy.
 - Velikost lišty, úpravy na jednom místě, přesouvání dlaždic, popisky po najetí.
-- Náhled souboru mezerníkem, vlastní zkratky, okno vždy navrchu, vypnutí mikrofonu.
+- Náhled souboru mezerníkem, vlastní zkratky, okno vždy navrchu, vypnutí mikrofonu. Vypnutý mikrofon je vidět na liště.
 - Zvuk: výstup a ztlumení pro každou aplikaci, výstupy jdou pojmenovat a skrýt, prostřední klik je přepíná.
 - Co omylem odepneš nebo smažeš, jde chvíli vrátit. Panely jdou ovládat šipkami.
 - Ukazatel ve hře, čas u obrazovky, úklid Stažených, šetření na baterii.
 - Celé nastavení jde uložit do jednoho souboru. Po pádu se lišta spustí sama.
-- Opravy: dlaždice spořiče už nezešedne, Nedávné jde sbalit.
+- V Alt+Tab jdou okna i zavírat.
+- Opravy: smajlíci jsou barevní, dlaždice spořiče už nezešedne, Nedávné jde sbalit.
 - New: dynamic island, 13 styles, 31 wallpapers, a fox on the bar, window layouts, file preview with Space and more.

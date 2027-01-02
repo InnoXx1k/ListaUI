@@ -52,7 +52,7 @@ use crate::weather::Forecast;
 use crate::windows_list::Window;
 use crate::{
     autostart, backup, calc, crash, custom, desktop_menu, focus, jump_list, keyboard, keys, lang,
-    network, peek, privacy, share, sound, system, temperature, trace, views, window, windows_list,
+    network, peek, privacy, share, sound, system, temperature, views, window, windows_list,
 };
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -436,7 +436,6 @@ impl App {
         self.polls += 1;
         if reading {
             self.model.status = Status::read(&mut self.loads, &self.media)?;
-            trace::follow_profile();
             self.keep_silence();
             self.model.sensors = self.privacy.read(&self.model.installed.apps);
             // Fails on a computer without a microphone.
@@ -1403,12 +1402,6 @@ impl App {
         }
         let settings = &self.model.settings;
         let now = clipboard::now();
-        for one in &self.model.notifications.list {
-            if !known.contains(&one.id) && one.time + BANNER_AGE > now {
-                let states = (settings.windows_quiet, settings.is_quiet());
-                trace::notified(one, &format!("{states:?} {} {reads}", self.gaming));
-            }
-        }
         if settings.windows_quiet.is_none() || settings.is_quiet() || self.gaming || reads {
             return Ok(());
         }
@@ -1425,7 +1418,6 @@ impl App {
         }
         // Asked just now: when Windows is not silent, it shows them itself.
         if !matches!(focus::is_on(), Ok(true)) {
-            trace::write("ours left out, Windows is not silent");
             // It should be silent again, that is up to `follow_focus`.
             self.quick.refresh();
             return Ok(());
@@ -1433,7 +1425,6 @@ impl App {
         if settings.banner_sound {
             system::sound_notification();
         }
-        trace::write("ours shown");
         self.show_banners(new)
     }
 
@@ -1688,7 +1679,6 @@ impl App {
         if let Some(panel) = self.close_switcher()
             && let Details::Switcher { windows, .. } = &panel.state.details
         {
-            trace::switching(windows[panel.state.selected].hwnd);
             windows_list::activate(windows[panel.state.selected].hwnd);
         }
     }
@@ -1889,7 +1879,6 @@ impl App {
         }
         let in_ours = self.panels().any(|panel| panel.hwnd == active);
         if self.menu.is_none() && !in_ours && self.panel.as_mut().is_some_and(Panel::is_abandoned) {
-            trace::write(&format!("panel closed by {}", trace::front()));
             self.close_panels();
         }
     }
@@ -2658,9 +2647,6 @@ impl App {
             WM_CHAR => {
                 if let Some(letter) = char::from_u32(msg.wParam.0 as u32) {
                     panel.type_letter(letter);
-                    if matches!(panel.widget, Widget::Start | Widget::Search) {
-                        trace::searched(panel, &self.model.installed);
-                    }
                     if calc::needs_rates(&panel.state.input) {
                         self.exchange.refresh();
                         self.model.rates = self.exchange.get();

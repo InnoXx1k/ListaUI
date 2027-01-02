@@ -24,7 +24,7 @@ pub fn lets_some_in() -> Result<bool> {
     Ok(profile()? == "Microsoft.QuietHoursProfile.PriorityOnly")
 }
 
-pub fn profile() -> Result<String> {
+fn profile() -> Result<String> {
     unsafe {
         let settings: IQuietHoursSettings = CoCreateInstance(&QUIET_HOURS, None, CLSCTX_ALL)?;
         let mut profile = PWSTR::null();
