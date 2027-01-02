@@ -267,6 +267,14 @@ pub enum Switch {
     Pointer,
     PointerBadges,
     PointerShake,
+    PointerBends,
+    PointerExact,
+    PointerDot,
+    PointerDrops,
+    PointerClicks,
+    PointerCalm,
+    PointerTimer,
+    PointerCalls,
 }
 
 impl Switch {
@@ -306,6 +314,14 @@ impl Switch {
             Switch::Pointer => &mut settings.pointer,
             Switch::PointerBadges => &mut settings.pointer_badges,
             Switch::PointerShake => &mut settings.pointer_shake,
+            Switch::PointerBends => &mut settings.pointer_bends,
+            Switch::PointerExact => &mut settings.pointer_exact,
+            Switch::PointerDot => &mut settings.pointer_dot,
+            Switch::PointerDrops => &mut settings.pointer_drops,
+            Switch::PointerClicks => &mut settings.pointer_clicks,
+            Switch::PointerCalm => &mut settings.pointer_calm,
+            Switch::PointerCalls => &mut settings.pointer_calls,
+            Switch::PointerTimer => &mut settings.pointer_timer,
             Switch::FullSettings => &mut settings.full_settings,
         }
     }
@@ -316,6 +332,10 @@ impl Switch {
 pub enum Slide {
     BarSize,
     PointerSize,
+    PointerAmount,
+    PointerHue,
+    PointerSaturation,
+    PointerLightness,
     Hue,
     Saturation,
     Lightness,
@@ -331,8 +351,10 @@ impl Slide {
     fn range(self) -> Option<(f32, f32)> {
         match self {
             Slide::BarSize => Some((75.0, 150.0)),
-            Slide::PointerSize => Some((75.0, 250.0)),
-            Slide::Hue | Slide::Accent | Slide::WidgetHue(_) => None,
+            Slide::PointerSize => Some((50.0, 300.0)),
+            Slide::PointerAmount => Some((0.0, 200.0)),
+            Slide::PointerLightness => Some((15.0, 90.0)),
+            Slide::Hue | Slide::Accent | Slide::PointerHue | Slide::WidgetHue(_) => None,
             // What cannot be seen could not be changed back.
             Slide::Opacity => Some((30.0, 100.0)),
             _ => Some(PERCENT),
@@ -346,6 +368,10 @@ impl Slide {
         let value = match self {
             Slide::BarSize => settings.bar_size,
             Slide::PointerSize => settings.pointer_size,
+            Slide::PointerAmount => settings.pointer_amount,
+            Slide::PointerHue => settings.pointer_hue,
+            Slide::PointerSaturation => settings.pointer_saturation,
+            Slide::PointerLightness => settings.pointer_lightness,
             Slide::Hue => own.hue,
             Slide::Saturation => own.saturation,
             Slide::Lightness => own.lightness,
@@ -373,6 +399,10 @@ impl Slide {
         match self {
             Slide::BarSize => settings.bar_size = new,
             Slide::PointerSize => settings.pointer_size = new,
+            Slide::PointerAmount => settings.pointer_amount = new,
+            Slide::PointerHue => settings.pointer_hue = new,
+            Slide::PointerSaturation => settings.pointer_saturation = new,
+            Slide::PointerLightness => settings.pointer_lightness = new,
             Slide::Hue => own.hue = new,
             Slide::Saturation => own.saturation = new,
             Slide::Lightness => own.lightness = new,

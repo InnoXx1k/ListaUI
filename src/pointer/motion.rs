@@ -14,6 +14,13 @@ const TURN: f32 = 0.62;
 /// How much longer it gets then along the way, and thinner across.
 const LONGER: f32 = 0.20;
 const THINNER: f32 = 0.13;
+/// The same for a quick turn of the wheel.
+const SCROLLED: f32 = 0.34;
+const NARROWER: f32 = 0.13;
+/// It starts to breathe after this long, in seconds, and gets this much larger.
+const RESTS: f32 = 2.0;
+const BREATH: f32 = 0.035;
+const BREATH_TIME: f32 = 3.8;
 /// Size under a pressed button, and the one that a new shape grows from.
 const PRESSED: f32 = 0.84;
 const NEW_SHAPE: f32 = 0.8;
@@ -23,16 +30,16 @@ const FOUND_FOR: f32 = 0.7;
 
 /// A value on a spring. It overshoots when the damping is below 1.
 #[derive(Clone, Copy)]
-struct Swing {
-    value: f32,
-    speed: f32,
+pub struct Swing {
+    pub value: f32,
+    pub speed: f32,
     /// In radians per second.
     pace: f32,
     damping: f32,
 }
 
 impl Swing {
-    fn new(value: f32, pace: f32, damping: f32) -> Self {
+    pub fn new(value: f32, pace: f32, damping: f32) -> Self {
         Self {
             value,
             speed: 0.0,
@@ -41,7 +48,7 @@ impl Swing {
         }
     }
 
-    fn step(&mut self, target: f32, seconds: f32) {
+    pub fn step(&mut self, target: f32, seconds: f32) {
         /// Longer steps would not be stable.
         const STEP: f32 = 0.002;
         let steps = (seconds / STEP).ceil().max(1.0);
@@ -56,7 +63,7 @@ impl Swing {
         }
     }
 
-    fn rests_at(&self, target: f32) -> bool {
+    pub fn rests_at(&self, target: f32) -> bool {
         self.value == target && self.speed == 0.0
     }
 }
@@ -67,7 +74,14 @@ pub struct Input {
     /// In pixels.
     pub mouse: Point,
     pub pressed: bool,
+    /// How far the wheel turned, in its steps.
+    pub wheel: f32,
     pub glide: Glide,
+    /// The pointer is always exactly where the mouse is.
+    pub exact: bool,
+    /// How much it glides, 1 is usual.
+    pub amount: f32,
+    pub breathes: bool,
     /// Shaking makes the pointer large.
     pub shake: bool,
     /// Pixels in one DIP.
@@ -78,10 +92,14 @@ pub struct Motion {
     /// Where the pointer is drawn, in pixels.
     pub at: Point,
     speed: Point,
-    mouse: Point,
+    pub mouse: Point,
     /// Where it goes and how fast, 1 is the most.
     flow: [Swing; 2],
     press: Swing,
+    scroll: Swing,
+    /// Seconds since the user did something with the mouse.
+    pub rest: f32,
+    breathes: bool,
     found: Swing,
     shaking: Shaking,
     /// Seconds until the large pointer gets small again.
@@ -96,6 +114,9 @@ impl Motion {
             mouse: at,
             flow: [Swing::new(0.0, 24.0, 0.42); 2],
             press: Swing::new(1.0, 34.0, 0.5),
+            scroll: Swing::new(0.0, 19.0, 0.34),
+            rest: 0.0,
+            breathes: false,
             found: Swing::new(1.0, 20.0, 0.7),
             shaking: Shaking::default(),
             found_for: 0.0,
@@ -107,6 +128,9 @@ impl Motion {
         let moved = (input.mouse.0 - self.mouse.0, input.mouse.1 - self.mouse.1);
         self.mouse = input.mouse;
         self.follow(input, seconds);
+        let quiet = moved == (0.0, 0.0) && !input.pressed && input.wheel == 0.0;
+        self.rest = if quiet { self.rest + seconds } else { 0.0 };
+        self.breathes = input.breathes && input.glide != Glide::None;
 
         let speed = |moved: f32| moved / input.scale / seconds / FAST;
         let (x, y) = (speed(moved.0), speed(moved.1));
@@ -115,6 +139,15 @@ impl Motion {
         } else {
             1.0 / x.hypot(y).max(1.0)
         };
+        let (pace, damping) = match input.glide {
+            Glide::None | Glide::Crisp => (30.0, 0.72),
+            Glide::Smooth => (24.0, 0.42),
+            Glide::Liquid => (17.0, 0.30),
+        };
+        let most = most * input.amount;
+        for swing in &mut self.flow {
+            (swing.pace, swing.damping) = (pace, damping);
+        }
         for (swing, target) in self.flow.iter_mut().zip([x * most, y * most]) {
             swing.step(target, seconds);
         }
@@ -123,7 +156,11 @@ impl Motion {
         let moves = input.glide != Glide::None;
         if moves {
             self.press.step(pressed, seconds);
+            self.scroll.speed += input.wheel * 15.0;
+            self.scroll.step(0.0, seconds);
+            self.scroll.value = self.scroll.value.clamp(-1.0, 1.0);
         } else {
+            (self.scroll.value, self.scroll.speed) = (0.0, 0.0);
             (self.press.value, self.press.speed) = (1.0, 0.0);
         }
 
@@ -137,6 +174,7 @@ impl Motion {
 
         let at_rest = self.at == input.mouse
             && self.flow.iter().all(|swing| swing.rests_at(0.0))
+            && self.scroll.rests_at(0.0)
             && self.press.rests_at(if moves { pressed } else { 1.0 })
             && self.found.rests_at(1.0);
         !at_rest
@@ -144,16 +182,18 @@ impl Motion {
 
     /// Catches up with the mouse without going past it.
     fn follow(&mut self, input: Input, seconds: f32) {
+        if input.exact || input.glide == Glide::None || input.amount == 0.0 {
+            (self.at, self.speed) = (input.mouse, (0.0, 0.0));
+            return;
+        }
         let pace = match input.glide {
-            Glide::None | Glide::Exact => {
-                (self.at, self.speed) = (input.mouse, (0.0, 0.0));
-                return;
-            }
             // What the user drags must not run away from the pointer.
             _ if input.pressed => 220.0,
-            Glide::Smooth => 95.0,
-            Glide::Liquid => 42.0,
+            Glide::None | Glide::Crisp => 150.0,
+            Glide::Smooth => 85.0,
+            Glide::Liquid => 44.0,
         };
+        let pace = pace / input.amount;
         // The exact motion of a critically damped spring, for any time step.
         let fade = f32::exp(-pace * seconds);
         let one = |at: f32, speed: f32, mouse: f32| {
@@ -186,27 +226,54 @@ impl Motion {
         self.press.value * self.found.value
     }
 
+    /// How much larger the breath makes it. Small steps, so that it is not
+    /// drawn more often than is seen.
+    pub fn breath(&self) -> f32 {
+        const STEPS: f32 = 40.0;
+        if !self.breathes || self.rest < RESTS {
+            return 1.0;
+        }
+        let part = (self.rest - RESTS) / BREATH_TIME;
+        let wave = (1.0 - (part * std::f32::consts::TAU).cos()) / 2.0;
+        1.0 + (wave * STEPS).round() / STEPS * BREATH
+    }
+
+    /// How far it is from the mouse, in pixels.
+    pub fn away(&self) -> f32 {
+        (self.at.0 - self.mouse.0).hypot(self.at.1 - self.mouse.1)
+    }
+
+    /// Which way it goes and how fast, 1 is the most.
+    pub fn flow(&self) -> Point {
+        (self.flow[0].value, self.flow[1].value)
+    }
+
     /// How the shape lies when it points to this place, which does not move.
     pub fn spot(&self, shape: Shape, middle: Point, scale: f32) -> Spot {
-        let [x, y] = self.flow.map(|swing| swing.value);
-        let Some(direction) = shape.direction() else {
-            return Spot::new(middle, scale, 0.0);
+        let (x, y) = self.flow();
+        let scroll = self.scroll.value.abs();
+        let higher = |(to_x, to_y): Point| {
+            (
+                to_x * (1.0 - NARROWER * scroll),
+                to_y * (1.0 + SCROLLED * scroll),
+            )
         };
+        let direction = shape.direction();
         // Nothing when it already points there or right back.
-        let aside = direction.cos() * y - direction.sin() * x;
+        let aside = direction.map_or(0.0, |way| way.cos() * y - way.sin() * x);
         let turned = Spot::new(middle, scale, aside * TURN);
         let fast = x.hypot(y);
-        if fast == 0.0 {
-            return turned;
-        }
         let stretched = |(to_x, to_y): Point| {
+            if direction.is_none() || fast == 0.0 {
+                return (to_x, to_y);
+            }
             let along = (to_x * x + to_y * y) / fast * (LONGER + THINNER);
             let rest = 1.0 - THINNER * fast;
             (to_x * rest + along * x, to_y * rest + along * y)
         };
         Spot {
-            right: stretched(turned.right),
-            down: stretched(turned.down),
+            right: higher(stretched(turned.right)),
+            down: higher(stretched(turned.down)),
             middle,
         }
     }
@@ -250,7 +317,11 @@ mod tests {
         Input {
             mouse: (x, 0.0),
             pressed: false,
+            wheel: 0.0,
             glide,
+            exact: false,
+            amount: 1.0,
+            breathes: true,
             shake: true,
             scale: 1.0,
         }
@@ -258,7 +329,7 @@ mod tests {
 
     #[test]
     fn arrives_exactly_and_stops() {
-        for glide in [Glide::None, Glide::Exact, Glide::Smooth, Glide::Liquid] {
+        for glide in [Glide::None, Glide::Crisp, Glide::Smooth, Glide::Liquid] {
             let mut motion = Motion::new((0.0, 0.0));
             let mut frames = 0;
             while motion.step(input(500.0, glide), FRAME) {
@@ -274,7 +345,11 @@ mod tests {
     #[test]
     fn exact_ones_have_no_delay() {
         let mut motion = Motion::new((0.0, 0.0));
-        motion.step(input(300.0, Glide::Exact), FRAME);
+        let exact = Input {
+            exact: true,
+            ..input(300.0, Glide::Liquid)
+        };
+        motion.step(exact, FRAME);
         assert_eq!(motion.at.0, 300.0);
         motion.step(input(0.0, Glide::Smooth), FRAME);
         assert!(motion.at.0 > 0.0);

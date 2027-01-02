@@ -5,19 +5,28 @@
 //! Whenever it is not sure, the pointer of Windows comes back. Windows also
 //! shows it by itself when this program ends, even after a crash.
 
+mod badges;
+mod behind;
 mod bitmap;
 mod canvas;
 mod drawing;
+mod effects;
+mod known;
 mod label;
 mod material;
 mod motion;
 mod relief;
 mod shapes;
+mod wheel;
 
 use crate::settings::{Glide, PointerLook};
 use crate::style::Palette;
 use crate::{screens, system};
-use drawing::{Badge, Drawing, Picture};
+use badges::Watch;
+use behind::Reader;
+use drawing::{Drawing, Picture};
+use effects::{Effects, Wanted};
+use known::Known;
 use motion::{Input, Motion};
 use shapes::Shape;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
@@ -27,6 +36,7 @@ use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::DwmFlush;
 use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONEAREST, MonitorFromPoint};
 use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
+use windows::Win32::System::Power::*;
 use windows::Win32::System::SystemInformation::GetTickCount64;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::Magnification::{MagInitialize, MagShowSystemCursor};
@@ -51,12 +61,35 @@ pub struct Wish {
     pub on: bool,
     pub look: PointerLook,
     pub palette: Palette,
+    /// Hue, saturation and lightness of the own colour.
+    pub own: (f32, f32, f32),
     pub glide: Glide,
+    /// How much it glides, 1 is usual.
+    pub amount: f32,
+    /// Always exactly where the mouse is.
+    pub exact: bool,
     pub size: f32,
     pub shake: bool,
     pub badges: bool,
+    /// A dot where the mouse is.
+    pub dot: bool,
+    /// Glass bends what is behind it.
+    pub bends: bool,
+    pub drops: bool,
+    pub clicks: bool,
+    /// It breathes at rest and goes away during a video.
+    pub calm: bool,
+    /// What is left of the timer, in thousandths.
+    pub timer: Option<u32>,
     /// Something listens to a muted microphone.
     pub muted: bool,
+}
+
+impl Wish {
+    /// Whether it must know what is on the screen under it.
+    fn looks_behind(&self) -> bool {
+        self.look == PointerLook::Contrast || self.look == PointerLook::Glass && self.bends
+    }
 }
 
 pub struct Pointer(Arc<Mutex<Option<Wish>>>);
@@ -103,6 +136,20 @@ struct Hand {
     layers: Layers,
     drawing: Drawing,
     motion: Motion,
+    effects: Effects,
+    watch: Watch,
+    reader: Reader,
+    /// It is left out of pictures of the screen, so that it does not see itself.
+    hidden_from_pictures: bool,
+    /// What the user did since the last frame.
+    wheel: f32,
+    touched: bool,
+    /// A program keeps the screen on, as during a video.
+    watching: bool,
+    /// From 0 to 1.
+    seen: f32,
+    dark: bool,
+    known: Known,
     /// What Windows calls the shapes.
     shapes: Vec<(HCURSOR, Shape)>,
     last: Option<Picture>,
@@ -129,6 +176,16 @@ impl Hand {
             layers: Layers::new()?,
             drawing: Drawing::new()?,
             motion: Motion::new((0.0, 0.0)),
+            effects: Effects::new(),
+            watch: Watch::new(),
+            reader: Reader::start(),
+            hidden_from_pictures: false,
+            wheel: 0.0,
+            touched: false,
+            watching: false,
+            seen: 1.0,
+            dark: false,
+            known: Known::default(),
             shapes: shapes(),
             last: None,
             visible: false,
@@ -162,10 +219,14 @@ impl Hand {
         }
     }
 
-    fn take_messages(&self) {
+    fn take_messages(&mut self) {
         let mut msg = MSG::default();
         unsafe {
             while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+                if msg.message == WM_INPUT {
+                    self.touched = true;
+                    self.wheel += wheel::turned(msg.lParam);
+                }
                 DispatchMessageW(&msg);
             }
         }
@@ -194,32 +255,113 @@ impl Hand {
         let input = Input {
             mouse: place,
             pressed: is_down(VK_LBUTTON) || is_down(VK_RBUTTON),
+            wheel: std::mem::take(&mut self.wheel),
             glide: wish.glide,
+            exact: wish.exact,
+            amount: wish.amount,
+            breathes: wish.calm,
             shake: wish.shake,
             scale: self.scale,
         };
         let before = self.motion.at;
-        let moves = self.motion.step(input, seconds);
+        let moved = (
+            (place.0 - self.motion.mouse.0) / self.scale,
+            (place.1 - self.motion.mouse.1) / self.scale,
+        );
+        let mut moves = self.motion.step(input, seconds);
+        let wanted = Wanted {
+            drops: wish.drops,
+            clicks: wish.clicks,
+        };
+        moves |= self
+            .effects
+            .step(wanted, &input, &self.motion, moved, seconds);
+        moves |= self.fade(wish, seconds);
+        self.look_behind(wish, shape, scale)?;
+        let touched = std::mem::take(&mut self.touched) || input.pressed;
+        let badge = self.watch.step(touched, wish.muted, seconds);
         let waits = shape.curl().is_some();
+        let behind = self.reader.seen();
         let picture = Picture {
             shape,
             look: wish.look,
+            own: wish.own,
             palette: wish.palette,
-            badge: wish.badges.then(|| badge(wish.muted)).flatten(),
+            badge: badge.filter(|_| wish.badges),
             scale,
             time: if waits {
                 self.start.elapsed().as_secs_f32()
             } else {
                 0.0
             },
+            breath: self.motion.breath(),
+            timer: wish.timer,
+            opacity: (self.seen * 255.0) as u8,
+            dot: wish.dot,
+            dark: self.dark,
+            behind: behind.version,
         };
         let same = self.last == Some(picture) && before == self.motion.at;
         if moves || !same || !self.visible {
-            self.drawing.show(self.hwnd, &picture, &self.motion)?;
+            self.drawing
+                .show(self.hwnd, &picture, &self.motion, &self.effects, &behind)?;
             self.last = Some(picture);
         }
-        self.show();
+        drop(behind);
+        self.show()?;
         Ok(moves || waits)
+    }
+
+    /// Goes away while a video plays and the mouse rests. Returns whether it
+    /// is changing.
+    fn fade(&mut self, wish: &Wish, seconds: f32) -> bool {
+        const RESTS: f32 = 2.5;
+        const TIME: f32 = 0.35;
+        let away = wish.calm && self.watching && self.motion.rest > RESTS;
+        let goal = if away { 0.0 } else { 1.0 };
+        let before = self.seen;
+        let step = seconds / TIME;
+        self.seen += (goal - self.seen).clamp(-step, step);
+        self.seen != before
+    }
+
+    /// Lets the screen around the pointer be read when it is needed.
+    fn look_behind(&mut self, wish: &Wish, shape: Shape, scale: f32) -> Result<()> {
+        /// Room for the pointer itself and for its next moves, in DIPs.
+        const ROOM: f32 = 64.0;
+        let wanted = wish.looks_behind();
+        if self.hidden_from_pictures != wanted {
+            let affinity = if wanted {
+                WDA_EXCLUDEFROMCAPTURE
+            } else {
+                WDA_NONE
+            };
+            unsafe { SetWindowDisplayAffinity(self.hwnd, affinity)? };
+            self.hidden_from_pictures = wanted;
+        }
+        if !wanted {
+            self.reader.want(None);
+            return Ok(());
+        }
+        let room = ROOM * scale * self.motion.size().max(1.0);
+        let (x, y) = self.motion.at;
+        let area = RECT {
+            left: (x - room) as i32,
+            top: (y - room) as i32,
+            right: (x + room) as i32,
+            bottom: (y + room) as i32,
+        };
+        self.reader.want(Some(area));
+        if wish.look == PointerLook::Contrast {
+            let area = drawing::area(shape, &self.motion, scale);
+            // Between the two it stays as it was.
+            match self.reader.seen().light(area) {
+                Some(light) if light < 0.42 => self.dark = true,
+                Some(light) if light > 0.58 => self.dark = false,
+                _ => {}
+            }
+        }
+        Ok(())
     }
 
     /// None when the pointer of Windows, or none at all, should be seen.
@@ -233,6 +375,7 @@ impl Hand {
         if self.looked.elapsed() >= LOOK_AROUND {
             self.looked = Instant::now();
             self.shapes = shapes();
+            self.watching = screen_is_kept_on()?;
             let monitor = unsafe { MonitorFromPoint(mouse, MONITOR_DEFAULTTONEAREST) };
             let screens = screens::all();
             if let Some(screen) = screens.iter().find(|one| one.monitor == monitor) {
@@ -248,19 +391,24 @@ impl Hand {
         if info.flags != CURSOR_SHOWING || self.covered {
             return Ok(None);
         }
-        let mut shapes = self.shapes.iter();
-        // Programs also have their own shapes, which only they can draw.
-        let Some((_, shape)) = shapes.find(|(known, _)| *known == info.hCursor) else {
-            return Ok(None);
+        let known = self.shapes.iter().find(|(one, _)| *one == info.hCursor);
+        let shape = match known {
+            Some((_, shape)) => *shape,
+            None => {
+                // Programs also have their own shapes, which only they can draw.
+                let Some(shape) = self.known.shape(info.hCursor) else {
+                    return Ok(None);
+                };
+                self.shapes.push((info.hCursor, shape));
+                shape
+            }
         };
-        Ok((!self.layers.is_out_of_reach(mouse)).then_some(Seen {
-            mouse,
-            shape: *shape,
-        }))
+        Ok((!self.layers.is_out_of_reach(mouse)).then_some(Seen { mouse, shape }))
     }
 
-    fn show(&mut self) {
+    fn show(&mut self) -> Result<()> {
         if !self.visible {
+            wheel::listen(self.hwnd, true)?;
             self.visible = true;
             let _ = unsafe { ShowWindow(self.hwnd, SW_SHOWNA) };
             self.replace(true);
@@ -270,6 +418,7 @@ impl Hand {
             // Fails only for a window that is gone, and ours is not.
             let _ = unsafe { SetWindowPos(self.hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, flags) };
         }
+        Ok(())
     }
 
     fn hide(&mut self) {
@@ -280,6 +429,9 @@ impl Hand {
         if self.visible {
             self.visible = false;
             self.last = None;
+            self.reader.want(None);
+            // Fails only when it does not listen.
+            let _ = wheel::listen(self.hwnd, false);
             let _ = unsafe { ShowWindow(self.hwnd, SW_HIDE) };
         }
     }
@@ -297,35 +449,45 @@ fn is_down(key: VIRTUAL_KEY) -> bool {
     unsafe { GetAsyncKeyState(key.0 as i32) < 0 }
 }
 
-fn badge(muted: bool) -> Option<Badge> {
-    let caps_lock = unsafe { GetKeyState(VK_CAPITAL.0 as i32) } & 1 == 1;
-    if caps_lock {
-        Some(Badge::CapsLock)
-    } else {
-        muted.then_some(Badge::Muted)
+/// Programs ask for it while a video plays or a call goes on.
+fn screen_is_kept_on() -> Result<bool> {
+    let mut state = EXECUTION_STATE::default();
+    unsafe {
+        CallNtPowerInformation(
+            SystemExecutionState,
+            None,
+            0,
+            Some((&raw mut state).cast()),
+            size_of::<EXECUTION_STATE>() as u32,
+        )
+        .ok()?;
     }
+    Ok(state.contains(ES_DISPLAY_REQUIRED))
 }
 
 fn shapes() -> Vec<(HCURSOR, Shape)> {
-    let name = |shape| match shape {
-        Shape::Arrow => IDC_ARROW,
-        Shape::Hand => IDC_HAND,
-        Shape::Text => IDC_IBEAM,
-        Shape::Wait => IDC_WAIT,
-        Shape::Busy => IDC_APPSTARTING,
-        Shape::Cross => IDC_CROSS,
-        Shape::Horizontal => IDC_SIZEWE,
-        Shape::Vertical => IDC_SIZENS,
-        Shape::Falling => IDC_SIZENWSE,
-        Shape::Rising => IDC_SIZENESW,
-        Shape::Move => IDC_SIZEALL,
-        Shape::No => IDC_NO,
-        Shape::Help => IDC_HELP,
-        Shape::Up => IDC_UPARROW,
+    let name = |shape| {
+        Some(match shape {
+            Shape::Arrow => IDC_ARROW,
+            Shape::Hand => IDC_HAND,
+            Shape::Text => IDC_IBEAM,
+            Shape::Wait => IDC_WAIT,
+            Shape::Busy => IDC_APPSTARTING,
+            Shape::Cross => IDC_CROSS,
+            Shape::Horizontal => IDC_SIZEWE,
+            Shape::Vertical => IDC_SIZENS,
+            Shape::Falling => IDC_SIZENWSE,
+            Shape::Rising => IDC_SIZENESW,
+            Shape::Move => IDC_SIZEALL,
+            Shape::No => IDC_NO,
+            Shape::Help => IDC_HELP,
+            Shape::Up => IDC_UPARROW,
+            // Only programs have the others.
+            _ => return None,
+        })
     };
     let all = Shape::ALL.into_iter();
-    // Windows has all of them.
-    all.filter_map(|shape| Some((unsafe { LoadCursorW(None, name(shape)) }.ok()?, shape)))
+    all.filter_map(|shape| Some((unsafe { LoadCursorW(None, name(shape)?) }.ok()?, shape)))
         .collect()
 }
 

@@ -10,6 +10,7 @@ mod bin;
 mod brightness;
 mod calc;
 mod calendar;
+mod call;
 mod canvas;
 mod clipboard;
 mod crash;

@@ -7,6 +7,8 @@ use super::shapes::Part;
 const FINE: f32 = 3.0;
 /// How far from the edge the surface still rises, in DIPs.
 const SLOPE: f32 = 5.5;
+/// How far from the edge its shadow is seen.
+const SHADOW: f32 = 4.5;
 
 /// One place of the surface.
 #[derive(Clone, Copy, Default)]
@@ -20,7 +22,9 @@ pub struct Place {
 pub struct Relief {
     places: Vec<Place>,
     side: usize,
-    pub reach: f32,
+    reach: f32,
+    /// What is drawn with its shadow: left, top, right and bottom in DIPs.
+    pub area: [f32; 4],
 }
 
 impl Relief {
@@ -32,6 +36,15 @@ impl Relief {
         let distances: Vec<f32> = (0..side * side)
             .map(|index| distance((at(index % side), at(index / side))))
             .collect();
+
+        let mut area = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+        for (index, distance) in distances.iter().enumerate() {
+            if *distance < SHADOW {
+                let (x, y) = (at(index % side), at(index / side));
+                let [left, top, right, bottom] = area;
+                area = [left.min(x), top.min(y), right.max(x), bottom.max(y)];
+            }
+        }
 
         // Thin parts are round as well.
         let deepest = distances.iter().fold(0.0_f32, |deep, one| deep.max(-one));
@@ -70,6 +83,7 @@ impl Relief {
             places: places.collect(),
             side,
             reach,
+            area,
         }
     }
 

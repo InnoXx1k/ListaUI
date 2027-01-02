@@ -14,12 +14,20 @@ pub enum Material {
     Metal,
     Ink,
     Clay(Rgb),
+    /// Black with a thick white edge, or the other way around.
+    Contrast {
+        white: bool,
+    },
 }
 
 impl Material {
     /// How much its line around makes thin parts wider, in DIPs.
     pub fn grow(self) -> f32 {
-        if self == Material::Ink { 0.55 } else { 0.0 }
+        match self {
+            Material::Ink => 0.55,
+            Material::Contrast { .. } => 1.1,
+            _ => 0.0,
+        }
     }
 
     /// Colour and opacity of one place inside.
@@ -38,6 +46,11 @@ impl Material {
             Material::Metal => (metal(normal, shine, depth), 1.0),
             Material::Ink => (ink(light, depth), 1.0),
             Material::Clay(color) => (clay(color, light, shine, depth), 1.0),
+            Material::Contrast { white } => {
+                let inner = smooth(1.5, 1.9, depth);
+                let light = if white { inner } else { 1.0 - inner };
+                ([light; 3], 1.0)
+            }
         }
     }
 
@@ -56,7 +69,27 @@ impl Material {
             Material::Metal => hex(0x2A303A),
             Material::Ink => hex(0x3A0F1D),
             Material::Clay(color) => darker(color, 0.28),
+            Material::Contrast { white } => [if white { 0.0 } else { 1.0 }; 3],
         }
+    }
+
+    /// Of the water in the drop, and of the ring after a click.
+    pub fn water(self) -> Rgb {
+        match self {
+            Material::Glass | Material::Metal => hex(0x4DA3F5),
+            Material::Ink => hex(0xB8405C),
+            Material::Clay(color) => darker(color, 0.85),
+            Material::Contrast { white } => [if white { 0.0 } else { 1.0 }; 3],
+        }
+    }
+
+    /// How far aside the thing behind glass is seen, in DIPs. Like a lens, it
+    /// bends the most at the edge.
+    pub fn bend(place: Place) -> (f32, f32) {
+        const BEND: f32 = 7.0;
+        let (x, y) = place.steep;
+        let length = (x * x + y * y + 1.0).sqrt();
+        (x / length * BEND, y / length * BEND)
     }
 }
 

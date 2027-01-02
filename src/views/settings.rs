@@ -479,34 +479,87 @@ fn rows(page: Page, model: &Model) -> Vec<Row> {
                     choice(look.name(), used, Action::SetPointerLook(look))
                 });
                 let glide = |name: &str, glide| {
-                    let used = settings.pointer_glide == glide;
+                    let used = settings.pointer_feel == glide;
                     choice(name, used, Action::SetGlide(glide))
                 };
+                rows.push(Row::Choices(t("Vzhled kurzoru"), looks.into()));
+                match settings.pointer_material {
+                    PointerLook::Glass => rows.push(switch(
+                        t("Sklo ohýbá obraz pod sebou"),
+                        t("Pořád čte obrazovku. Na snímcích a nahrávkách kurzor chybí"),
+                        Switch::PointerBends,
+                    )),
+                    PointerLook::Own => rows.extend([
+                        Row::Slider(t("Barva"), Slide::PointerHue),
+                        Row::Slider(t("Sytost"), Slide::PointerSaturation),
+                        Row::Slider(t("Světlost"), Slide::PointerLightness),
+                    ]),
+                    PointerLook::Contrast => rows.push(Row::Note(
+                        t("Sám se přebarví, aby byl vidět. Na snímcích a nahrávkách chybí.").into(),
+                    )),
+                    _ => {}
+                }
                 rows.extend([
-                    Row::Choices(t("Vzhled kurzoru"), looks.into()),
+                    Row::Slider(t("Velikost kurzoru"), Slide::PointerSize),
+                    Row::Title(t("Pohyb")),
                     Row::Choices(
                         t("Jak klouže"),
                         vec![
-                            glide(t("Přesně"), Glide::Exact),
+                            glide(t("Svižně"), Glide::Crisp),
                             glide(t("Plynule"), Glide::Smooth),
-                            glide(t("Hodně"), Glide::Liquid),
+                            glide(t("Tekutě"), Glide::Liquid),
                         ],
                     ),
-                    Row::Note(
-                        t("Klik míří vždycky tam, kde je myš, i když kurzor ještě dojíždí.").into(),
+                    Row::Slider(t("Jak moc klouže"), Slide::PointerAmount),
+                    switch(
+                        t("Bez zpoždění"),
+                        t("Kurzor je přesně tam, kde je myš, jen se natáčí a pruží"),
+                        Switch::PointerExact,
                     ),
-                    Row::Slider(t("Velikost kurzoru"), Slide::PointerSize),
+                    switch(
+                        t("Tečka na přesném místě"),
+                        t("Ukazuje, kam klikneš, než kurzor dojede"),
+                        Switch::PointerDot,
+                    ),
+                    switch(
+                        t("Kroužek při kliknutí"),
+                        t("Rozběhne se z místa, kam klikneš"),
+                        Switch::PointerClicks,
+                    ),
+                    switch(
+                        t("Odpadávající kapky"),
+                        t("Při rychlém pohybu"),
+                        Switch::PointerDrops,
+                    ),
+                    switch(
+                        t("Klid"),
+                        t("V klidu kurzor dýchá a při videu zmizí"),
+                        Switch::PointerCalm,
+                    ),
                     switch(
                         t("Najít zatřesením"),
                         t("Když myší zatřeseš, kurzor se na chvíli zvětší"),
                         Switch::PointerShake,
                     ),
+                    Row::Title(t("U kurzoru")),
                     switch(
-                        t("Odznaky u kurzoru"),
-                        t("Zapnutý Caps Lock a ztlumený mikrofon, když ho něco používá"),
+                        t("Štítky u kurzoru"),
+                        t("Zkopírováno, jazyk klávesnice, Caps Lock, ztlumený mikrofon a psaní"),
                         Switch::PointerBadges,
                     ),
                 ]);
+                if settings.pointer_badges {
+                    rows.push(switch(
+                        t("Ztlumení v Discordu a podobných"),
+                        t("Hledá v nich jen tlačítko ztlumení, když používají mikrofon"),
+                        Switch::PointerCalls,
+                    ));
+                }
+                rows.push(switch(
+                    t("Odpočet jako kapka"),
+                    t("Vedle kurzoru pomalu ubývá voda"),
+                    Switch::PointerTimer,
+                ));
             }
             rows
         }
@@ -606,6 +659,9 @@ fn shortcuts(model: &Model) -> Vec<Row> {
         row(t("Nastavení ListaUI"), Does::Settings),
         row(t("Ukazatel ve hře"), Does::Overlay),
         row(t("Vlastní kurzor myši"), Does::Pointer),
+        row(t("Větší kurzor"), Does::PointerLarger),
+        row(t("Menší kurzor"), Does::PointerSmaller),
+        row(t("Odpočet na 25 minut"), Does::Timer),
     ];
     if !settings.bar_pins.is_empty() {
         rows.push(Row::Title(t("Připnuté aplikace")));

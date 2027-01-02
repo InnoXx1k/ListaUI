@@ -312,20 +312,28 @@ pub enum PointerLook {
     Clay,
     /// Clay in the colour of the chosen style.
     Style,
+    /// Clay in any colour.
+    Own,
+    /// Black and white with a thick edge, seen on everything.
+    Contrast,
 }
 
 impl PointerLook {
-    pub const ALL: [PointerLook; 5] = [
+    pub const ALL: [PointerLook; 7] = [
         PointerLook::Glass,
         PointerLook::Metal,
         PointerLook::Ink,
         PointerLook::Clay,
         PointerLook::Style,
+        PointerLook::Own,
+        PointerLook::Contrast,
     ];
 
     pub fn name(self) -> &'static str {
         match self {
             PointerLook::Style => t("Motiv"),
+            PointerLook::Own => t("Vlastní barva"),
+            PointerLook::Contrast => t("Kontrast"),
             PointerLook::Glass => t("Sklo"),
             PointerLook::Metal => t("Kov"),
             PointerLook::Ink => t("Inkoust"),
@@ -334,13 +342,12 @@ impl PointerLook {
     }
 }
 
-/// How far our pointer may be behind the mouse.
+/// How our pointer moves.
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 pub enum Glide {
     /// Nothing moves on its own, for those who turned animations off.
     None,
-    /// Always at the mouse, it only turns and stretches.
-    Exact,
+    Crisp,
     Smooth,
     Liquid,
 }
@@ -417,6 +424,10 @@ pub enum Does {
     Overlay,
     /// Our pointer or that of Windows.
     Pointer,
+    PointerLarger,
+    PointerSmaller,
+    /// Starts or stops the timer.
+    Timer,
     Open(App),
 }
 
@@ -534,10 +545,32 @@ pub struct Settings {
     /// Our own pointer of the mouse instead of that of Windows.
     pub pointer: bool,
     pub pointer_material: PointerLook,
-    pub pointer_glide: Glide,
+    /// Hue, saturation and lightness of the own colour, from 0 to 1.
+    pub pointer_hue: f32,
+    pub pointer_saturation: f32,
+    pub pointer_lightness: f32,
+    /// Glass bends what is behind it.
+    pub pointer_bends: bool,
+    pub pointer_feel: Glide,
+    /// How much it glides, 1 is usual.
+    pub pointer_amount: f32,
+    /// It is always exactly where the mouse is.
+    pub pointer_exact: bool,
+    /// A dot shows where the mouse is.
+    pub pointer_dot: bool,
+    /// Drops fall off it while it moves.
+    pub pointer_drops: bool,
+    /// A ring after a click.
+    pub pointer_clicks: bool,
+    /// It breathes at rest and goes away during a video.
+    pub pointer_calm: bool,
+    /// Also shows being muted only in one program.
+    pub pointer_calls: bool,
+    /// The timer as a drop next to it.
+    pub pointer_timer: bool,
     /// 1 is the size of the pointer of Windows.
     pub pointer_size: f32,
-    /// Caps Lock and a muted microphone are seen next to it.
+    /// Caps Lock, copying and so on are seen next to it.
     pub pointer_badges: bool,
     /// Shaking the mouse makes it large.
     pub pointer_shake: bool,
@@ -659,7 +692,19 @@ impl Default for Settings {
             speed: Speed::Normal,
             pointer: true,
             pointer_material: PointerLook::Glass,
-            pointer_glide: Glide::Smooth,
+            pointer_hue: 0.3,
+            pointer_saturation: 0.45,
+            pointer_lightness: 0.72,
+            pointer_bends: true,
+            pointer_feel: Glide::Smooth,
+            pointer_amount: 1.0,
+            pointer_exact: false,
+            pointer_dot: false,
+            pointer_drops: false,
+            pointer_clicks: true,
+            pointer_calm: true,
+            pointer_calls: true,
+            pointer_timer: true,
             pointer_size: 1.0,
             pointer_badges: true,
             pointer_shake: true,

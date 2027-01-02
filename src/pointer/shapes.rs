@@ -22,6 +22,32 @@ pub enum Shape {
     No,
     Help,
     Up,
+    ZoomIn,
+    ZoomOut,
+    /// An open hand over what can be moved.
+    Grab,
+    Grabbing,
+    /// Of a table.
+    Cell,
+    Copy,
+    Link,
+    /// For text written from top to bottom.
+    SideText,
+    Columns,
+    Rows,
+    /// Everything moves with the mouse: to all sides, or only along one line.
+    Roll,
+    RollSideways,
+    RollUpright,
+}
+
+/// What is drawn on a shape.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Sign {
+    Question,
+    Plus,
+    Minus,
+    Link,
 }
 
 /// One thing with a common edge.
@@ -31,8 +57,14 @@ pub enum Part {
     Body(Shape),
     /// An open ring that gets thinner. It turns around zero.
     Curl,
-    /// The question mark of the help.
-    Question,
+    Sign(Sign),
+    /// Under a sign next to the arrow.
+    Coin,
+    Bead,
+    Dot,
+    Ring,
+    /// A drop of water, its middle is at zero.
+    Drop,
     /// Under a badge this wide and high, in tenths of a DIP. Its middle is
     /// at zero.
     Pill(i32, i32),
@@ -49,7 +81,7 @@ enum Piece {
 }
 
 impl Shape {
-    pub const ALL: [Shape; 14] = [
+    pub const ALL: [Shape; 27] = [
         Shape::Arrow,
         Shape::Hand,
         Shape::Text,
@@ -64,13 +96,30 @@ impl Shape {
         Shape::No,
         Shape::Help,
         Shape::Up,
+        Shape::ZoomIn,
+        Shape::ZoomOut,
+        Shape::Grab,
+        Shape::Grabbing,
+        Shape::Cell,
+        Shape::Copy,
+        Shape::Link,
+        Shape::SideText,
+        Shape::Columns,
+        Shape::Rows,
+        Shape::Roll,
+        Shape::RollSideways,
+        Shape::RollUpright,
     ];
 
     /// Which way it points, in radians. None for what does not turn.
     pub fn direction(self) -> Option<f32> {
         match self {
-            Shape::Arrow | Shape::Busy | Shape::Help => Some((-1.0_f32).atan2(-0.72)),
-            Shape::Hand | Shape::Up | Shape::Text => Some(-std::f32::consts::FRAC_PI_2),
+            Shape::Arrow | Shape::Busy | Shape::Help | Shape::Copy | Shape::Link => {
+                Some((-1.0_f32).atan2(-0.72))
+            }
+            Shape::Hand | Shape::Up | Shape::Text | Shape::Grab | Shape::Grabbing => {
+                Some(-std::f32::consts::FRAC_PI_2)
+            }
             _ => None,
         }
     }
@@ -84,12 +133,40 @@ impl Shape {
         }
     }
 
+    /// A sign on it and where.
+    pub fn sign(self) -> Option<(Sign, Point)> {
+        match self {
+            Shape::Help => Some((Sign::Question, (12.6, 12.6))),
+            Shape::ZoomIn => Some((Sign::Plus, (0.0, 0.0))),
+            Shape::ZoomOut => Some((Sign::Minus, (0.0, 0.0))),
+            Shape::Copy => Some((Sign::Plus, COIN)),
+            Shape::Link => Some((Sign::Link, COIN)),
+            _ => None,
+        }
+    }
+
+    /// Where the coin under the sign is.
+    pub fn coin(self) -> Option<Point> {
+        matches!(self, Shape::Copy | Shape::Link).then_some(COIN)
+    }
+
+    /// What appears beside it goes here.
+    pub fn beside(self) -> Point {
+        match self {
+            Shape::Arrow | Shape::Busy | Shape::Help | Shape::Copy | Shape::Link => (25.0, 6.0),
+            Shape::Hand => (22.0, 8.0),
+            Shape::Text => (11.0, 0.0),
+            _ => (20.0, 0.0),
+        }
+    }
+
     /// Where the left end of a badge fits, for shapes that can have one.
     pub fn badge(self) -> Option<Point> {
         match self {
             Shape::Arrow => Some((15.0, 23.0)),
             Shape::Hand => Some((13.0, 27.0)),
             Shape::Text => Some((7.0, 14.0)),
+            Shape::Grab | Shape::Grabbing | Shape::ZoomIn | Shape::ZoomOut => Some((12.0, 20.0)),
             _ => None,
         }
     }
@@ -100,7 +177,8 @@ impl Part {
     pub fn reach(self) -> f32 {
         match self {
             Part::Pill(width, height) => width.max(height) as f32 / 20.0 + 6.0,
-            _ => 32.0,
+            Part::Body(_) => 32.0,
+            _ => 18.0,
         }
     }
 
@@ -131,16 +209,17 @@ impl Part {
                 });
                 vec![Piece::Line(points.collect())]
             }
-            Part::Question => {
-                let (x, y) = QUESTION;
-                let bow = (0..=14).map(|step| {
-                    let angle = (-175.0 + step as f32 * 18.0_f32).to_radians();
-                    (x + 2.5 * angle.cos(), y - 1.9 + 2.5 * angle.sin())
+            Part::Sign(sign) => signs(sign),
+            Part::Coin => vec![dot(5.6)],
+            Part::Bead => vec![dot(3.6)],
+            Part::Dot => vec![dot(1.0)],
+            Part::Ring => vec![ring(10.0, 1.7)],
+            Part::Drop => {
+                let round = (0..=24).map(|step| {
+                    let angle = (-38.0 + step as f32 * 256.0 / 24.0_f32).to_radians();
+                    (6.6 * angle.cos(), 2.6 + 6.6 * angle.sin())
                 });
-                vec![
-                    line(&bow.chain([(x, y + 1.9)]).collect::<Vec<_>>(), 1.7),
-                    line(&[(x, y + 4.6), (x, y + 4.7)], 2.0),
-                ]
+                vec![Piece::Polygon(round.chain([(0.0, -9.6)]).collect(), 1.6)]
             }
             Part::Pill(width, height) => {
                 let (x, y) = (width as f32 / 20.0, height as f32 / 20.0);
@@ -150,13 +229,37 @@ impl Part {
     }
 }
 
-/// The middle of the question mark.
-const QUESTION: Point = (12.6, 12.6);
+/// Where the sign next to the arrow is.
+const COIN: Point = (18.5, 19.5);
+
+fn signs(sign: Sign) -> Vec<Piece> {
+    match sign {
+        Sign::Question => {
+            let bow = (0..=14).map(|step| {
+                let angle = (-175.0 + step as f32 * 18.0_f32).to_radians();
+                (2.5 * angle.cos(), 2.5 * angle.sin() - 1.9)
+            });
+            vec![
+                line(&bow.chain([(0.0, 1.9)]).collect::<Vec<_>>(), 1.7),
+                line(&[(0.0, 4.6), (0.0, 4.7)], 2.0),
+            ]
+        }
+        Sign::Plus => vec![
+            line(&[(-2.7, 0.0), (2.7, 0.0)], 1.8),
+            line(&[(0.0, -2.7), (0.0, 2.7)], 1.8),
+        ],
+        Sign::Minus => vec![line(&[(-2.9, 0.0), (2.9, 0.0)], 1.8)],
+        Sign::Link => vec![
+            line(&[(-2.2, 2.2), (2.0, -2.0)], 1.5),
+            line(&[(-1.2, -2.2), (2.2, -2.2), (2.2, 1.2)], 1.5),
+        ],
+    }
+}
 
 fn body(shape: Shape) -> Vec<Piece> {
     use Piece::*;
     match shape {
-        Shape::Arrow | Shape::Busy => vec![Plump(
+        Shape::Arrow | Shape::Busy | Shape::Copy | Shape::Link => vec![Plump(
             vec![(0.9, 0.1), (19.2, 14.9), (8.9, 15.6), (3.3, 23.4)],
             3.4,
             1.6,
@@ -194,19 +297,10 @@ fn body(shape: Shape) -> Vec<Piece> {
             all.append(&mut both_ways(90.0, 12.0));
             all
         }
-        Shape::No => {
-            let ring = (0..=48).map(|step| {
-                let (sin, cos) = (step as f32 * 7.5_f32).to_radians().sin_cos();
-                (8.2 * cos, 8.2 * sin)
-            });
-            vec![
-                line(&ring.collect::<Vec<_>>(), 3.1),
-                line(&[(-5.6, -5.6), (5.6, 5.6)], 2.9),
-            ]
-        }
+        Shape::No => vec![ring(8.2, 3.1), line(&[(-5.6, -5.6), (5.6, 5.6)], 2.9)],
         Shape::Help => {
             // A drop: around the question mark and narrow at the tip.
-            let (x, y) = QUESTION;
+            let (x, y) = (12.6, 12.6);
             let round = (0..=24).map(|step| {
                 let angle = (-65.0 + step as f32 * 11.667_f32 * 0.786).to_radians();
                 (x + 9.4 * angle.cos(), y + 9.4 * angle.sin())
@@ -217,11 +311,96 @@ fn body(shape: Shape) -> Vec<Piece> {
             line(&[(0.0, 1.4), (0.0, 20.0)], 2.7),
             line(&[(-5.4, 6.9), (0.0, 1.4), (5.4, 6.9)], 2.7),
         ],
+        Shape::ZoomIn | Shape::ZoomOut => {
+            vec![dot(8.3), line(&[(5.0, 5.0), (13.2, 13.2)], 4.1)]
+        }
+        Shape::Grab => vec![
+            line(&[(-5.4, 1.0), (-7.0, -6.6)], 3.9),
+            line(&[(-1.9, 0.0), (-2.5, -9.3)], 4.0),
+            line(&[(1.9, 0.0), (2.2, -9.1)], 4.0),
+            line(&[(5.5, 1.0), (6.7, -6.4)], 3.7),
+            line(&[(-4.6, 6.4), (-9.9, 1.5)], 3.9),
+            Polygon(
+                vec![
+                    (-7.5, -1.5),
+                    (7.6, -1.5),
+                    (7.6, 5.0),
+                    (5.0, 11.0),
+                    (-3.6, 11.0),
+                    (-7.4, 5.0),
+                ],
+                4.0,
+            ),
+        ],
+        Shape::Grabbing => vec![
+            line(&[(-5.4, 1.0), (-5.4, -2.3)], 4.0),
+            line(&[(-1.7, 0.0), (-1.7, -3.7)], 4.1),
+            line(&[(2.1, 0.0), (2.1, -3.4)], 4.1),
+            line(&[(5.7, 1.0), (5.7, -2.0)], 3.8),
+            line(&[(-4.6, 6.0), (-7.6, 2.5)], 4.1),
+            Polygon(
+                vec![
+                    (-7.4, -1.5),
+                    (7.6, -1.5),
+                    (7.6, 5.0),
+                    (5.0, 10.4),
+                    (-3.6, 10.4),
+                    (-7.4, 5.0),
+                ],
+                4.0,
+            ),
+        ],
+        Shape::Cell => vec![
+            line(&[(-6.0, 0.0), (6.0, 0.0)], 5.0),
+            line(&[(0.0, -6.0), (0.0, 6.0)], 5.0),
+        ],
+        Shape::SideText => vec![line(&[(-9.5, 0.0), (9.5, 0.0)], 2.5)],
+        Shape::Columns | Shape::Rows => {
+            let turned = shape == Shape::Rows;
+            let turn = |(x, y): Point| if turned { (y, x) } else { (x, y) };
+            let mut all = Vec::new();
+            for side in [1.0, -1.0] {
+                let bar = [(side * 2.4, -8.0), (side * 2.4, 8.0)].map(turn);
+                let back = side * 7.3;
+                let head = [(back, -3.4), (side * 10.8, 0.0), (back, 3.4)].map(turn);
+                let neck = [(side * 2.4, 0.0), (side * 10.8, 0.0)].map(turn);
+                all.extend([line(&bar, 2.2), line(&head, 2.2), line(&neck, 2.2)]);
+            }
+            all
+        }
+        Shape::Roll | Shape::RollSideways | Shape::RollUpright => {
+            let mut all = vec![dot(2.6)];
+            for quarter in 0..4 {
+                let sideways = quarter % 2 == 0;
+                if shape == Shape::RollSideways && !sideways
+                    || shape == Shape::RollUpright && sideways
+                {
+                    continue;
+                }
+                let (sin, cos) = (quarter as f32 * std::f32::consts::FRAC_PI_2).sin_cos();
+                let head = [(7.2, -3.6), (10.8, 0.0), (7.2, 3.6)];
+                let head = head.map(|(x, y)| (x * cos - y * sin, x * sin + y * cos));
+                all.push(line(&head, 2.6));
+            }
+            all
+        }
     }
 }
 
 fn line(points: &[Point], width: f32) -> Piece {
     Piece::Line(points.iter().map(|point| (*point, width)).collect())
+}
+
+fn dot(radius: f32) -> Piece {
+    line(&[(0.0, 0.0), (0.0, 0.0)], 2.0 * radius)
+}
+
+fn ring(radius: f32, width: f32) -> Piece {
+    let points = (0..=48).map(|step| {
+        let (sin, cos) = (step as f32 * 7.5_f32).to_radians().sin_cos();
+        (radius * cos, radius * sin)
+    });
+    line(&points.collect::<Vec<_>>(), width)
 }
 
 /// An arrow with two small heads, turned by these degrees.

@@ -1478,23 +1478,83 @@ Plastelína
 Clay
 Jak klouže
 How it glides
-Přesně
-Exactly
 Plynule
 Smoothly
-Hodně
-A lot
-Klik míří vždycky tam, kde je myš, i když kurzor ještě dojíždí.
-Clicks always go where the mouse is, even while the pointer is catching up.
 Velikost kurzoru
 Size of the pointer
 Najít zatřesením
 Shake to find
 Když myší zatřeseš, kurzor se na chvíli zvětší
 Shake the mouse and the pointer gets large for a moment
-Odznaky u kurzoru
+Vlastní barva
+Own colour
+Kontrast
+Contrast
+Sklo ohýbá obraz pod sebou
+Glass bends what is behind it
+Pořád čte obrazovku. Na snímcích a nahrávkách kurzor chybí
+Keeps reading the screen. The pointer is missing in screenshots and recordings
+Sytost
+Saturation
+Světlost
+Lightness
+Sám se přebarví, aby byl vidět. Na snímcích a nahrávkách chybí.
+Changes its colour to be seen. It is missing in screenshots and recordings.
+Pohyb
+Motion
+Svižně
+Crisp
+Tekutě
+Liquid
+Jak moc klouže
+How much it glides
+Bez zpoždění
+No delay
+Kurzor je přesně tam, kde je myš, jen se natáčí a pruží
+The pointer is exactly where the mouse is, it only turns and springs
+Tečka na přesném místě
+Dot on the exact place
+Ukazuje, kam klikneš, než kurzor dojede
+Shows where you click before the pointer gets there
+Kroužek při kliknutí
+Ring after a click
+Rozběhne se z místa, kam klikneš
+It spreads from the place where you click
+Odpadávající kapky
+Falling drops
+Při rychlém pohybu
+During a quick move
+Klid
+Calm
+V klidu kurzor dýchá a při videu zmizí
+The pointer breathes at rest and goes away during a video
+U kurzoru
+Next to the pointer
+Štítky u kurzoru
 Badges next to the pointer
+Zkopírováno, jazyk klávesnice, Caps Lock, ztlumený mikrofon a psaní
+Copied, keyboard language, Caps Lock, muted microphone and writing
+Ztlumení v Discordu a podobných
+Muted in Discord and similar
+Hledá v nich jen tlačítko ztlumení, když používají mikrofon
+Only looks for their mute button while they use the microphone
+Odpočet jako kapka
+Timer as a drop
+Vedle kurzoru pomalu ubývá voda
+Water slowly runs out next to the pointer
+Větší kurzor
+Larger pointer
+Menší kurzor
+Smaller pointer
+Odpočet na 25 minut
+Timer for 25 minutes
+Odpočet je zrušený
+The timer is cancelled
+Odpočet na {} minut
+Timer for {} minutes
+Zkopírováno
+Copied
+Píšeš
+Writing
 Ztlumeno
 Muted
-Zapnutý Caps Lock a ztlumený mikrofon, když ho něco používá
-Caps Lock is on, or the microphone is muted while something uses it
