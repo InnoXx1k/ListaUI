@@ -11,7 +11,7 @@ const SOFT: f32 = 3.2;
 const DARK: f32 = 0.40;
 /// A thin one right around it, so that it is seen on white as well.
 const CLOSE: f32 = 0.9;
-const CLOSE_DARK: f32 = 0.34;
+const CLOSE_DARK: f32 = 0.46;
 
 /// Where a part is: the first two are the ways of its axes in pixels.
 #[derive(Clone, Copy)]

@@ -41,6 +41,14 @@ impl Material {
         }
     }
 
+    /// A badge next to it. Words would not be seen on clear glass.
+    pub fn badge(self) -> Self {
+        match self {
+            Material::Glass => Material::Clay(hex(0xD9DEE6)),
+            other => other,
+        }
+    }
+
     /// For letters and marks on it.
     pub fn mark(self) -> Rgb {
         match self {

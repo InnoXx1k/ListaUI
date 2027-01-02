@@ -138,9 +138,9 @@ impl Drawing {
             side,
         };
         canvas.clear();
-        let material = picture.material();
         draw(&mut canvas, &self.reliefs, picture, motion, middle, scale);
         if let Some((pill, spot, scale, text)) = badge {
+            let material = picture.material().badge();
             canvas.solid(&self.reliefs[&pill], spot, scale, material);
             canvas.text(&text, spot.middle, material.mark());
         }
