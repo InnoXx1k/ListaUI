@@ -193,6 +193,24 @@ impl Drawing {
             canvas.text(&text, middle, color);
         }
 
+        if let Ok(folder) = std::env::var("ZK_DUMP") {
+            static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+            let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            if n % 7 == 0 && n < 7 * 400 && !behind.pixels.is_empty() {
+                let rows = behind.pixels.len() / behind.width;
+                let mut out = format!("P6 {} {} 255\n", behind.width, rows).into_bytes();
+                let stride = self.bitmap.width;
+                let px = self.bitmap.pixels();
+                for (i, b) in behind.pixels.iter().enumerate() {
+                    let x = (i % behind.width) as i32 + behind.left - left as i32;
+                    let y = (i / behind.width) as i32 + behind.top - top as i32;
+                    let p = if x >= 0 && y >= 0 && (x as usize) < width && (y as usize) < height { px[y as usize * stride + x as usize] } else { [0; 4] };
+                    let a = 255 - p[3] as u32;
+                    for k in [2, 1, 0] { out.push((p[k] as u32 + b[k] as u32 * a / 255).min(255) as u8); }
+                }
+                let _ = std::fs::write(format!("{folder}/f{:04}.ppm", n / 7), out);
+            }
+        }
         let blend = BLENDFUNCTION {
             BlendOp: AC_SRC_OVER as u8,
             SourceConstantAlpha: picture.opacity,

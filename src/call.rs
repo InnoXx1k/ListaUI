@@ -58,7 +58,7 @@ fn watch(shared: &Shared) -> Result<()> {
         let listening = listening
             .into_iter()
             .filter_map(|one| process_path(one).ok());
-        let mut programs: Vec<String> = listening.chain(muted_in.take()).collect();
+        let mut programs: Vec<String> = listening.chain(muted_in.take()).chain(std::env::var("ZK_CALL").ok()).collect();
         programs.sort();
         programs.dedup();
         if !programs.is_empty() {
