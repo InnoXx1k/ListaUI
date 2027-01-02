@@ -155,4 +155,4 @@ Nápad, návrh a testování: InnoXx. Kód: Claude (AI).
 
 ## Licence
 
-[GPL-3.0](LICENSE). Písma v `assets/fonts` mají licenci SIL OFL 1.1, jen smajlíci v `emoji.ttf` jsou z [Twemoji](https://github.com/jdecked/twemoji) pod [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+[GPL-3.0](LICENSE). Písma v `assets/fonts` mají licenci SIL OFL 1.1.
