@@ -36,7 +36,7 @@ fn main() { unsafe {
     if what.contains(".dll") {
         let m = LoadLibraryExW(&HSTRING::from(&what), None, LOAD_LIBRARY_AS_DATAFILE).unwrap(); let mut v: Vec<String> = vec![];
         let _ = EnumResourceNamesW(Some(m), id(12), Some(each), &mut v as *mut _ as isize);
-        for n in v { let h = HSTRING::from(&n); println!("{what} {n} {:x?}", hash(m, PCWSTR(h.as_ptr()))); } return; }
+        for n in v { let h = HSTRING::from(&n); if let Ok(c) = LoadCursorW(Some(HINSTANCE(m.0)), PCWSTR(h.as_ptr())) { let f = what.rsplit('\\').next().unwrap(); let _ = std::fs::create_dir_all("obrazky"); picture(c, &format!("{f}{}", n.replace('#', "_"))); } println!("{what} {n} {:x?}", hash(m, PCWSTR(h.as_ptr()))); } return; }
     let mut mods: BTreeMap<String, HMODULE> = BTreeMap::new();
     for (i, name) in NAMES.iter().enumerate() {
         let (x, y) = ((i % 6 * 170 + 85) as i32, (i / 6 * 120 + 60) as i32);
