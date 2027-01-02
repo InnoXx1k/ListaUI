@@ -9,10 +9,12 @@ use super::canvas::Behind;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::RECT;
-use windows::Win32::Graphics::Dwm::DwmFlush;
 use windows::Win32::Graphics::Gdi::*;
 use windows::core::Result;
 
+/// Between two looks. Every look may hold up the whole screen for one frame,
+/// so there must not be many.
+const BETWEEN: Duration = Duration::from_millis(50);
 /// How often it looks when nothing there has changed for a while.
 const RESTING: Duration = Duration::from_millis(100);
 const WHILE: Duration = Duration::from_millis(600);
@@ -86,10 +88,7 @@ fn read(shared: &Shared) -> ! {
             }
             Err(_) => std::thread::sleep(RESTING),
         }
-        // Fails only without a screen to wait for.
-        if unsafe { DwmFlush() }.is_err() {
-            std::thread::sleep(RESTING);
-        }
+        std::thread::sleep(BETWEEN);
     }
 }
 

@@ -78,7 +78,7 @@ impl Material {
         match self {
             Material::Glass | Material::Metal => hex(0x4DA3F5),
             Material::Ink => hex(0xB8405C),
-            Material::Clay(color) => darker(color, 0.85),
+            Material::Clay(color) => darker(color, 0.55),
             Material::Contrast { white } => [if white { 0.0 } else { 1.0 }; 3],
         }
     }

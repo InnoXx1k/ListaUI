@@ -11,7 +11,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{HSTRING, PCWSTR};
 
 /// Numbers counted from the pictures by `mark`.
-const KNOWN: [(u64, Shape); 33] = [
+const KNOWN: [(u64, Shape); 44] = [
     // Chrome, Edge, Firefox and programs built on them, such as Discord.
     (0xA3036DDCE7142B12, Shape::ZoomIn),
     (0x9B53865C866CEA52, Shape::ZoomOut),
@@ -25,6 +25,18 @@ const KNOWN: [(u64, Shape); 33] = [
     (0x4554855CDA8585B0, Shape::SideText),
     (0x89A9455CB6E1418D, Shape::Columns),
     (0x8C4D3FDD9263A8DF, Shape::Rows),
+    // Rolling with the middle button there.
+    (0xCD31ED1A791063A8, Shape::RollSideways),
+    (0xCDC0C9ECEE2F64E9, Shape::Roll),
+    (0x68608EDE994E8B49, Shape::RollSideways),
+    (0x24E32909EE8DDBF5, Shape::RollUpright),
+    (0x631B36DFF530A0E8, Shape::RollUpright),
+    (0xDC984A09CA40594A, Shape::Roll),
+    (0xFCEB9CD6CB2BF64D, Shape::Roll),
+    (0x37BF0CC2A20AD820, Shape::RollUpright),
+    (0x3198D86F7A165AA6, Shape::Roll),
+    (0x7CB36D4FAA3350FD, Shape::Roll),
+    (0xDEED5E668DB1667C, Shape::RollSideways),
     // Dragging of files.
     (0x813A35C259CA342D, Shape::No),
     (0xECE56EB0175FE2EF, Shape::Arrow),
