@@ -51,6 +51,12 @@ It speaks Czech and English. Get `ListaUI-setup.exe` from the
   vizualizér, baterie zařízení; každému nastavíš velikost a průhlednost
 - liška, která bydlí na liště, chodí po widgetech a hýbe se do hudby; jde přenést myší i schovat
 
+**Kurzor myši**
+- vlastní kurzor místo toho z Windows, plynule klouže a pruží, kliká se pořád přesně
+- vzhled podle motivu, sklo, kov, inkoust, plastelína nebo liška, velikost a míra klouzání
+- zatřesením ho najdeš, ukáže zapnutý Caps Lock a ztlumený mikrofon
+- přes celou obrazovku, nad nabídkou Start z Windows a u kurzorů, které si kreslí program, zůstává původní
+
 **Práce**
 - rozložení oken: uloží, co je otevřené a kde, a jedním klikem to vrátí
 - profily, které se přepnou samy podle programu nebo hry
@@ -131,6 +137,7 @@ GitHub Actions projdou testy na Windows a vydají novou verzi samy.
 | `wallpaper.rs`, `wallpaper/`, `live.rs` | tapety, sníh a světlušky |
 | `style.rs`, `share.rs`, `backup.rs`, `dialogs.rs`, `theme.rs` | motivy, vzhled a celé nastavení v souboru, okna pro výběr souborů, tmavý režim |
 | `island.rs`, `desktop_menu.rs`, `fox.rs`, `fox/` | dynamický ostrůvek a jeho řádek v nabídce plochy, liška |
+| `pointer.rs`, `pointer/` | kurzor myši: pohyb, tvary a kreslení |
 | `layouts.rs`, `custom.rs`, `peek.rs` | rozložení oken, vlastní názvy a ikony, náhled mezerníkem |
 | `bin.rs`, `downloads.rs`, `screen_time.rs` | koš, úklid Stažených, čas u obrazovky |
 | `privacy.rs`, `routes.rs`, `temperature.rs`, `crash.rs` | mikrofon a kamera, výstup zvuku aplikací, teplota grafiky, návrat po pádu |

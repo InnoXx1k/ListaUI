@@ -4,7 +4,7 @@
 //! waits for it.
 
 use crate::settings::Settings;
-use crate::{peek, system};
+use crate::{peek, pointer, system};
 use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
@@ -199,11 +199,20 @@ extern "system" fn on_key(code: i32, message: WPARAM, data: LPARAM) -> LRESULT {
         let is_down = matches!(message.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
         // Keys that we send are for Windows.
         let ours = key.dwExtraInfo == system::OUR_INPUT;
+        if is_down && is_screenshot(VIRTUAL_KEY(key.vkCode as u16)) {
+            pointer::step_aside();
+        }
         if !ours && takes(VIRTUAL_KEY(key.vkCode as u16), is_down) {
             return LRESULT(1);
         }
     }
     unsafe { CallNextHookEx(None, code, message, data) }
+}
+
+/// Print Screen, or Windows+Shift+S.
+fn is_screenshot(key: VIRTUAL_KEY) -> bool {
+    let windows = is_held(VK_LWIN) || is_held(VK_RWIN);
+    key == VK_SNAPSHOT || key == VK_S && windows && is_held(VK_SHIFT)
 }
 
 /// Returns true when Windows must not see the key.

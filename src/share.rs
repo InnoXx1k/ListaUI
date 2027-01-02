@@ -3,7 +3,8 @@
 
 use crate::lang::{fill, t};
 use crate::settings::{
-    DesktopWidget, Edge, Live, Meter, Placed, Settings, Side, Speed, Theme, Tile, WidgetLook,
+    DesktopWidget, Edge, Live, Meter, Placed, PointerLook, Settings, Side, Speed, Theme, Tile,
+    WidgetLook,
 };
 use crate::style::{Own, Style};
 use crate::wallpaper::Motif;
@@ -45,6 +46,7 @@ struct More {
     style: Style,
     own_style: Own,
     speed: Speed,
+    pointer_look: PointerLook,
     bar_size: f32,
     cover_colors: bool,
     weather_wallpaper: bool,
@@ -64,6 +66,7 @@ impl More {
             style: settings.style,
             own_style: settings.own_style,
             speed: settings.speed,
+            pointer_look: settings.pointer_look,
             bar_size: settings.bar_size,
             cover_colors: settings.cover_colors,
             weather_wallpaper: settings.weather_wallpaper,
@@ -125,6 +128,7 @@ pub fn load(settings: &mut Settings, path: &str) -> Result<Option<Motif>> {
     settings.style = look.more.style;
     settings.own_style = look.more.own_style;
     settings.speed = look.more.speed;
+    settings.pointer_look = look.more.pointer_look;
     settings.bar_size = look.more.bar_size;
     settings.cover_colors = look.more.cover_colors;
     settings.weather_wallpaper = look.more.weather_wallpaper;

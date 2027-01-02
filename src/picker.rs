@@ -5,7 +5,7 @@ use crate::graphics::Graphics;
 use crate::model::Model;
 use crate::panel::{Panel, Place};
 use crate::views::Details;
-use crate::{screens, system, window};
+use crate::{pointer, screens, system, window};
 use std::rc::Rc;
 use windows::Win32::Foundation::{COLORREF, HWND, POINT, RECT};
 use windows::Win32::Graphics::Dwm::DwmFlush;
@@ -43,7 +43,8 @@ impl Picker {
         });
         let all = all.ok_or_else(Error::empty)?;
         unsafe {
-            // The closed panel must not be in the picture.
+            // The closed panel and our pointer must not be in the picture.
+            pointer::step_aside();
             DwmFlush()?;
             let picture = Picture::take(all)?;
             let hwnd = window::create(WS_EX_TOPMOST | WS_EX_TOOLWINDOW)?;

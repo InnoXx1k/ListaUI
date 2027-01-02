@@ -38,8 +38,8 @@ use crate::notifications::Notification;
 use crate::peek::File;
 use crate::quick::Part;
 use crate::settings::{
-    Bars, DesktopWidget, Dock, Does, Edge, IslandPlace, Language, Live, Meter, Settings, Speed,
-    Theme, Tile, Topic,
+    Bars, DesktopWidget, Dock, Does, Edge, Glide, IslandPlace, Language, Live, Meter, PointerLook,
+    Settings, Speed, Theme, Tile, Topic,
 };
 use crate::sound::{AppVolume, Output};
 use crate::status::Status;
@@ -119,6 +119,8 @@ pub enum Action {
     SetStyle(Style),
     SetTypeface(Typeface),
     SetSpeed(Speed),
+    SetPointerLook(PointerLook),
+    SetGlide(Glide),
     SetBars(DesktopWidget, Bars),
     /// The widget looks like everything else again.
     ResetWidget(DesktopWidget),
@@ -262,6 +264,9 @@ pub enum Switch {
     Peek,
     ScreenTime,
     SavePower,
+    Pointer,
+    PointerBadges,
+    PointerShake,
 }
 
 impl Switch {
@@ -298,6 +303,9 @@ impl Switch {
             Switch::Peek => &mut settings.peek,
             Switch::ScreenTime => &mut settings.screen_time,
             Switch::SavePower => &mut settings.save_power,
+            Switch::Pointer => &mut settings.pointer,
+            Switch::PointerBadges => &mut settings.pointer_badges,
+            Switch::PointerShake => &mut settings.pointer_shake,
             Switch::FullSettings => &mut settings.full_settings,
         }
     }
@@ -307,6 +315,7 @@ impl Switch {
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Slide {
     BarSize,
+    PointerSize,
     Hue,
     Saturation,
     Lightness,
@@ -322,6 +331,7 @@ impl Slide {
     fn range(self) -> Option<(f32, f32)> {
         match self {
             Slide::BarSize => Some((75.0, 150.0)),
+            Slide::PointerSize => Some((75.0, 250.0)),
             Slide::Hue | Slide::Accent | Slide::WidgetHue(_) => None,
             // What cannot be seen could not be changed back.
             Slide::Opacity => Some((30.0, 100.0)),
@@ -335,6 +345,7 @@ impl Slide {
         let look = |kind| settings.widget_look(kind);
         let value = match self {
             Slide::BarSize => settings.bar_size,
+            Slide::PointerSize => settings.pointer_size,
             Slide::Hue => own.hue,
             Slide::Saturation => own.saturation,
             Slide::Lightness => own.lightness,
@@ -361,6 +372,7 @@ impl Slide {
         let own = &mut settings.own_style;
         match self {
             Slide::BarSize => settings.bar_size = new,
+            Slide::PointerSize => settings.pointer_size = new,
             Slide::Hue => own.hue = new,
             Slide::Saturation => own.saturation = new,
             Slide::Lightness => own.lightness = new,
@@ -384,6 +396,7 @@ pub enum Page {
     Bar,
     Notifications,
     Desktop,
+    Pointer,
     Profiles,
     Shortcuts,
     System,

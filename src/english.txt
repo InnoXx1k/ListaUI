@@ -1462,3 +1462,37 @@ Méně možností
 Fewer options
 Další možnosti
 More options
+Kurzor
+Pointer
+Vlastní kurzor myši
+Own mouse pointer
+Místo toho z Windows. Ve hrách zůstává původní
+Instead of the one from Windows. Games keep the original
+Vzhled kurzoru
+Look of the pointer
+Motiv
+Style
+Kov
+Metal
+Plastelína
+Clay
+Jak klouže
+How it glides
+Přesně
+Exactly
+Plynule
+Smoothly
+Hodně
+A lot
+Klik míří vždycky tam, kde je myš, i když kurzor ještě dojíždí.
+Clicks always go where the mouse is, even while the pointer is catching up.
+Velikost kurzoru
+Size of the pointer
+Najít zatřesením
+Shake to find
+Když myší zatřeseš, kurzor se na chvíli zvětší
+Shake the mouse and the pointer gets large for a moment
+Odznaky u kurzoru
+Badges next to the pointer
+Zapnutý Caps Lock a ztlumený mikrofon, když ho něco používá
+Caps Lock is on, or the microphone is muted while something uses it

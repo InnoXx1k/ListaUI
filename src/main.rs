@@ -44,6 +44,7 @@ mod peek;
 mod photos;
 mod picker;
 mod planner;
+mod pointer;
 mod power;
 mod privacy;
 mod processes;

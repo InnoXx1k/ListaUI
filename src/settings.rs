@@ -303,6 +303,51 @@ pub enum Speed {
     Fast,
 }
 
+/// What our pointer is made of.
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+pub enum PointerLook {
+    /// Colours of the chosen style.
+    Style,
+    Glass,
+    Metal,
+    Ink,
+    Clay,
+    Fox,
+}
+
+impl PointerLook {
+    pub const ALL: [PointerLook; 6] = [
+        PointerLook::Style,
+        PointerLook::Glass,
+        PointerLook::Metal,
+        PointerLook::Ink,
+        PointerLook::Clay,
+        PointerLook::Fox,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            PointerLook::Style => t("Motiv"),
+            PointerLook::Glass => t("Sklo"),
+            PointerLook::Metal => t("Kov"),
+            PointerLook::Ink => t("Inkoust"),
+            PointerLook::Clay => t("Plastelína"),
+            PointerLook::Fox => t("Liška"),
+        }
+    }
+}
+
+/// How far our pointer may be behind the mouse.
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+pub enum Glide {
+    /// Nothing moves on its own, for those who turned animations off.
+    None,
+    /// Always at the mouse, it only bends.
+    Exact,
+    Smooth,
+    Liquid,
+}
+
 /// Where the dynamic island is.
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 pub enum IslandPlace {
@@ -373,6 +418,8 @@ pub enum Does {
     Settings,
     /// Load and temperature over a game.
     Overlay,
+    /// Our pointer or that of Windows.
+    Pointer,
     Open(App),
 }
 
@@ -487,6 +534,16 @@ pub struct Settings {
     /// A style also brings its wallpaper.
     pub style_wallpaper: bool,
     pub speed: Speed,
+    /// Our own pointer of the mouse instead of that of Windows.
+    pub pointer: bool,
+    pub pointer_look: PointerLook,
+    pub pointer_glide: Glide,
+    /// 1 is the size of the pointer of Windows.
+    pub pointer_size: f32,
+    /// Caps Lock and a muted microphone are seen next to it.
+    pub pointer_badges: bool,
+    /// Shaking the mouse makes it large.
+    pub pointer_shake: bool,
     /// Colours follow the wallpaper instead of Windows.
     pub wallpaper_colors: bool,
     /// Colours follow the cover of the song while it plays.
@@ -603,6 +660,12 @@ impl Default for Settings {
             own_style: Own::default(),
             style_wallpaper: false,
             speed: Speed::Normal,
+            pointer: true,
+            pointer_look: PointerLook::Style,
+            pointer_glide: Glide::Smooth,
+            pointer_size: 1.0,
+            pointer_badges: true,
+            pointer_shake: true,
             wallpaper_colors: true,
             cover_colors: false,
             previews: true,

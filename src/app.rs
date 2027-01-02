@@ -24,13 +24,14 @@ use crate::panel::{Panel, Place};
 use crate::photos::Photos;
 use crate::picker::Picker;
 use crate::planner::{Planned, Planner, Timer};
+use crate::pointer::{self, Pointer};
 use crate::processes::Processes;
 use crate::quick::{Part, Quick};
 use crate::rates::Exchange;
 use crate::screen_time::{self, ScreenTime, Watch};
 use crate::screens::{self, Screen};
 use crate::settings::{
-    BarSpot, Countdown, DesktopWidget, Does, ISLAND_AT, IslandPlace, Meter, Placed, Profile,
+    BarSpot, Countdown, DesktopWidget, Does, Glide, ISLAND_AT, IslandPlace, Meter, Placed, Profile,
     Settings, Side, Speed, Topic, WidgetLook,
 };
 use crate::shelf::Shelf;
@@ -125,6 +126,7 @@ pub struct App {
     spectrum: Spectrum,
     snowfall: Snowfall,
     picker: Option<Picker>,
+    pointer: Pointer,
     /// The light of our wallpaper.
     /// The last one that our settings asked for.
     wallpaper: Option<Wallpaper>,
@@ -315,6 +317,7 @@ impl App {
             spectrum: Spectrum::default(),
             snowfall: Snowfall::default(),
             picker: None,
+            pointer: Pointer::start(),
             wallpaper: None,
             media,
             loads,
@@ -483,6 +486,7 @@ impl App {
         self.follow_peek()?;
         let changed = self.model != before;
         self.follow_island()?;
+        self.follow_pointer();
 
         let windows = windows_list::open_windows()?;
         self.follow_fox(&windows)?;
@@ -570,6 +574,29 @@ impl App {
     fn use_speed(&self) {
         let speed = self.model.settings.speed;
         bar::set_speed(if self.saving { Speed::None } else { speed });
+    }
+
+    /// The pointer lives on its own thread and only learns what to look like.
+    fn follow_pointer(&self) {
+        let model = &self.model;
+        let settings = &model.settings;
+        let still = self.saving || settings.speed == Speed::None;
+        let mut listened = model.sensors.iter();
+        let listened = listened.any(|one| one.sensor == privacy::Sensor::Microphone);
+        self.pointer.wish(pointer::Wish {
+            on: settings.pointer,
+            look: settings.pointer_look,
+            palette: self.graphics.palette(),
+            glide: if still {
+                Glide::None
+            } else {
+                settings.pointer_glide
+            },
+            size: settings.pointer_size,
+            shake: settings.pointer_shake,
+            badges: settings.pointer_badges,
+            muted: model.microphone_muted && listened,
+        });
     }
 
     /// Numbers over a game, on the same screen.
@@ -1274,6 +1301,7 @@ impl App {
                     self.say("\u{E9D9}", t("Ukazatel ve hře je vypnutý").into())
                 }
             }
+            Does::Pointer => self.perform(Action::Toggle(Switch::Pointer)),
             Does::Settings => self.perform(Action::OpenSettings),
             Does::Open(app) => {
                 system::open(&app.path);
@@ -2858,6 +2886,16 @@ impl App {
                 self.model.settings.save()?;
                 self.use_speed();
             }
+            Action::SetPointerLook(look) => {
+                self.model.settings.pointer_look = look;
+                self.model.settings.save()?;
+                self.follow_pointer();
+            }
+            Action::SetGlide(glide) => {
+                self.model.settings.pointer_glide = glide;
+                self.model.settings.save()?;
+                self.follow_pointer();
+            }
             Action::SetBars(kind, bars) => {
                 let settings = &mut self.model.settings;
                 settings.change_widget(kind, |look| look.bars = bars);
@@ -3329,6 +3367,7 @@ impl App {
                 self.arrange_widgets()?;
             }
             Slide::WidgetOpacity(_) | Slide::WidgetHue(_) => self.refresh_widgets()?,
+            Slide::PointerSize => self.follow_pointer(),
             _ => self.follow_colors()?,
         }
         self.rebuild_panel()

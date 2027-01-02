@@ -268,6 +268,10 @@ impl Graphics {
         Ok(old != palette)
     }
 
+    pub fn palette(&self) -> Palette {
+        self.palette.get()
+    }
+
     /// Width of one line with the spaces at its end.
     pub fn width_of(&self, text: &str, font: Font) -> Result<f32> {
         let text: Vec<u16> = text.encode_utf16().collect();
