@@ -209,10 +209,16 @@ impl Hand {
             };
             // Fails while Windows shows the lock screen or a permission
             // prompt; its own pointer is there until the next try.
+            let begun = Instant::now();
             let moves = self.step(&wish).unwrap_or_else(|_| {
                 self.hide();
                 false
             });
+            if moves && std::env::var("ZK_TIME").is_ok() {
+                use std::io::Write;
+                let mut file = std::fs::OpenOptions::new().append(true).create(true).open(std::env::var("ZK_TIME").unwrap()).unwrap();
+                let _ = writeln!(file, "{:.2}", begun.elapsed().as_secs_f32() * 1e3);
+            }
             if !moves || unsafe { DwmFlush() }.is_err() {
                 std::thread::sleep(RESTING);
             }
