@@ -156,6 +156,11 @@ impl Timer {
         self.total = self.total.max(self.remaining());
     }
 
+    /// How much is left, in thousandths of the whole time.
+    pub fn part_left(&self) -> u32 {
+        (self.remaining().as_secs_f32() / self.total.as_secs_f32() * 1000.0) as u32
+    }
+
     /// Returns true when the time is up.
     pub fn tick(&mut self) -> bool {
         let left = self.remaining();

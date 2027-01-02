@@ -303,6 +303,55 @@ pub enum Speed {
     Fast,
 }
 
+/// What our pointer is made of.
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+pub enum PointerLook {
+    Glass,
+    Metal,
+    Ink,
+    Clay,
+    /// Clay in the colour of the chosen style.
+    Style,
+    /// Clay in any colour.
+    Own,
+    /// Black and white with a thick edge, seen on everything.
+    Contrast,
+}
+
+impl PointerLook {
+    pub const ALL: [PointerLook; 7] = [
+        PointerLook::Glass,
+        PointerLook::Metal,
+        PointerLook::Ink,
+        PointerLook::Clay,
+        PointerLook::Style,
+        PointerLook::Own,
+        PointerLook::Contrast,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            PointerLook::Style => t("Motiv"),
+            PointerLook::Own => t("Vlastní barva"),
+            PointerLook::Contrast => t("Kontrast"),
+            PointerLook::Glass => t("Sklo"),
+            PointerLook::Metal => t("Kov"),
+            PointerLook::Ink => t("Inkoust"),
+            PointerLook::Clay => t("Plastelína"),
+        }
+    }
+}
+
+/// How our pointer moves.
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+pub enum Glide {
+    /// Nothing moves on its own, for those who turned animations off.
+    None,
+    Crisp,
+    Smooth,
+    Liquid,
+}
+
 /// Where the dynamic island is.
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 pub enum IslandPlace {
@@ -373,6 +422,12 @@ pub enum Does {
     Settings,
     /// Load and temperature over a game.
     Overlay,
+    /// Our pointer or that of Windows.
+    Pointer,
+    PointerLarger,
+    PointerSmaller,
+    /// Starts or stops the timer.
+    Timer,
     Open(App),
 }
 
@@ -487,6 +542,38 @@ pub struct Settings {
     /// A style also brings its wallpaper.
     pub style_wallpaper: bool,
     pub speed: Speed,
+    /// Our own pointer of the mouse instead of that of Windows.
+    pub pointer: bool,
+    pub pointer_material: PointerLook,
+    /// Hue, saturation and lightness of the own colour, from 0 to 1.
+    pub pointer_hue: f32,
+    pub pointer_saturation: f32,
+    pub pointer_lightness: f32,
+    /// Glass bends what is behind it.
+    pub pointer_bends: bool,
+    pub pointer_feel: Glide,
+    /// How much it glides, 1 is usual.
+    pub pointer_amount: f32,
+    /// It is always exactly where the mouse is.
+    pub pointer_exact: bool,
+    /// A dot shows where the mouse is.
+    pub pointer_dot: bool,
+    /// Drops fall off it while it moves.
+    pub pointer_drops: bool,
+    /// A ring after a click.
+    pub pointer_clicks: bool,
+    /// It breathes at rest and goes away during a video.
+    pub pointer_calm: bool,
+    /// Also shows being muted only in one program.
+    pub pointer_calls: bool,
+    /// The timer as a drop next to it.
+    pub pointer_timer: bool,
+    /// 1 is the size of the pointer of Windows.
+    pub pointer_size: f32,
+    /// Caps Lock, copying and so on are seen next to it.
+    pub pointer_badges: bool,
+    /// Shaking the mouse makes it large.
+    pub pointer_shake: bool,
     /// Colours follow the wallpaper instead of Windows.
     pub wallpaper_colors: bool,
     /// Colours follow the cover of the song while it plays.
@@ -603,6 +690,24 @@ impl Default for Settings {
             own_style: Own::default(),
             style_wallpaper: false,
             speed: Speed::Normal,
+            pointer: true,
+            pointer_material: PointerLook::Glass,
+            pointer_hue: 0.3,
+            pointer_saturation: 0.45,
+            pointer_lightness: 0.72,
+            pointer_bends: true,
+            pointer_feel: Glide::Smooth,
+            pointer_amount: 1.0,
+            pointer_exact: false,
+            pointer_dot: false,
+            pointer_drops: false,
+            pointer_clicks: true,
+            pointer_calm: true,
+            pointer_calls: true,
+            pointer_timer: true,
+            pointer_size: 1.0,
+            pointer_badges: true,
+            pointer_shake: true,
             wallpaper_colors: true,
             cover_colors: false,
             previews: true,

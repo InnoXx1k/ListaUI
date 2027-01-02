@@ -16,7 +16,9 @@ RequestExecutionLevel user
 SetCompressor /SOLID lzma
 
 VIProductVersion "${VERSION}.0"
+VIAddVersionKey "CompanyName" "InnoXx"
 VIAddVersionKey "ProductName" "${NAME}"
+VIAddVersionKey "ProductVersion" "${VERSION}"
 VIAddVersionKey "FileDescription" "Instalace ${NAME}"
 VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "LegalCopyright" "GPL-3.0"

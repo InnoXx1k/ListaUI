@@ -8,8 +8,8 @@ use crate::keys::Keys;
 use crate::lang::{fill, t};
 use crate::model::Model;
 use crate::settings::{
-    DesktopWidget, Dock, Does, Edge, IslandPlace, Language, Live, Meter, Settings, Speed, Theme,
-    Topic,
+    DesktopWidget, Dock, Does, Edge, Glide, IslandPlace, Language, Live, Meter, PointerLook,
+    Settings, Speed, Theme, Topic,
 };
 use crate::style::{Style, Typeface};
 use crate::update::Update;
@@ -62,12 +62,13 @@ enum Row {
 }
 
 impl Page {
-    const ALL: [Page; 9] = [
+    const ALL: [Page; 10] = [
         Page::Look,
         Page::Wallpapers,
         Page::Bar,
         Page::Notifications,
         Page::Desktop,
+        Page::Pointer,
         Page::Profiles,
         Page::Shortcuts,
         Page::System,
@@ -81,6 +82,7 @@ impl Page {
             Page::Bar => t("Lišta"),
             Page::Notifications => t("Oznámení"),
             Page::Desktop => t("Plocha"),
+            Page::Pointer => t("Kurzor"),
             Page::Profiles => t("Profily"),
             Page::Shortcuts => t("Zkratky"),
             Page::System => t("Systém"),
@@ -95,6 +97,7 @@ impl Page {
             Page::Bar => "\u{E7C4}",
             Page::Notifications => "\u{EA8F}",
             Page::Desktop => "\u{E7F4}",
+            Page::Pointer => "\u{E8B0}",
             Page::Profiles => "\u{E77B}",
             Page::Shortcuts => "\u{E765}",
             Page::System => "\u{E770}",
@@ -464,6 +467,102 @@ fn rows(page: Page, model: &Model) -> Vec<Row> {
                 Row::Note(t("Další nastavení je pod pravým klikem na widget.").into()),
             ]
         }
+        Page::Pointer => {
+            let mut rows = vec![switch(
+                t("Vlastní kurzor myši"),
+                t("Místo toho z Windows. Ve hrách zůstává původní"),
+                Switch::Pointer,
+            )];
+            if settings.pointer {
+                let looks = PointerLook::ALL.map(|look| {
+                    let used = settings.pointer_material == look;
+                    choice(look.name(), used, Action::SetPointerLook(look))
+                });
+                let glide = |name: &str, glide| {
+                    let used = settings.pointer_feel == glide;
+                    choice(name, used, Action::SetGlide(glide))
+                };
+                rows.push(Row::Choices(t("Vzhled kurzoru"), looks.into()));
+                match settings.pointer_material {
+                    PointerLook::Glass => rows.push(switch(
+                        t("Sklo ohýbá obraz pod sebou"),
+                        t("Pořád čte obrazovku. Na snímcích a nahrávkách kurzor chybí"),
+                        Switch::PointerBends,
+                    )),
+                    PointerLook::Own => rows.extend([
+                        Row::Slider(t("Barva"), Slide::PointerHue),
+                        Row::Slider(t("Sytost"), Slide::PointerSaturation),
+                        Row::Slider(t("Světlost"), Slide::PointerLightness),
+                    ]),
+                    PointerLook::Contrast => rows.push(Row::Note(
+                        t("Sám se přebarví, aby byl vidět. Na snímcích a nahrávkách chybí.").into(),
+                    )),
+                    _ => {}
+                }
+                rows.extend([
+                    Row::Slider(t("Velikost kurzoru"), Slide::PointerSize),
+                    Row::Title(t("Pohyb")),
+                    Row::Choices(
+                        t("Jak klouže"),
+                        vec![
+                            glide(t("Svižně"), Glide::Crisp),
+                            glide(t("Plynule"), Glide::Smooth),
+                            glide(t("Tekutě"), Glide::Liquid),
+                        ],
+                    ),
+                    Row::Slider(t("Jak moc klouže"), Slide::PointerAmount),
+                    switch(
+                        t("Bez zpoždění"),
+                        t("Kurzor je přesně tam, kde je myš, jen se natáčí a pruží"),
+                        Switch::PointerExact,
+                    ),
+                    switch(
+                        t("Tečka na přesném místě"),
+                        t("Ukazuje, kam klikneš, než kurzor dojede"),
+                        Switch::PointerDot,
+                    ),
+                    switch(
+                        t("Kroužek při kliknutí"),
+                        t("Rozběhne se z místa, kam klikneš"),
+                        Switch::PointerClicks,
+                    ),
+                    switch(
+                        t("Odpadávající kapky"),
+                        t("Při rychlém pohybu"),
+                        Switch::PointerDrops,
+                    ),
+                    switch(
+                        t("Klid"),
+                        t("V klidu kurzor dýchá a při videu zmizí"),
+                        Switch::PointerCalm,
+                    ),
+                    switch(
+                        t("Najít zatřesením"),
+                        t("Když myší zatřeseš, kurzor se na chvíli zvětší"),
+                        Switch::PointerShake,
+                    ),
+                    Row::Title(t("U kurzoru")),
+                    switch(
+                        t("Štítky u kurzoru"),
+                        t("Zkopírováno, jazyk klávesnice, Caps Lock, ztlumený mikrofon a psaní"),
+                        Switch::PointerBadges,
+                    ),
+                ]);
+                if settings.pointer_badges {
+                    rows.push(switch(
+                        t("Ztlumení v Discordu a podobných"),
+                        t("Hledá v nich jen tlačítko ztlumení, když používají mikrofon"),
+                        Switch::PointerCalls,
+                    ));
+                }
+                rows.push(switch(
+                    t("Odpočet jako kapka"),
+                    t("Vedle kurzoru pomalu ubývá voda"),
+                    Switch::PointerTimer,
+                ));
+            }
+            rows
+        }
         Page::Profiles => {
             let mut rows = vec![
                 Row::Note(t("Každý profil má své ikony, widgety a statistiky.").into()),
@@ -559,6 +658,10 @@ fn shortcuts(model: &Model) -> Vec<Row> {
         row(t("Nerušit"), Does::Quiet),
         row(t("Nastavení ListaUI"), Does::Settings),
         row(t("Ukazatel ve hře"), Does::Overlay),
+        row(t("Vlastní kurzor myši"), Does::Pointer),
+        row(t("Větší kurzor"), Does::PointerLarger),
+        row(t("Menší kurzor"), Does::PointerSmaller),
+        row(t("Odpočet na 25 minut"), Does::Timer),
     ];
     if !settings.bar_pins.is_empty() {
         rows.push(Row::Title(t("Připnuté aplikace")));

@@ -4,6 +4,7 @@ use crate::apps::{self, APPS_FOLDER, App as Program, Apps, Owner};
 use crate::bar::{self, Bar, Kind, Widget};
 use crate::bin::Bin;
 use crate::brightness::Brightness;
+use crate::call::Call;
 use crate::clipboard::{self, Clipboard, Content};
 use crate::desktop::{self, Placement};
 use crate::dialogs::{Dialogs, Question};
@@ -24,13 +25,14 @@ use crate::panel::{Panel, Place};
 use crate::photos::Photos;
 use crate::picker::Picker;
 use crate::planner::{Planned, Planner, Timer};
+use crate::pointer::{self, Pointer};
 use crate::processes::Processes;
 use crate::quick::{Part, Quick};
 use crate::rates::Exchange;
 use crate::screen_time::{self, ScreenTime, Watch};
 use crate::screens::{self, Screen};
 use crate::settings::{
-    BarSpot, Countdown, DesktopWidget, Does, ISLAND_AT, IslandPlace, Meter, Placed, Profile,
+    BarSpot, Countdown, DesktopWidget, Does, Glide, ISLAND_AT, IslandPlace, Meter, Placed, Profile,
     Settings, Side, Speed, Topic, WidgetLook,
 };
 use crate::shelf::Shelf;
@@ -125,6 +127,8 @@ pub struct App {
     spectrum: Spectrum,
     snowfall: Snowfall,
     picker: Option<Picker>,
+    pointer: Pointer,
+    call: Call,
     /// The light of our wallpaper.
     /// The last one that our settings asked for.
     wallpaper: Option<Wallpaper>,
@@ -315,6 +319,8 @@ impl App {
             spectrum: Spectrum::default(),
             snowfall: Snowfall::default(),
             picker: None,
+            pointer: Pointer::start(),
+            call: Call::start(),
             wallpaper: None,
             media,
             loads,
@@ -483,6 +489,7 @@ impl App {
         self.follow_peek()?;
         let changed = self.model != before;
         self.follow_island()?;
+        self.follow_pointer();
 
         let windows = windows_list::open_windows()?;
         self.follow_fox(&windows)?;
@@ -570,6 +577,48 @@ impl App {
     fn use_speed(&self) {
         let speed = self.model.settings.speed;
         bar::set_speed(if self.saving { Speed::None } else { speed });
+    }
+
+    /// The pointer lives on its own thread and only learns what to look like.
+    fn follow_pointer(&self) {
+        let model = &self.model;
+        let settings = &model.settings;
+        let still = self.saving || settings.speed == Speed::None;
+        let mut listened = model.sensors.iter();
+        let listened = listened.any(|one| one.sensor == privacy::Sensor::Microphone);
+        let badges = settings.pointer && settings.pointer_badges;
+        self.call.want(badges && settings.pointer_calls);
+        self.pointer.wish(pointer::Wish {
+            on: settings.pointer,
+            look: settings.pointer_material,
+            palette: self.graphics.palette(),
+            glide: if still {
+                Glide::None
+            } else {
+                settings.pointer_feel
+            },
+            own: (
+                settings.pointer_hue,
+                settings.pointer_saturation,
+                settings.pointer_lightness,
+            ),
+            amount: settings.pointer_amount,
+            exact: settings.pointer_exact,
+            dot: settings.pointer_dot,
+            bends: settings.pointer_bends,
+            drops: settings.pointer_drops,
+            clicks: settings.pointer_clicks,
+            calm: settings.pointer_calm,
+            timer: model
+                .timer
+                .as_ref()
+                .filter(|_| settings.pointer_timer)
+                .map(Timer::part_left),
+            size: settings.pointer_size,
+            shake: settings.pointer_shake,
+            badges: settings.pointer_badges,
+            muted: model.microphone_muted && listened || self.call.is_muted(),
+        });
     }
 
     /// Numbers over a game, on the same screen.
@@ -1273,6 +1322,23 @@ impl App {
                 } else {
                     self.say("\u{E9D9}", t("Ukazatel ve hře je vypnutý").into())
                 }
+            }
+            Does::Pointer => self.perform(Action::Toggle(Switch::Pointer)),
+            Does::PointerLarger | Does::PointerSmaller => {
+                const STEP: f32 = 0.05;
+                let larger = shortcut.does == Does::PointerLarger;
+                let step = if larger { STEP } else { -STEP };
+                let value = Slide::PointerSize.get(&self.model.settings) + step;
+                self.set_slide(Slide::PointerSize, value.clamp(0.0, 1.0))
+            }
+            Does::Timer => {
+                const MINUTES: u64 = 25;
+                if self.model.timer.take().is_some() {
+                    return self.say("\u{E916}", t("Odpočet je zrušený").into());
+                }
+                self.model.timer = Some(Timer::start(MINUTES));
+                let text = fill(t("Odpočet na {} minut"), &[&MINUTES]);
+                self.say("\u{E916}", text)
             }
             Does::Settings => self.perform(Action::OpenSettings),
             Does::Open(app) => {
@@ -2858,6 +2924,16 @@ impl App {
                 self.model.settings.save()?;
                 self.use_speed();
             }
+            Action::SetPointerLook(look) => {
+                self.model.settings.pointer_material = look;
+                self.model.settings.save()?;
+                self.follow_pointer();
+            }
+            Action::SetGlide(glide) => {
+                self.model.settings.pointer_feel = glide;
+                self.model.settings.save()?;
+                self.follow_pointer();
+            }
             Action::SetBars(kind, bars) => {
                 let settings = &mut self.model.settings;
                 settings.change_widget(kind, |look| look.bars = bars);
@@ -3329,6 +3405,11 @@ impl App {
                 self.arrange_widgets()?;
             }
             Slide::WidgetOpacity(_) | Slide::WidgetHue(_) => self.refresh_widgets()?,
+            Slide::PointerSize
+            | Slide::PointerAmount
+            | Slide::PointerHue
+            | Slide::PointerSaturation
+            | Slide::PointerLightness => self.follow_pointer(),
             _ => self.follow_colors()?,
         }
         self.rebuild_panel()
