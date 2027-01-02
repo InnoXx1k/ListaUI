@@ -18,7 +18,7 @@ use windows::Win32::Graphics::Imaging::*;
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use windows::Win32::UI::Shell::SHCreateMemStream;
 use windows::Win32::UI::WindowsAndMessaging::*;
-use windows::core::{Error, HSTRING, Interface, Result, w};
+use windows::core::{BOOL, Error, HSTRING, Interface, Result, w};
 use windows_numerics::{Matrix3x2, Vector2};
 
 pub type Color = D2D1_COLOR_F;
@@ -320,12 +320,13 @@ type Fonts = [IDWriteTextFormat; 11];
 
 /// Fonts that are built into the program, so that they need no installation.
 fn own_fonts(write: &IDWriteFactory) -> Result<IDWriteFontCollection> {
-    const FILES: [&[u8]; 5] = [
+    const FILES: [&[u8]; 6] = [
         include_bytes!("../assets/fonts/round.ttf"),
         include_bytes!("../assets/fonts/round-bold.ttf"),
         include_bytes!("../assets/fonts/pixel.ttf"),
         include_bytes!("../assets/fonts/console.ttf"),
         include_bytes!("../assets/fonts/dots.ttf"),
+        include_bytes!("../assets/fonts/emoji.ttf"),
     ];
     let write: IDWriteFactory5 = write.cast()?;
     unsafe {
@@ -342,6 +343,50 @@ fn own_fonts(write: &IDWriteFactory) -> Result<IDWriteFontCollection> {
     }
 }
 
+/// Which font draws what the chosen one does not have. Windows gets new smileys
+/// only with time; until then those of Unicode 16 and 17 come from our font.
+fn fallback(write: &IDWriteFactory, own: &IDWriteFontCollection) -> Result<IDWriteFontFallback> {
+    const NEW: [u32; 14] = [
+        0x1F6D8, 0x1FA89, 0x1FA8A, 0x1FA8E, 0x1FA8F, 0x1FABE, 0x1FAC6, 0x1FAC8, 0x1FACD, 0x1FADC,
+        0x1FADF, 0x1FAE9, 0x1FAEA, 0x1FAEF,
+    ];
+    let write: IDWriteFactory2 = write.cast()?;
+    unsafe {
+        let mut missing = Vec::new();
+        for letter in NEW {
+            if !windows_has(&write, letter)? {
+                missing.push(DWRITE_UNICODE_RANGE {
+                    first: letter,
+                    last: letter,
+                });
+            }
+        }
+        let builder = write.CreateFontFallbackBuilder()?;
+        if !missing.is_empty() {
+            let names = [w!("Lista Emoji").as_ptr()];
+            builder.AddMapping(&missing, &names, own, None, None, 1.0)?;
+        }
+        builder.AddMappings(&write.GetSystemFontFallback()?)?;
+        builder.CreateFontFallback()
+    }
+}
+
+/// Whether the smileys of Windows have this one.
+fn windows_has(write: &IDWriteFactory2, letter: u32) -> Result<bool> {
+    unsafe {
+        let mut fonts = None;
+        write.GetSystemFontCollection(&mut fonts, false)?;
+        let fonts = fonts.expect("Windows always has fonts");
+        let (mut index, mut exists) = (0, BOOL::default());
+        fonts.FindFamilyName(w!("Segoe UI Emoji"), &mut index, &mut exists)?;
+        if !exists.as_bool() {
+            return Ok(false);
+        }
+        let font = fonts.GetFontFamily(index)?.GetFont(0)?;
+        Ok(font.HasCharacter(letter)?.as_bool())
+    }
+}
+
 fn fonts(write: &IDWriteFactory, own: &IDWriteFontCollection, typeface: Typeface) -> Result<Fonts> {
     const SYSTEM: (&str, &str) = ("Segoe UI Variable Text", "Segoe UI Variable Display");
     // Fonts for small and large text, and how much larger they have to be to
@@ -354,9 +399,16 @@ fn fonts(write: &IDWriteFactory, own: &IDWriteFontCollection, typeface: Typeface
         Typeface::Console => (("Lista Console", "Lista Console"), 1.25),
         Typeface::Dots => ((SYSTEM.0, "Lista Dots"), 1.0),
     };
+    let fallback = fallback(write, own)?;
     let one = |family: &str, size: f32, weight| {
         let collection = family.starts_with("Lista").then_some(own);
-        font(write, (family, collection), size * zoom, weight)
+        let format = font(write, (family, collection), size * zoom, weight)?;
+        unsafe {
+            format
+                .cast::<IDWriteTextFormat1>()?
+                .SetFontFallback(&fallback)?
+        };
+        Ok::<_, Error>(format)
     };
     let symbol = |size| font(write, ("Segoe Fluent Icons", None), size, NORMAL);
     const NORMAL: DWRITE_FONT_WEIGHT = DWRITE_FONT_WEIGHT_NORMAL;
@@ -1336,5 +1388,19 @@ fn is_premultiplied(bitmap: &IWICBitmap) -> Result<bool> {
             .0
             .iter()
             .all(|pixel| pixel[..3].iter().all(|color| *color <= pixel[3])))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn new_smileys_have_a_font() {
+        unsafe {
+            let write: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED).unwrap();
+            let own = own_fonts(&write).unwrap();
+            fonts(&write, &own, Typeface::System).unwrap();
+        }
     }
 }

@@ -1,0 +1,3 @@
+emoji.ttf: the smileys of Unicode 16 and 17 from Twemoji, turned into a font.
+Copyright Twitter, Inc and other contributors (https://github.com/jdecked/twemoji)
+Licensed under CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
