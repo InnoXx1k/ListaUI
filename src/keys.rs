@@ -36,6 +36,8 @@ pub const RECORDED: u32 = WM_APP + 12;
 pub const PEEK: u32 = WM_APP + 13;
 /// Space or Escape while its preview is open.
 pub const PEEK_CLOSE: u32 = WM_APP + 14;
+/// Chosen in the menu of the desktop.
+pub const ISLAND_BACK: u32 = WM_APP + 16;
 /// Comes with the new brightness in percent.
 pub const BRIGHTNESS: u32 = WM_APP + 9;
 

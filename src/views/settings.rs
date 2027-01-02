@@ -417,6 +417,8 @@ fn rows(page: Page, model: &Model) -> Vec<Row> {
                 rows.insert(index, Row::Small(topics.into()));
                 let note = t("Ostrůvek přetáhneš myší kamkoli po liště i po ploše.");
                 rows.insert(index + 1, Row::Note(note.into()));
+                let note = t("Když ho na ploše nenajdeš, vrátí ho pravý klik na plochu.");
+                rows.insert(index + 2, Row::Note(note.into()));
             }
             rows
         }

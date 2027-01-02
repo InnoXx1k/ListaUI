@@ -91,5 +91,6 @@ Section "Uninstall"
   RMDir "$INSTDIR"
   Delete "$SMPROGRAMS\${NAME}.lnk"
   DeleteRegValue HKCU "${RUN_KEY}" "${NAME}"
+  DeleteRegKey HKCU "Software\Classes\DesktopBackground\Shell\${NAME}"
   DeleteRegKey HKCU "${UNINSTALL_KEY}"
 SectionEnd

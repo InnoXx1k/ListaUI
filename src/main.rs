@@ -15,6 +15,7 @@ mod clipboard;
 mod crash;
 mod custom;
 mod desktop;
+mod desktop_menu;
 mod devices;
 mod dialogs;
 mod displays;
@@ -87,7 +88,12 @@ fn main() {
     if let Some(process) = crash::watched(&mut arguments) {
         return crash::watch(process);
     }
-    if window::already_running() {
+    if desktop_menu::was_chosen() {
+        // Only a bar that has crashed leaves the line behind.
+        let _ = desktop_menu::pass_on();
+        return;
+    }
+    if window::running().is_ok() {
         return show_error(t("ListaUI už běží."));
     }
 

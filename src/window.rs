@@ -9,8 +9,9 @@ use windows::core::{PCWSTR, Result, w};
 
 const CLASS: PCWSTR = w!("ListaBar");
 
-pub fn already_running() -> bool {
-    unsafe { FindWindowW(CLASS, None) }.is_ok()
+/// A window of the bar that already runs.
+pub fn running() -> Result<HWND> {
+    unsafe { FindWindowW(CLASS, None) }
 }
 
 pub fn register_class() -> Result<()> {

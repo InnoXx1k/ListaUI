@@ -1,8 +1,8 @@
 //! Talking to the rest of Windows: taskbar, clock, keyboard shortcuts, screen.
 
-use crate::focus;
 use crate::screens::Screen;
 use crate::settings::{Edge, Settings};
+use crate::{desktop_menu, focus};
 use std::os::windows::process::CommandExt;
 use windows::Win32::Foundation::*;
 use windows::Win32::Globalization::*;
@@ -88,6 +88,8 @@ pub fn restore_windows() {
         }
         let _ = focus::give_back(&mut settings);
     }
+    // Fails only when it is not there.
+    let _ = desktop_menu::remove();
     show_taskbars();
 }
 

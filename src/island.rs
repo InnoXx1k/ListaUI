@@ -197,6 +197,11 @@ impl Topics {
         }
     }
 
+    /// Brings out the island at the top as if something has changed.
+    pub fn refresh(&mut self) {
+        self.fresh = FRESH;
+    }
+
     pub fn flash(&mut self, shown: Shown, polls: u32) {
         self.flash = Some((shown, polls, false));
     }

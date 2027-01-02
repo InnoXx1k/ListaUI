@@ -28,7 +28,7 @@ It speaks Czech and English. Get `ListaUI-setup.exe` from the
 
 **Dynamický ostrůvek**
 - hudba, časovač, stahování, oznámení, hlasitost a nabíječka na jednom místě
-- přetáhneš ho myší kamkoli po liště i po ploše
+- přetáhneš ho myší kamkoli po liště i po ploše, zpátky ho vrátí pravý klik na plochu (Zobrazit další možnosti, Vrátit ostrůvek)
 - ukáže každý přehrávač zvlášť, okno na něj přetažené se zmenší do rohu
 
 **Start a hledání**
@@ -130,7 +130,7 @@ GitHub Actions projdou testy na Windows a vydají novou verzi samy.
 | `desktop.rs`, `photos.rs`, `spectrum.rs` | widgety na ploše, fotky a hudba pro ně |
 | `wallpaper.rs`, `wallpaper/`, `live.rs` | tapety, sníh a světlušky |
 | `style.rs`, `share.rs`, `backup.rs`, `dialogs.rs`, `theme.rs` | motivy, vzhled a celé nastavení v souboru, okna pro výběr souborů, tmavý režim |
-| `island.rs`, `fox.rs`, `fox/` | dynamický ostrůvek, liška |
+| `island.rs`, `desktop_menu.rs`, `fox.rs`, `fox/` | dynamický ostrůvek a jeho řádek v nabídce plochy, liška |
 | `layouts.rs`, `custom.rs`, `peek.rs` | rozložení oken, vlastní názvy a ikony, náhled mezerníkem |
 | `bin.rs`, `downloads.rs`, `screen_time.rs` | koš, úklid Stažených, čas u obrazovky |
 | `privacy.rs`, `routes.rs`, `temperature.rs`, `crash.rs` | mikrofon a kamera, výstup zvuku aplikací, teplota grafiky, návrat po pádu |

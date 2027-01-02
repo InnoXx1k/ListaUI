@@ -51,8 +51,8 @@ use crate::wallpaper::{self, Motif, Wallpaper};
 use crate::weather::Forecast;
 use crate::windows_list::Window;
 use crate::{
-    autostart, backup, calc, crash, custom, focus, jump_list, keyboard, keys, lang, network, peek,
-    privacy, share, sound, system, temperature, trace, views, window, windows_list,
+    autostart, backup, calc, crash, custom, desktop_menu, focus, jump_list, keyboard, keys, lang,
+    network, peek, privacy, share, sound, system, temperature, trace, views, window, windows_list,
 };
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -250,6 +250,7 @@ impl App {
         settings.add_news();
         system::free_taskbar_space(&mut settings)?;
         lang::choose(settings.language);
+        desktop_menu::add()?;
         custom::choose(&settings.custom);
         let clipboard = Clipboard::load()?;
         let tray = Tray::new()?;
@@ -436,6 +437,7 @@ impl App {
         if reading {
             self.model.status = Status::read(&mut self.loads, &self.media)?;
             trace::follow_profile();
+            self.keep_silence();
             self.model.sensors = self.privacy.read(&self.model.installed.apps);
             // Fails on a computer without a microphone.
             self.model.microphone_muted = matches!(sound::is_microphone_on(), Ok(false));
@@ -1359,6 +1361,15 @@ impl App {
         Ok(())
     }
 
+    /// After a restart Windows turns our silence into its own do not disturb,
+    /// which still shows notifications of some programs.
+    fn keep_silence(&mut self) {
+        if self.model.settings.windows_quiet.is_some() && matches!(focus::lets_some_in(), Ok(true))
+        {
+            self.quick.set(Part::Focus, true);
+        }
+    }
+
     /// New notifications pop up next to the clock.
     fn follow_notifications(&mut self) -> Result<()> {
         let list = &self.model.notifications.list;
@@ -1954,6 +1965,17 @@ impl App {
         Ok(())
     }
 
+    /// To its usual place, where it shows itself for a moment.
+    fn return_island(&mut self) -> Result<()> {
+        let place = match self.model.settings.island {
+            IslandPlace::Off => IslandPlace::Bar,
+            place => place,
+        };
+        self.perform(Action::SetIsland(place))?;
+        self.topics.refresh();
+        Ok(())
+    }
+
     fn animate_islands(&mut self) -> Result<()> {
         let clicks = self.menu.is_none();
         let closed = self
@@ -2010,6 +2032,7 @@ impl App {
                 }
                 keys::SHORTCUT => self.press_shortcut(msg.wParam.0),
                 keys::RECORDED => self.take_keys(Keys::unpacked(msg.wParam.0)),
+                keys::ISLAND_BACK => self.return_island(),
                 keys::PEEK => self.open_peek(),
                 keys::PEEK_CLOSE => {
                     self.close_peek();
@@ -2709,6 +2732,7 @@ impl App {
                 self.model.settings.language = language;
                 self.model.settings.save()?;
                 lang::choose(language);
+                desktop_menu::add()?;
                 self.rebuild_widgets()?;
             }
             Action::SetLive(live) => {
@@ -3347,6 +3371,7 @@ impl App {
         let settings = &self.model.settings;
         settings.save()?;
         lang::choose(settings.language);
+        desktop_menu::add()?;
         keys::enable(settings);
         self.use_speed();
         let settings = &self.model.settings;

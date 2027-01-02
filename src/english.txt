@@ -1222,6 +1222,10 @@ Na ploše
 On the desktop
 Ostrůvek přetáhneš myší kamkoli po liště i po ploše.
 Drag the island with the mouse anywhere on the bar or the desktop.
+Když ho na ploše nenajdeš, vrátí ho pravý klik na plochu.
+If you lose it on the desktop, right-click the desktop.
+Vrátit ostrůvek
+Return the island
 Vrátit ostrůvek na původní místo
 Return the island to its usual place
 Vypnutý

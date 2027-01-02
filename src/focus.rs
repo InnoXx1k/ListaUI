@@ -19,6 +19,11 @@ pub fn is_on() -> Result<bool> {
     Ok(profile()? != OFF)
 }
 
+/// Do not disturb as people turn it on in Windows.
+pub fn lets_some_in() -> Result<bool> {
+    Ok(profile()? == "Microsoft.QuietHoursProfile.PriorityOnly")
+}
+
 pub fn profile() -> Result<String> {
     unsafe {
         let settings: IQuietHoursSettings = CoCreateInstance(&QUIET_HOURS, None, CLSCTX_ALL)?;
