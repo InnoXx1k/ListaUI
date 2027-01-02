@@ -12,11 +12,10 @@ use windows::Win32::Foundation::RECT;
 use windows::Win32::Graphics::Gdi::*;
 use windows::core::Result;
 
-/// Between two looks. Every look may hold up the whole screen for one frame,
-/// so there must not be many.
+/// Between two looks while the screen there changes.
 const BETWEEN: Duration = Duration::from_millis(50);
-/// How often it looks when nothing there has changed for a while.
-const RESTING: Duration = Duration::from_millis(100);
+/// The same when nothing there has changed for a while.
+const RESTING: Duration = Duration::from_millis(200);
 const WHILE: Duration = Duration::from_millis(600);
 
 #[derive(Default)]
@@ -37,12 +36,23 @@ impl Reader {
         Self(shared)
     }
 
-    pub fn want(&self, area: Option<RECT>) {
+    /// Reads the `large` area, unless what it reads now has the `small` one.
+    pub fn want_with(&self, small: RECT, large: RECT) {
         let mut wanted = self.0.wanted.lock().unwrap();
-        if *wanted != area {
-            *wanted = area;
+        let has = wanted.is_some_and(|area| {
+            area.left <= small.left
+                && area.top <= small.top
+                && area.right >= small.right
+                && area.bottom >= small.bottom
+        });
+        if !has {
+            *wanted = Some(large);
             self.0.changed.notify_one();
         }
+    }
+
+    pub fn rest(&self) {
+        *self.0.wanted.lock().unwrap() = None;
     }
 
     pub fn seen(&self) -> MutexGuard<'_, Behind> {
@@ -52,13 +62,18 @@ impl Reader {
 
 fn read(shared: &Shared) -> ! {
     let mut last = None;
-    let mut moved = Instant::now();
+    let mut moving = Instant::now();
     let mut bitmap: Option<Bitmap> = None;
     loop {
         let area = {
             let mut wanted = shared.wanted.lock().unwrap();
-            if *wanted == last && moved.elapsed() > WHILE {
-                wanted = shared.changed.wait_timeout(wanted, RESTING).unwrap().0;
+            if *wanted == last {
+                let pause = if moving.elapsed() < WHILE {
+                    BETWEEN
+                } else {
+                    RESTING
+                };
+                wanted = shared.changed.wait_timeout(wanted, pause).unwrap().0;
             }
             while wanted.is_none() {
                 // What was there is old by then.
@@ -67,16 +82,16 @@ fn read(shared: &Shared) -> ! {
             }
             wanted.unwrap()
         };
-        if last != Some(area) {
-            last = Some(area);
-            moved = Instant::now();
-        }
+        let other = last != Some(area);
+        last = Some(area);
         // Fails while the lock screen or a permission prompt is shown.
         match copy(&mut bitmap, area) {
             Ok(pixels) => {
                 let mut seen = shared.seen.lock().unwrap();
-                if seen.pixels != pixels || (seen.left, seen.top) != (area.left, area.top) {
-                    moved = Instant::now();
+                if other || seen.pixels != pixels {
+                    if !other {
+                        moving = Instant::now();
+                    }
                     *seen = Behind {
                         pixels,
                         left: area.left,
@@ -88,7 +103,6 @@ fn read(shared: &Shared) -> ! {
             }
             Err(_) => std::thread::sleep(RESTING),
         }
-        std::thread::sleep(BETWEEN);
     }
 }
 

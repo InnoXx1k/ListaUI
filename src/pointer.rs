@@ -209,16 +209,10 @@ impl Hand {
             };
             // Fails while Windows shows the lock screen or a permission
             // prompt; its own pointer is there until the next try.
-            let begun = Instant::now();
             let moves = self.step(&wish).unwrap_or_else(|_| {
                 self.hide();
                 false
             });
-            if moves && std::env::var("ZK_TIME").is_ok() {
-                use std::io::Write;
-                let mut file = std::fs::OpenOptions::new().append(true).create(true).open(std::env::var("ZK_TIME").unwrap()).unwrap();
-                let _ = writeln!(file, "{:.2}", begun.elapsed().as_secs_f32() * 1e3);
-            }
             if !moves || unsafe { DwmFlush() }.is_err() {
                 std::thread::sleep(RESTING);
             }
@@ -333,8 +327,11 @@ impl Hand {
 
     /// Lets the screen around the pointer be read when it is needed.
     fn look_behind(&mut self, wish: &Wish, shape: Shape, scale: f32) -> Result<()> {
-        /// Room for the pointer itself and for its next moves, in DIPs.
-        const ROOM: f32 = 150.0;
+        /// How much is read around the pointer, and how much it needs itself,
+        /// in DIPs. Every reading may hold up the screen, so a large part is
+        /// read and used until the pointer leaves it.
+        const ROOM: f32 = 300.0;
+        const ITSELF: f32 = 50.0;
         let wanted = wish.looks_behind();
         if self.hidden_from_pictures != wanted {
             let affinity = if wanted {
@@ -346,18 +343,21 @@ impl Hand {
             self.hidden_from_pictures = wanted;
         }
         if !wanted {
-            self.reader.want(None);
+            self.reader.rest();
             return Ok(());
         }
-        let room = ROOM * scale;
-        let (x, y) = self.motion.at;
-        let area = RECT {
-            left: (x - room) as i32,
-            top: (y - room) as i32,
-            right: (x + room) as i32,
-            bottom: (y + room) as i32,
+        let around = |room: f32| {
+            let (x, y) = self.motion.at;
+            RECT {
+                left: (x - room) as i32,
+                top: (y - room) as i32,
+                right: (x + room) as i32,
+                bottom: (y + room) as i32,
+            }
         };
-        self.reader.want(Some(area));
+        let room = ROOM * self.scale;
+        let itself = (ITSELF * scale * self.motion.size()).min(room * 0.8);
+        self.reader.want_with(around(itself), around(room));
         if wish.look == PointerLook::Contrast {
             let area = drawing::area(shape, &self.motion, scale);
             // Between the two it stays as it was.
@@ -435,7 +435,7 @@ impl Hand {
         if self.visible {
             self.visible = false;
             self.last = None;
-            self.reader.want(None);
+            self.reader.rest();
             // Fails only when it does not listen.
             let _ = wheel::listen(self.hwnd, false);
             let _ = unsafe { ShowWindow(self.hwnd, SW_HIDE) };
