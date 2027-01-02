@@ -2,7 +2,7 @@
 //! everything that comes for a moment. It is a window of its own, because it
 //! grows out of the bar.
 
-use crate::bar::{self, Bar, Spring};
+use crate::bar::{self, Bar, STRIP_HEIGHT, Spring};
 use crate::canvas::Canvas;
 use crate::graphics::Graphics;
 use crate::model::Model;
@@ -341,8 +341,10 @@ pub struct Island {
     middle: Spring,
     /// How much of the second circle is seen.
     beside: Spring,
-    /// 1 when it is behind the edge together with the bar.
+    /// 1 when it has no reason to be seen: on the bar it then goes with it.
     hidden: Spring,
+    /// How far the bar is behind the edge. The desktop has no such edge, so 1.
+    bar_hidden: f32,
     placed: bool,
     /// There is something to show and no program covers the screen.
     present: bool,
@@ -378,6 +380,7 @@ impl Island {
             middle: Spring::new(0.0),
             beside: Spring::new(0.0),
             hidden: Spring::new(0.0),
+            bar_hidden: bar.hidden(),
             placed: false,
             present: false,
             unused: 0,
@@ -591,12 +594,9 @@ impl Island {
         // What has just come is seen even when the bar is hidden.
         let comes = self.open || self.carried.is_some() || topics.flash.is_some() || topics.catches;
         let at_top = self.place == IslandPlace::Top;
-        let hidden = if at_top {
-            f32::from(u8::from(self.rests(comes || topics.fresh > 0)))
-        } else {
-            hidden
-        };
-        self.hidden.target = if comes { 0.0 } else { hidden };
+        let rests = !at_top || self.rests(comes || topics.fresh > 0);
+        self.hidden.target = f32::from(u8::from(rests && !comes));
+        self.bar_hidden = if at_top { 1.0 } else { hidden };
         let mut moves = false;
         for spring in [&mut self.width, &mut self.height] {
             moves |= spring.step();
@@ -664,7 +664,7 @@ impl Island {
         );
         let small = pixels(SMALL);
         let way = pixels((SMALL + GAP) * self.beside.value.max(0.0));
-        let hidden = pixels((SMALL + 2.0 * MARGIN) * self.hidden.value);
+        let hidden = pixels(STRIP_HEIGHT * self.hidden.value * self.bar_hidden);
         let margin = pixels(MARGIN);
         if self.place == IslandPlace::Top {
             let free = self.free_space();
