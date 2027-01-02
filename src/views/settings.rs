@@ -475,7 +475,7 @@ fn rows(page: Page, model: &Model) -> Vec<Row> {
             )];
             if settings.pointer {
                 let looks = PointerLook::ALL.map(|look| {
-                    let used = settings.pointer_look == look;
+                    let used = settings.pointer_material == look;
                     choice(look.name(), used, Action::SetPointerLook(look))
                 });
                 let glide = |name: &str, glide| {

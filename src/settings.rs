@@ -306,23 +306,21 @@ pub enum Speed {
 /// What our pointer is made of.
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 pub enum PointerLook {
-    /// Colours of the chosen style.
-    Style,
     Glass,
     Metal,
     Ink,
     Clay,
-    Fox,
+    /// Clay in the colour of the chosen style.
+    Style,
 }
 
 impl PointerLook {
-    pub const ALL: [PointerLook; 6] = [
-        PointerLook::Style,
+    pub const ALL: [PointerLook; 5] = [
         PointerLook::Glass,
         PointerLook::Metal,
         PointerLook::Ink,
         PointerLook::Clay,
-        PointerLook::Fox,
+        PointerLook::Style,
     ];
 
     pub fn name(self) -> &'static str {
@@ -332,7 +330,6 @@ impl PointerLook {
             PointerLook::Metal => t("Kov"),
             PointerLook::Ink => t("Inkoust"),
             PointerLook::Clay => t("Plastelína"),
-            PointerLook::Fox => t("Liška"),
         }
     }
 }
@@ -342,7 +339,7 @@ impl PointerLook {
 pub enum Glide {
     /// Nothing moves on its own, for those who turned animations off.
     None,
-    /// Always at the mouse, it only bends.
+    /// Always at the mouse, it only turns and stretches.
     Exact,
     Smooth,
     Liquid,
@@ -536,7 +533,7 @@ pub struct Settings {
     pub speed: Speed,
     /// Our own pointer of the mouse instead of that of Windows.
     pub pointer: bool,
-    pub pointer_look: PointerLook,
+    pub pointer_material: PointerLook,
     pub pointer_glide: Glide,
     /// 1 is the size of the pointer of Windows.
     pub pointer_size: f32,
@@ -661,7 +658,7 @@ impl Default for Settings {
             style_wallpaper: false,
             speed: Speed::Normal,
             pointer: true,
-            pointer_look: PointerLook::Style,
+            pointer_material: PointerLook::Glass,
             pointer_glide: Glide::Smooth,
             pointer_size: 1.0,
             pointer_badges: true,

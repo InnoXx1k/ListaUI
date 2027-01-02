@@ -585,7 +585,7 @@ impl App {
         let listened = listened.any(|one| one.sensor == privacy::Sensor::Microphone);
         self.pointer.wish(pointer::Wish {
             on: settings.pointer,
-            look: settings.pointer_look,
+            look: settings.pointer_material,
             palette: self.graphics.palette(),
             glide: if still {
                 Glide::None
@@ -2887,7 +2887,7 @@ impl App {
                 self.use_speed();
             }
             Action::SetPointerLook(look) => {
-                self.model.settings.pointer_look = look;
+                self.model.settings.pointer_material = look;
                 self.model.settings.save()?;
                 self.follow_pointer();
             }

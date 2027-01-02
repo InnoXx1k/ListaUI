@@ -1,12 +1,19 @@
-//! How the pointer moves: it slides after the mouse, bends and springs back.
+//! How the pointer moves: it slides after the mouse, turns where it goes,
+//! stretches and springs back.
 
+use super::canvas::Spot;
+use super::shapes::Shape;
 use crate::settings::Glide;
-use windows_numerics::Matrix3x2;
 
 type Point = (f32, f32);
 
-/// How far the end of the pointer moves aside at most, in parts of its length.
-const MOST_BEND: f32 = 0.42;
+/// At this speed it turns and stretches the most, in DIPs per second.
+const FAST: f32 = 2400.0;
+/// How much it turns then, in radians.
+const TURN: f32 = 0.62;
+/// How much longer it gets then along the way, and thinner across.
+const LONGER: f32 = 0.20;
+const THINNER: f32 = 0.13;
 /// Size under a pressed button, and the one that a new shape grows from.
 const PRESSED: f32 = 0.84;
 const NEW_SHAPE: f32 = 0.8;
@@ -72,7 +79,8 @@ pub struct Motion {
     pub at: Point,
     speed: Point,
     mouse: Point,
-    bend: [Swing; 2],
+    /// Where it goes and how fast, 1 is the most.
+    flow: [Swing; 2],
     press: Swing,
     found: Swing,
     shaking: Shaking,
@@ -86,7 +94,7 @@ impl Motion {
             at,
             speed: (0.0, 0.0),
             mouse: at,
-            bend: [Swing::new(0.0, 26.0, 0.42); 2],
+            flow: [Swing::new(0.0, 24.0, 0.42); 2],
             press: Swing::new(1.0, 34.0, 0.5),
             found: Swing::new(1.0, 20.0, 0.7),
             shaking: Shaking::default(),
@@ -100,18 +108,14 @@ impl Motion {
         self.mouse = input.mouse;
         self.follow(input, seconds);
 
-        // The faster the mouse, the more the end stays behind.
-        let bend = |moved: f32| {
-            let speed = moved / input.scale / seconds;
-            let bend = if input.glide == Glide::None {
-                0.0
-            } else {
-                speed / 5200.0
-            };
-            bend.clamp(-MOST_BEND, MOST_BEND)
+        let speed = |moved: f32| moved / input.scale / seconds / FAST;
+        let (x, y) = (speed(moved.0), speed(moved.1));
+        let most = if input.glide == Glide::None {
+            0.0
+        } else {
+            1.0 / x.hypot(y).max(1.0)
         };
-        let bend = [bend(moved.0), bend(moved.1)];
-        for (swing, target) in self.bend.iter_mut().zip(bend) {
+        for (swing, target) in self.flow.iter_mut().zip([x * most, y * most]) {
             swing.step(target, seconds);
         }
 
@@ -132,7 +136,7 @@ impl Motion {
         self.found.step(found, seconds);
 
         let at_rest = self.at == input.mouse
-            && self.bend.iter().all(|swing| swing.rests_at(0.0))
+            && self.flow.iter().all(|swing| swing.rests_at(0.0))
             && self.press.rests_at(if moves { pressed } else { 1.0 })
             && self.found.rests_at(1.0);
         !at_rest
@@ -182,17 +186,28 @@ impl Motion {
         self.press.value * self.found.value
     }
 
-    /// Bends the pointer whose body goes this way from the place that it
-    /// points with; that place does not move.
-    pub fn bent(&self, (x, y): Point) -> Matrix3x2 {
-        let [to_x, to_y] = self.bend.map(|swing| -swing.value);
-        Matrix3x2 {
-            m11: 1.0 + to_x * x,
-            m12: to_y * x,
-            m21: to_x * y,
-            m22: 1.0 + to_y * y,
-            m31: 0.0,
-            m32: 0.0,
+    /// How the shape lies when it points to this place, which does not move.
+    pub fn spot(&self, shape: Shape, middle: Point, scale: f32) -> Spot {
+        let [x, y] = self.flow.map(|swing| swing.value);
+        let Some(direction) = shape.direction() else {
+            return Spot::new(middle, scale, 0.0);
+        };
+        // Nothing when it already points there or right back.
+        let aside = direction.cos() * y - direction.sin() * x;
+        let turned = Spot::new(middle, scale, aside * TURN);
+        let fast = x.hypot(y);
+        if fast == 0.0 {
+            return turned;
+        }
+        let stretched = |(to_x, to_y): Point| {
+            let along = (to_x * x + to_y * y) / fast * (LONGER + THINNER);
+            let rest = 1.0 - THINNER * fast;
+            (to_x * rest + along * x, to_y * rest + along * y)
+        };
+        Spot {
+            right: stretched(turned.right),
+            down: stretched(turned.down),
+            middle,
         }
     }
 }
@@ -266,15 +281,17 @@ mod tests {
     }
 
     #[test]
-    fn bending_keeps_the_tip() {
+    fn turns_and_stretches_where_it_goes() {
         let mut motion = Motion::new((0.0, 0.0));
-        for frame in 1..5 {
+        for frame in 1..8 {
             motion.step(input(frame as f32 * 60.0, Glide::Smooth), FRAME);
         }
-        let bent = motion.bent((0.7, 0.7));
-        assert_eq!((bent.m31, bent.m32), (0.0, 0.0));
-        // The body stays behind a mouse that goes to the right.
-        assert!(bent.m11 < 1.0);
+        let spot = motion.spot(Shape::Arrow, (5.0, 5.0), 1.0);
+        assert_eq!(spot.place((0.0, 0.0)), (5.0, 5.0));
+        // The lower end stays behind a mouse that goes to the right.
+        assert!(spot.down.0 < -0.2);
+        let plain = motion.spot(Shape::Move, (5.0, 5.0), 1.0);
+        assert_eq!(plain.down, (0.0, 1.0));
     }
 
     #[test]

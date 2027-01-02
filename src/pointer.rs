@@ -5,8 +5,13 @@
 //! Whenever it is not sure, the pointer of Windows comes back. Windows also
 //! shows it by itself when this program ends, even after a crash.
 
+mod bitmap;
+mod canvas;
 mod drawing;
+mod label;
+mod material;
 mod motion;
+mod relief;
 mod shapes;
 
 use crate::settings::{Glide, PointerLook};
@@ -178,6 +183,7 @@ impl Hand {
             return Ok(false);
         };
         let place = (mouse.x as f32, mouse.y as f32);
+        self.drawing.prepare();
         if !self.visible {
             self.motion.jump(place);
         }
@@ -194,7 +200,7 @@ impl Hand {
         };
         let before = self.motion.at;
         let moves = self.motion.step(input, seconds);
-        let waits = shape.ring().is_some();
+        let waits = shape.curl().is_some();
         let picture = Picture {
             shape,
             look: wish.look,
@@ -301,9 +307,25 @@ fn badge(muted: bool) -> Option<Badge> {
 }
 
 fn shapes() -> Vec<(HCURSOR, Shape)> {
+    let name = |shape| match shape {
+        Shape::Arrow => IDC_ARROW,
+        Shape::Hand => IDC_HAND,
+        Shape::Text => IDC_IBEAM,
+        Shape::Wait => IDC_WAIT,
+        Shape::Busy => IDC_APPSTARTING,
+        Shape::Cross => IDC_CROSS,
+        Shape::Horizontal => IDC_SIZEWE,
+        Shape::Vertical => IDC_SIZENS,
+        Shape::Falling => IDC_SIZENWSE,
+        Shape::Rising => IDC_SIZENESW,
+        Shape::Move => IDC_SIZEALL,
+        Shape::No => IDC_NO,
+        Shape::Help => IDC_HELP,
+        Shape::Up => IDC_UPARROW,
+    };
     let all = Shape::ALL.into_iter();
     // Windows has all of them.
-    all.filter_map(|(shape, name)| Some((unsafe { LoadCursorW(None, name) }.ok()?, shape)))
+    all.filter_map(|shape| Some((unsafe { LoadCursorW(None, name(shape)) }.ok()?, shape)))
         .collect()
 }
 

@@ -1494,5 +1494,7 @@ Když myší zatřeseš, kurzor se na chvíli zvětší
 Shake the mouse and the pointer gets large for a moment
 Odznaky u kurzoru
 Badges next to the pointer
+Ztlumeno
+Muted
 Zapnutý Caps Lock a ztlumený mikrofon, když ho něco používá
 Caps Lock is on, or the microphone is muted while something uses it

@@ -52,8 +52,8 @@ It speaks Czech and English. Get `ListaUI-setup.exe` from the
 - liška, která bydlí na liště, chodí po widgetech a hýbe se do hudby; jde přenést myší i schovat
 
 **Kurzor myši**
-- vlastní kurzor místo toho z Windows, plynule klouže a pruží, kliká se pořád přesně
-- vzhled podle motivu, sklo, kov, inkoust, plastelína nebo liška, velikost a míra klouzání
+- vlastní kurzor místo toho z Windows, plynule klouže, natáčí se a pruží, kliká se pořád přesně
+- ze skla, kovu, inkoustu, plastelíny nebo v barvě motivu, velikost a míra klouzání
 - zatřesením ho najdeš, ukáže zapnutý Caps Lock a ztlumený mikrofon
 - přes celou obrazovku, nad nabídkou Start z Windows a u kurzorů, které si kreslí program, zůstává původní
 
